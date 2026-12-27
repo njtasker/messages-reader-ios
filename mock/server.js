@@ -72,6 +72,8 @@ http.createServer((q, r) => {
       const { spawnSync, spawn } = require('child_process'); clearInterval(faces); if (b.do === 'stop') return json({});
       if (b.for) { const till = Date.now() + b.for * 1000; faces = setInterval(() => { if (Date.now() > till) return clearInterval(faces); spawn('xcrun', ['simctl', 'spawn', process.env.DEVICE || 'booted', 'notifyutil', '-p', 'com.apple.BiometricKit_Sim.pearl.' + b.do], { stdio: 'ignore' }).on('error', () => {}); }, 2000); return json({}); }
       const go = (...a) => { const x = spawnSync('xcrun', ['simctl', 'spawn', process.env.DEVICE || 'booted', 'notifyutil', ...a]); return String(x.stderr || x.error || ''); };
+      const say = (...a) => String(spawnSync('xcrun', a, { encoding: 'utf8' }).stdout || '');
+      if (b.do === 'enroll') setTimeout(() => console.log('FACE', say('simctl', 'spawn', process.env.DEVICE || 'booted', 'notifyutil', '-g', 'com.apple.BiometricKit.enrollmentChanged').trim(), '|', say('simctl', 'help').split('\n').filter((x) => /bio|face|auth|enrol/i.test(x)).join(';')), 1500);
       return json({ said: b.do === 'enroll' ? go('-s', 'com.apple.BiometricKit.enrollmentChanged', '1') + go('-p', 'com.apple.BiometricKit.enrollmentChanged') : go('-p', 'com.apple.BiometricKit_Sim.pearl.' + b.do) });
     }
     if (p === '/test/polls') return json({ n: polls });

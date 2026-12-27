@@ -76,10 +76,15 @@ extension Store {
         }
     }
     static func turnOn() async -> Bool {
-        do { return try await LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Lock Messages with Face ID") }
-        catch LAError.userCancel, LAError.appCancel, LAError.systemCancel { return false }
-        catch LAError.passcodeNotSet { Store.shared.say("Set a passcode on this iPhone first"); return false }
-        catch { Store.shared.say("Face ID didn’t recognise you, so it isn’t locked"); return false }
+        do { return try await LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Lock Messages with Face ID") } catch {
+            Testing.note("lock: \((error as NSError).domain) \((error as NSError).code) \(error.localizedDescription)")
+            switch (error as? LAError)?.code {
+            case .userCancel, .appCancel, .systemCancel: break
+            case .passcodeNotSet: Store.shared.say("Set a passcode on this iPhone first")
+            default: Store.shared.say("Face ID didn’t recognise you, so it isn’t locked")
+            }
+            return false
+        }
     }
 }
 
