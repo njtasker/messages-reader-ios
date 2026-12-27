@@ -238,7 +238,7 @@ struct FileView<C: View>: View {
     @State private var url: URL? = nil
     @State private var busy = false
     var body: some View {
-        Button { busy = true; Task { do { let u = try await Media.shared.file(a.f), n = FileManager.default.temporaryDirectory.appendingPathComponent((a.f as NSString).lastPathComponent); try? FileManager.default.removeItem(at: n); try FileManager.default.copyItem(at: u, to: n); url = n } catch { Store.shared.say(error.localizedDescription) }; busy = false } } label: { chip.overlay(alignment: .trailing) { if busy { ProgressView().padding(.trailing, 10) } } }
+        Button { busy = true; Task { do { url = try await Media.shared.named(a.f) } catch { Store.shared.say(error.localizedDescription) }; busy = false } } label: { chip.overlay(alignment: .trailing) { if busy { ProgressView().padding(.trailing, 10) } } }
             .buttonStyle(.plain).quickLookPreview($url)
     }
 }
@@ -263,6 +263,7 @@ struct PhotoView: View {
         }
         .frame(width: box.width, height: box.height).clipShape(.rect(cornerRadius: 16, style: .continuous)).contentShape(.rect)
         .accessibilityLabel(a.ds ?? a.d)
+        .onChange(of: Store.shared.link) { _, l in if l == .ok, gone { tries += 1 } }
         .task(id: tries) { gone = false; let i = video ? await Media.shared.still(a.f) : await Media.shared.image(a.f, side); if let i { Shapes.shared.set(a.f, i.size); image = i } else if !Task.isCancelled { gone = true } }
     }
 }
@@ -321,7 +322,9 @@ struct VoiceView: View {
             Text(time).font(.caption).monospacedDigit().foregroundStyle(Theme.dim).frame(minWidth: 30, alignment: .trailing)
             if on { Button { Buzz.tick(); v.nextRate() } label: { Text("\(v.rate.formatted())×").font(.caption.weight(.semibold)).padding(.horizontal, 7).padding(.vertical, 5).background(Theme.them, in: .capsule) }.buttonStyle(.plain).foregroundStyle(Theme.accent).accessibilityLabel("Speed") }
         }.padding(.leading, 5).padding(.trailing, 12).padding(.vertical, 5).frame(width: 285).background(Theme.card, in: .capsule)
-        .task { if bars.isEmpty { bars = await Waves.shared.of(a.f) } }
+        .task { if bars.isEmpty, short { bars = await Waves.shared.of(a.f) } }
     }
+    /// A call's recording can be an hour long: it's fetched when it's played, not to draw it.
+    private var short: Bool { (a.len ?? "").split(separator: ":").compactMap { Int($0) }.reduce(0) { $0 * 60 + $1 } < 600 }
     private var time: String { let s = on && v.length > 0 ? max(0, v.length - v.at) : -1; return s < 0 ? a.len ?? "" : String(format: "%d:%02d", Int(s) / 60, Int(s) % 60) }
 }

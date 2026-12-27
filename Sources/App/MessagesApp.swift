@@ -96,6 +96,7 @@ struct LockScreen: View {
         return false
         #endif
     }()
+    nonisolated static var still2: Bool { ProcessInfo.processInfo.environment["TEST_LAYOUT"] != nil }
     /// Something for the test's own log.
     static func note(_ t: String) { if still { Task { _ = try? await Net.shared.post("/test/note", ["t": .str(t)]) } } }
     static func prepare() {

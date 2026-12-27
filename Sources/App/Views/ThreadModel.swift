@@ -9,6 +9,9 @@ import SwiftUI
     var atEnd = true
     var day = ""
     var dayOn = false
+    /// Where you were reading when you left, further up: offered when you come back.
+    var back: Spot? = nil
+    @ObservationIgnored var reading: Spot? = nil
     var flash: String? = nil
     var busy = false
     var held: Held? = nil                      // the message whose menu is open
@@ -26,9 +29,11 @@ import SwiftUI
     @ObservationIgnored private var started = false
     @ObservationIgnored private var base: [Row] = []
 
+    struct Spot: Codable, Equatable { var i: Int, day: String, at = Date().timeIntervalSince1970 }
+    private var spots: [String: Spot] { get { UserDefaults.standard.data(forKey: "spots").flatMap { try? JSONDecoder().decode([String: Spot].self, from: $0) } ?? [:] } set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: "spots") } }
     struct Finding: Equatable { var q: String, name = "", hits: [Hit], at: Int }
     struct Held: Equatable { var row: Row, frame: CGRect, info: Info? }
-    enum Sheet: Identifiable { case details, draft, find, date, info(Info), comment(Info), emoji(Info), words(String); var id: String { switch self { case .details: "details"; case .draft: "draft"; case .find: "find"; case .date: "date"; case .info(let i): "i" + i.id; case .comment(let i): "c" + i.id; case .emoji(let i): "e" + i.id; case .words: "words" } } }
+    enum Sheet: Identifiable { case details, photos, draft, find, date, info(Info), comment(Info), emoji(Info), words(String), share(String); var id: String { switch self { case .details: "details"; case .photos: "photos"; case .draft: "draft"; case .find: "find"; case .date: "date"; case .info(let i): "i" + i.id; case .comment(let i): "c" + i.id; case .emoji(let i): "e" + i.id; case .words: "words"; case .share: "share" } } }
     struct Reviewing: Identifiable { let id = UUID(); var r: Review, only: Bool, way: String, quick: Bool, hasDraft: Bool, done: (Answer) -> Void }
     enum Answer { case send, draft, no }
     struct Viewing: Identifiable { let id = UUID(); var pics: [Pic], at: Int }
@@ -47,7 +52,9 @@ import SwiftUI
         await store.ready()
         if let i, let q, let l: [Hit] = await core.ask("find", f, .str(q)), let k = l.firstIndex(where: { $0.i == i }) { finding = Finding(q: q, name: "“\(q)”", hits: l, at: k) }
         await refresh(); Testing.note("opened \(count) messages in \(Int(Date().timeIntervalSince(t0) * 1000)) ms")
-        if let i { jump(i) }
+        if let i { jump(i) } else if new < 0, let s = spots[file], s.i < count - 5, Date().timeIntervalSince1970 - s.at < 7 * 86400 {
+            withAnimation(.snappy) { back = s }; Task { try? await Task.sleep(for: .seconds(9)); withAnimation { back = nil } }
+        }
         await seen()
         store.front(file)
     }
@@ -97,6 +104,7 @@ import SwiftUI
     func find(_ x: Finding?) { let was = finding?.q; withAnimation(.snappy) { finding = x }; Task { if x?.q != was { await refresh() }; if let x, x.at < x.hits.count { jump(x.hits[x.at].i) } } }
     func next(_ by: Int) { guard var x = finding, !x.hits.isEmpty else { return }; x.at = (x.at + by + x.hits.count) % x.hits.count; Buzz.tick(); find(x) }
     func pick(_ i: Int?) { guard let i, picked != nil else { return }; Buzz.tick(); if picked!.contains(i) { picked!.remove(i) } else { picked!.insert(i) } }
+    func sharePicked() { let l = (picked ?? []).sorted(); guard !l.isEmpty else { return }; Task { if let t: String = await core.ask("copy", f, .of(l)) { sheet = .share(t) }; withAnimation(.snappy) { picked = nil } } }
     func copyPicked() { let l = (picked ?? []).sorted(); guard !l.isEmpty else { return }; Task { if let t: String = await core.ask("copy", f, .of(l)) { UIPasteboard.general.string = t; store.say(l.count == 1 ? "Copied" : "\(l.count) messages copied") }; withAnimation(.snappy) { picked = nil } } }
 
     func jump(_ i: Int) {
@@ -116,7 +124,11 @@ import SwiftUI
     }
     func seen() async { if atEnd || rows.isEmpty { await store.seen(file) } }
     func reachedEnd() { Task { await store.seen(file) } }
-    func stop() { store.front(nil); Voice.shared.stop() }
+    func stop() {
+        var l = spots; if let r = reading { l[file] = r } else if back == nil { l[file] = nil }; spots = l.filter { Date().timeIntervalSince1970 - $0.value.at < 7 * 86400 }
+        store.front(nil); Voice.shared.stop()
+    }
+    func goBack() { guard let s = back else { return }; withAnimation(.snappy) { back = nil }; Buzz.tap(); jump(s.i) }
 
     private func photo(_ a: Att, _ r: Row) {
         Task { if let l: [Pic] = await core.ask("pics", f) { let p = Array(l.reversed()); if let k = p.firstIndex(where: { $0.f == a.f && $0.i == r.i }) ?? p.firstIndex(where: { $0.f == a.f }) { viewer = Viewing(pics: p, at: k) } } }

@@ -22,7 +22,7 @@ import MediaPlayer
         Task {
             do {
                 let u = try await Media.shared.file(f); guard file == f else { return }
-                let p = try await Task.detached { try Self.open(u) }.value; guard file == f else { return }
+                let even = Prefs.shared.even ? await Level.of(f, u) : nil, p = try await Task.detached { try Self.open(even ?? u) }.value; guard file == f else { return }
                 p.delegate = self; p.enableRate = true; p.prepareToPlay(); player = p; length = p.duration
                 if let x = wants[f] { p.currentTime = x * p.duration; wants[f] = nil }
                 busy = false; play(p)
@@ -59,6 +59,70 @@ import MediaPlayer
     }
 }
 
+/// Quiet recordings made louder and loud ones quieter, as on the PC: how loud the speech is gets measured (leaving out the
+/// pauses), it's brought to the same level as the others, and the loudest moments are held back so nothing crackles.
+enum Level {
+    static let goal = -18.0
+    /// A levelled copy to play. nil: it's fine as it is, long, or can't be measured.
+    static func of(_ name: String, _ u: URL) async -> URL? {
+        let to = await Media.shared.beside(name, "level.m4a")
+        if FileManager.default.fileExists(atPath: to.path) { return to }
+        let r = await Task.detached(priority: .userInitiated) { make(u, to) }.value
+        if let r { await Testing.note("levelled \(name): \(r)") }
+        return r == nil ? nil : to
+    }
+    private static func make(_ u: URL, _ to: URL) -> String? {
+        let (src, temp) = OggOpus.readable(u); defer { if temp { try? FileManager.default.removeItem(at: src) } }
+        guard let m = measure(src), m.loud > -69 else { return nil }
+        let by = max(-12, min(30, goal - m.loud)); if abs(by) < 1.5 { return nil }
+        let k = Float(pow(10, by / 20)), top: Float = 0.89
+        // the gain for each 5 ms: what's wanted, less where a peak would go over, easing back afterwards
+        var g = m.peaks.map { $0 * k > top ? top / $0 : k }, r = k
+        for i in g.indices { r = min(g[i], r + (k - r) * 0.06); g[i] = r }
+        let half = to.deletingLastPathComponent().appendingPathComponent(UUID().uuidString + ".m4a")
+        do {
+            let f = try AVAudioFile(forReading: src), fm = f.processingFormat, ch = Int(fm.channelCount)
+            guard let b = AVAudioPCMBuffer(pcmFormat: fm, frameCapacity: 32768) else { return nil }
+            do {
+                let o = try AVAudioFile(forWriting: half, settings: [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: fm.sampleRate, AVNumberOfChannelsKey: ch, AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue], commonFormat: fm.commonFormat, interleaved: fm.isInterleaved)
+                var at = 0
+                while f.framePosition < f.length {
+                    try f.read(into: b); let n = Int(b.frameLength); if n == 0 { break }
+                    guard let d = b.floatChannelData else { return nil }
+                    for i in 0..<n {
+                        let j = min(g.count - 1, (at + i) / m.step), x = Float((at + i) % m.step) / Float(m.step)
+                        let a = min(g[max(0, j - 1)], g[j]), z = min(g[j], g[min(g.count - 1, j + 1)]), v = a + (z - a) * x
+                        for c in 0..<ch { d[c][i] *= v }
+                    }
+                    at += n; try o.write(from: b)
+                }
+            }
+            try? FileManager.default.removeItem(at: to); try FileManager.default.moveItem(at: half, to: to)
+        } catch { try? FileManager.default.removeItem(at: half); return nil }
+        return Testing.still2 ? String(format: "%.1f dB, by %.1f, now %.1f", m.loud, by, measure(to)?.loud ?? 0) : ""
+    }
+    private static func measure(_ u: URL) -> (loud: Double, peaks: [Float], step: Int)? {
+        guard let f = try? AVAudioFile(forReading: u), f.length > 0 else { return nil }
+        let rate = f.processingFormat.sampleRate, ch = Int(f.processingFormat.channelCount), step = max(1, Int(rate * 0.005)), hop = max(1, Int(rate * 0.1))
+        guard Double(f.length) < rate * 600, let b = AVAudioPCMBuffer(pcmFormat: f.processingFormat, frameCapacity: 32768) else { return nil }
+        let a = exp(-2 * Double.pi * 100 / rate); var p = 0.0, px = 0.0, sum = 0.0, i = 0, hops: [Double] = [], peaks: [Float] = [], peak: Float = 0
+        while f.framePosition < f.length, (try? f.read(into: b)) != nil, b.frameLength > 0, let d = b.floatChannelData {
+            for k in 0..<Int(b.frameLength) {
+                var x: Float = 0; for c in 0..<ch { x += d[c][k]; peak = max(peak, abs(d[c][k])) }; let v = Double(x) / Double(ch)
+                p = a * (p + v - px); px = v; sum += p * p; i += 1
+                if i % step == 0 { peaks.append(peak); peak = 0 }
+                if i % hop == 0 { hops.append(sum / Double(hop)); sum = 0 }
+            }
+        }
+        peaks.append(peak); if hops.isEmpty { hops = [sum / Double(max(1, i))] }
+        let ms = hops.count < 4 ? [hops.reduce(0, +) / Double(hops.count) + 1e-12] : (0...(hops.count - 4)).map { (hops[$0] + hops[$0 + 1] + hops[$0 + 2] + hops[$0 + 3]) / 4 + 1e-12 }
+        func db(_ x: Double) -> Double { 10 * log10(x) }
+        func mean(_ l: [Double]) -> Double { l.reduce(0, +) / Double(l.count) }
+        let one = ms.filter { db($0) > -70 }; guard !one.isEmpty else { return (-70, peaks, step) }
+        let low = db(mean(one)) - 10; return (db(mean(one.filter { db($0) > low })), peaks, step)
+    }
+}
+
 /// How loud a recording is along its length, for drawing it.
 actor Waves {
     static let shared = Waves()
@@ -69,9 +133,8 @@ actor Waves {
         let r = Self.read(u, bars); all[f] = r; return r
     }
     private static func read(_ u: URL, _ bars: Int) -> [Float] {
-        var url = u, temp: URL? = nil
-        if (try? AVAudioFile(forReading: u)) == nil, let d = try? Data(contentsOf: u), let c = OggOpus.toCaf(d) { let t = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".caf"); try? c.write(to: t); url = t; temp = t }
-        defer { if let temp { try? FileManager.default.removeItem(at: temp) } }
+        let (url, temp) = OggOpus.readable(u)
+        defer { if temp { try? FileManager.default.removeItem(at: url) } }
         guard let f = try? AVAudioFile(forReading: url), f.length > 0, f.length < 48_000 * 60 * 20 else { return [] }
         let per = AVAudioFrameCount(max(1, f.length / Int64(bars)))
         guard let b = AVAudioPCMBuffer(pcmFormat: f.processingFormat, frameCapacity: per) else { return [] }
@@ -86,6 +149,12 @@ actor Waves {
 
 /// Opus from an Ogg file into a CAF file: the same sound in a wrapper iOS can always open.
 enum OggOpus {
+    /// The file itself if iOS can read it, or a repacked copy (temp: to be deleted afterwards).
+    static func readable(_ u: URL) -> (URL, temp: Bool) {
+        if (try? AVAudioFile(forReading: u)) != nil { return (u, false) }
+        guard let d = try? Data(contentsOf: u), let c = toCaf(d) else { return (u, false) }
+        let t = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".caf"); try? c.write(to: t); return (t, true)
+    }
     static func toCaf(_ d: Data) -> Data? {
         let b = [UInt8](d); var i = 0, packets: [ArraySlice<UInt8>] = [], part: [UInt8] = []
         while i + 27 <= b.count {

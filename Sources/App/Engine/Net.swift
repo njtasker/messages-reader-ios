@@ -46,12 +46,18 @@ final class Net: @unchecked Sendable {
         return d
     }
     /// A photo, recording or video, straight to a file.
-    func download(_ name: String) async throws -> URL {
+    func download(_ name: String, wifi: Bool = false) async throws -> URL {
         do {
-            let (u, x) = try await session.download(for: request(Self.path("data/" + name), 120))
+            var r = try request(Self.path("data/" + name), 120); if wifi { r.allowsExpensiveNetworkAccess = false; r.allowsConstrainedNetworkAccess = false }
+            let (u, x) = try await session.download(for: r)
             guard (x as? HTTPURLResponse)?.statusCode == 200 else { throw NetError.said("It isn’t on your computer yet.") }
             return u
         } catch let e as NetError { throw e } catch let e as URLError where e.code == .cancelled { throw CancellationError() } catch is CancellationError { throw CancellationError() } catch { throw NetError.lost }
+    }
+    /// How big a file is, without fetching it.
+    func size(_ name: String) async -> Int64? {
+        guard var r = try? request(Self.path("data/" + name), 20) else { return nil }; r.httpMethod = "HEAD"
+        guard let (_, h) = try? await go(r), h.statusCode == 200 else { return nil }; return h.expectedContentLength > 0 ? h.expectedContentLength : nil
     }
     @discardableResult func post(_ path: String, _ body: [String: JSONValue], timeout: TimeInterval = 35) async throws -> [String: JSONValue] {
         var r = try request(path, timeout); r.httpMethod = "POST"; r.setValue("application/json", forHTTPHeaderField: "Content-Type"); r.httpBody = try JSONEncoder().encode(body)

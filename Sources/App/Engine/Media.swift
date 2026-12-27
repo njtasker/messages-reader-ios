@@ -18,11 +18,11 @@ actor Media {
         return dir.appendingPathComponent(h + (e.isEmpty ? "" : "." + e))
     }
     /// The file itself, on this phone.
-    func file(_ name: String) async throws -> URL {
+    func file(_ name: String, wifi: Bool = false) async throws -> URL {
         let to = place(name)
         if FileManager.default.fileExists(atPath: to.path) { return to }
         if let t = going[name] { return try await t.value }
-        let t = Task { let u = try await Net.shared.download(name); try? FileManager.default.removeItem(at: to); try FileManager.default.moveItem(at: u, to: to); return to }
+        let t = Task { let u = try await Net.shared.download(name, wifi: wifi); try? FileManager.default.removeItem(at: to); try FileManager.default.moveItem(at: u, to: to); return to }
         going[name] = t; defer { going[name] = nil }
         return try await t.value
     }
@@ -40,13 +40,39 @@ actor Media {
         let o: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: side]
         return CGImageSourceCreateThumbnailAtIndex(s, 0, o as CFDictionary).map { UIImage(cgImage: $0) }
     }
-    /// A video's first picture.
+    /// The file with its own name, for giving to another app.
+    func named(_ name: String) async throws -> URL {
+        let u = try await file(name), to = FileManager.default.temporaryDirectory.appendingPathComponent("share", isDirectory: true).appendingPathComponent((name as NSString).lastPathComponent)
+        try FileManager.default.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true); try? FileManager.default.removeItem(at: to); try FileManager.default.copyItem(at: u, to: to); return to
+    }
+    /// Where something made from a file is kept: next to it.
+    func beside(_ name: String, _ what: String) -> URL { place(name + "/" + what) }
+    /// Already on this phone?
+    func kept(_ name: String) -> URL? { let u = place(name); return FileManager.default.fileExists(atPath: u.path) ? u : nil }
+    /// A video that plays while it comes: some are far too big to fetch first.
+    nonisolated func stream(_ name: String) throws -> AVURLAsset {
+        guard let s = Net.shared.server, let u = Net.shared.url(Net.path("data/" + name)), let h = u.host() else { throw NetError.out }
+        var p: [HTTPCookiePropertyKey: Any] = [.name: "mp_key", .value: s.key, .domain: h, .path: "/"]; if u.scheme == "https" { p[.secure] = "TRUE" }
+        return AVURLAsset(url: u, options: HTTPCookie(properties: p).map { [AVURLAssetHTTPCookiesKey: [$0]] })
+    }
+    /// A video that's been watched is kept too, if it isn't big and there's Wi-Fi.
+    func keepLater(_ name: String) {
+        guard kept(name) == nil, going[name] == nil else { return }
+        Task { try? await Task.sleep(for: .seconds(6)); if let n = await Net.shared.size(name), n < 40_000_000 { _ = try? await file(name, wifi: true) } }
+    }
+    /// A video's first picture: only the start of the video is fetched for it.
     func still(_ name: String) async -> UIImage? {
         if let i = ready(name, 1) { return i }
-        guard let u = try? await file(name) else { return nil }
-        let g = AVAssetImageGenerator(asset: AVURLAsset(url: u)); g.appliesPreferredTrackTransform = true; g.maximumSize = CGSize(width: 900, height: 900)
-        guard let c = try? await g.image(at: CMTime(seconds: 0.05, preferredTimescale: 600)).image else { return nil }
-        let i = UIImage(cgImage: c); seen.setObject(i, forKey: "\(name)|1" as NSString); return i
+        let to = place(name + "/still.jpg")
+        var i = UIImage(contentsOfFile: to.path)
+        if i == nil {
+            guard let v = kept(name).map({ AVURLAsset(url: $0) }) ?? (try? stream(name)) else { return nil }
+            let g = AVAssetImageGenerator(asset: v); g.appliesPreferredTrackTransform = true; g.maximumSize = CGSize(width: 900, height: 900)
+            guard let c = try? await g.image(at: CMTime(seconds: 0.05, preferredTimescale: 600)).image else { return nil }
+            i = UIImage(cgImage: c); try? i?.jpegData(compressionQuality: 0.82)?.write(to: to)
+        }
+        if let i { seen.setObject(i, forKey: "\(name)|1" as NSString, cost: Int(i.size.width * i.size.height * 4)) }
+        return i
     }
     func size() -> Int64 { (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.fileSizeKey]))?.reduce(0) { $0 + Int64((try? $1.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0) } ?? 0 }
     func empty() { seen.removeAllObjects(); try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil).forEach { try? FileManager.default.removeItem(at: $0) } }
@@ -72,6 +98,7 @@ struct AvatarView: View {
         ZStack {
             if let i = image ?? (a.p.isEmpty ? nil : Media.shared.ready(a.p, size * scale)) { Image(uiImage: i).resizable().scaledToFill().frame(width: size, height: size).clipShape(.circle) } else { Initials(a: a, size: size) }
         }.frame(width: size, height: size).accessibilityHidden(true)
+        .onChange(of: Store.shared.link) { _, l in if l == .ok, image == nil, !a.p.isEmpty { Task { image = await Media.shared.image(a.p, size * scale) } } }
         .task(id: a.p) { image = nil; if !a.p.isEmpty { image = await Media.shared.image(a.p, size * scale) } }
     }
 }

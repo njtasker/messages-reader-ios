@@ -26,12 +26,13 @@ struct ReplyTo: Codable, Equatable { var to: Point, who: String, words: String, 
     nonisolated static func newID() -> String { UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased() }
     private var now: Double { Date().timeIntervalSince1970 * 1000 }
 
-    func start() {
+    /// Before anything can be typed: what was in the message boxes, and on its way.
+    func load() {
         let d = UserDefaults.standard
         if let x = d.data(forKey: "out"), let l = try? JSONDecoder().decode([Out].self, from: x) { out = l }
         if let x = d.data(forKey: "typed"), let l = try? JSONDecoder().decode([String: Typed].self, from: x) { typed = l }
-        takeShared(); pump()
     }
+    func start() { takeShared(); pump() }
     func clear() { out = []; typed = [:] }
     private func save() { UserDefaults.standard.set(try? JSONEncoder().encode(out), forKey: "out") }
     subscript(_ f: String) -> Typed {

@@ -178,6 +178,15 @@ final class AppTests: XCTestCase {
         timed("finding a word in it", 6) { h.waitForExistence(timeout: 15) }; await rest(0.5); shot("35-find"); app.swipeUp(velocity: .fast); app.swipeUp(velocity: .fast); let far = app.buttons.matching(identifier: "find-hit").allElementsBoundByIndex.last { $0.isHittable }; far?.tap(); await rest(3); shot("36-found")
         app.buttons["Done searching"].tap(); await rest(); app.navigationBars.buttons.element(boundBy: 0).tap(); await rest(1.5); let s = app.searchFields.firstMatch; s.tap(); s.typeText("kettle"); timed("searching everything", 6) { app.buttons["hit"].firstMatch.waitForExistence(timeout: 15) }; shot("37-search")
     }
+    /// Left while reading further up: coming back offers to go there again.
+    @MainActor func test23Back() async throws {
+        start(); open("Maya Lindqvist"); await rest(2); let l = app.collectionViews["thread"]; for _ in 0..<5 { l.swipeDown(velocity: .fast) }; await rest(1.5); shot("41-left"); app.navigationBars.buttons.element(boundBy: 0).tap(); await rest(1.5)
+        let c = chat("Maya Lindqvist"); c.tap(); let b = app.buttons["back-to"]; XCTAssertTrue(b.waitForExistence(timeout: 6)); shot("41-offered"); b.tap(); await rest(1.5); shot("41-back"); XCTAssertTrue(app.buttons["Latest messages"].exists)
+    }
+    /// A video plays from the computer without being fetched whole.
+    @MainActor func test22Video() async throws {
+        start(); open("Priya Raman"); await rest(3); shot("40-video-row"); let v = app.buttons["The dog and the sprinkler"].firstMatch; XCTAssertTrue(v.waitForExistence(timeout: 10)); v.tap(); await rest(3.5); shot("40-video"); XCTAssertFalse(has("can’t", 1))
+    }
     @MainActor func test14Settings() async throws { start(); XCTAssertTrue(chat("Dad").waitForExistence(timeout: 20)); app.buttons["settings"].tap(); await rest(); shot("16-settings") }
     @MainActor func test15Voice() async throws {
         start(); XCTAssertTrue(chat("Dad").waitForExistence(timeout: 20))

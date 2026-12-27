@@ -91,6 +91,7 @@ http.createServer((q, r) => {
     if (p === '/data/prefs.json') return json(prefs());
     const f = path.join(ROOT, p); if (!p.startsWith('/data/') || p.includes('..') || !fs.existsSync(f)) return json({ error: 'Not found' }, 404);
     const type = TYPES[path.extname(f).toLowerCase()] || 'application/octet-stream', all = fs.readFileSync(f), rg = /^bytes=(\d*)-(\d*)$/.exec(q.headers.range || '');
+    if (rg) console.log('RANGE', p.split('/').pop(), rg[0]);
     if (rg) { const a = rg[1] ? +rg[1] : all.length - +rg[2], z = rg[1] && rg[2] ? Math.min(+rg[2], all.length - 1) : all.length - 1; r.writeHead(206, { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Content-Range': `bytes ${a}-${z}/${all.length}`, 'Content-Length': z - a + 1 }); return r.end(all.subarray(a, z + 1)); }
     r.writeHead(200, { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Content-Length': all.length }); r.end(all);
   });

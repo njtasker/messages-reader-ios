@@ -10,6 +10,8 @@ final class Core: @unchecked Sendable {
     private(set) var problem = ""
     /// Conversations handed over but not read in yet (an iPhone takes a second or two for all of them): whoever asks for one gets it first.
     private var waiting: [String: String] = [:]
+    /// What came from the computer meanwhile is newer than what was kept.
+    private var newer: Set<String> = []
 
     private init() {
         queue.async { [self] in
@@ -46,8 +48,8 @@ final class Core: @unchecked Sendable {
     }
     /// The whole archive as it was kept, when the app starts: settings and drafts now, the conversations one by one, in the order given.
     func begin(_ files: [(name: String, text: String)], order: [String]) async {
-        await on { [self] in for f in files { if let c = Names.conv(f.name) { waiting[c] = f.text } } }
-        await load(files.filter { Names.conv($0.name) == nil })
+        await on { [self] in for f in files { if let c = Names.conv(f.name), !newer.contains(f.name) { waiting[c] = f.text } } }
+        await load(files.filter { Names.conv($0.name) == nil && !newer.contains($0.name) }, kept: true)
         rest = Task {
             for f in order { await on { [self] in readFirst([.str(f)]) } }
             await on { [self] in for f in Array(waiting.keys) { readFirst([.str(f)]) } }
@@ -58,9 +60,9 @@ final class Core: @unchecked Sendable {
     func all() async { await rest?.value }
 
     /// Reads files in: conversations, drafts and the settings that travel with them (those first).
-    func load(_ files: [(name: String, text: String)], gone: [String] = []) async {
+    func load(_ files: [(name: String, text: String)], gone: [String] = [], kept: Bool = false) async {
         await on { [self] in
-            for n in files.map(\.name) + gone { if let c = Names.conv(n) { waiting[c] = nil } }
+            if !kept { for n in files.map(\.name) + gone { newer.insert(n); if let c = Names.conv(n) { waiting[c] = nil } } }
             for f in files where f.name == "data/prefs.json" { core.invokeMethod("setPrefs", withArguments: [f.text]) }
             for f in files { if let c = Names.conv(f.name) { core.invokeMethod("load", withArguments: [c, f.text]) } else if let d = Names.draft(f.name) { core.invokeMethod("loadDraft", withArguments: [d, f.text]) } }
             for n in gone { if let c = Names.conv(n) { core.invokeMethod("drop", withArguments: [c]) } else if let d = Names.draft(n) { core.invokeMethod("dropDraft", withArguments: [d]) } }

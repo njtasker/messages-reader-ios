@@ -50,7 +50,7 @@ import WidgetKit
         if let d = try? Data(contentsOf: dir.appendingPathComponent("look")), let l = try? JSONDecoder().decode(Look.self, from: d) { look = l }
         if let d = try? Data(contentsOf: dir.appendingPathComponent("tags")), let t = try? JSONDecoder().decode([String: String].self, from: d) { tags = t }
         let t = UserDefaults.standard.double(forKey: "last"); if t > 0 { last = Date(timeIntervalSince1970: t) }
-        phase = .ready
+        Outbox.shared.load(); phase = .ready
         let dir = dir, names = Array(tags.keys)
         let files: [(name: String, text: String)] = await Task.detached(priority: .userInitiated) {
             names.compactMap { n in (try? String(contentsOf: dir.appendingPathComponent(n.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "x"), encoding: .utf8)).map { (n, $0) } }
@@ -88,6 +88,7 @@ import WidgetKit
 
     private func run() async {
         var hold = 0, tries = 0, refused = 0
+        await ready()      // (what was kept is read in first)
         while !Task.isCancelled {
             do {
                 if link != .ok { link = tags.isEmpty ? .first : .checking }
@@ -190,7 +191,7 @@ import WidgetKit
         let names = Array(tags.keys); await Core.shared.load([], gone: names)
         try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil).forEach { try? FileManager.default.removeItem(at: $0) }
         tags = [:]; rev = ""; handed = false; list = ListData(); path = []; changed = [:]; last = nil; ways = nil; link = .checking
-        for k in ["read", "last", "typed", "out", "sizes"] { UserDefaults.standard.removeObject(forKey: k) }
+        for k in ["read", "last", "typed", "out", "sizes", "spots"] { UserDefaults.standard.removeObject(forKey: k) }
         Outbox.shared.clear(); await Media.shared.empty(); Handout.shared.clear(); Net.shared.set(nil)
         self.again = again; phase = .connect
     }
@@ -208,10 +209,12 @@ struct Place: Hashable { var file: String, at: Int? = nil, q: String? = nil; var
     var theme: String { didSet { d.set(theme, forKey: "theme") } }
     var lock: Bool { didSet { d.set(lock, forKey: "lock") } }
     var haptics: Bool { didSet { d.set(haptics, forKey: "haptics") } }
+    /// Quiet voice messages louder, loud ones quieter.
+    var even: Bool { didSet { d.set(even, forKey: "even") } }
     var rate: Double { didSet { d.set(rate, forKey: "rate") } }
     private init() {
         size = d.object(forKey: "size") as? Double ?? 17; layout = d.string(forKey: "layout") ?? ""; theme = d.string(forKey: "theme") ?? ""
-        lock = d.bool(forKey: "lock"); haptics = d.object(forKey: "haptics") as? Bool ?? true; rate = d.double(forKey: "rate")
+        lock = d.bool(forKey: "lock"); haptics = d.object(forKey: "haptics") as? Bool ?? true; rate = d.double(forKey: "rate"); even = d.object(forKey: "even") as? Bool ?? true
     }
 }
 

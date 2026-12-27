@@ -15,6 +15,7 @@ struct ThreadView: View {
         }
         .background(Color(.systemBackground))
         .overlay(alignment: .top) { if m.dayOn, !m.day.isEmpty { Text(m.day).font(.footnote.weight(.semibold)).padding(.horizontal, 13).padding(.vertical, 6).glassEffect(.regular, in: .capsule).padding(.top, 6).transition(.opacity.combined(with: .move(edge: .top))).allowsHitTesting(false) } }
+        .overlay(alignment: .top) { if let b = m.back { Button { m.goBack() } label: { Label("Back to \(b.day)", systemImage: "arrow.up").font(.footnote.weight(.semibold)).padding(.horizontal, 15).padding(.vertical, 10) }.buttonStyle(.plain).foregroundStyle(Theme.accent).glassEffect(.regular.interactive(), in: .capsule).padding(.top, 6).transition(.opacity.combined(with: .move(edge: .top))).accessibilityIdentifier("back-to") } }
         .safeAreaInset(edge: .bottom, spacing: 0) { Group { if m.picked != nil { PickBar(m: m) } else if m.finding != nil { FindBar(m: m) } else { Composer(m: m) } }.background { EdgeFade(up: false).padding(.top, -22).ignoresSafeArea() } }
         .overlay(alignment: .bottomTrailing) { if m.far { Button { Buzz.tap(); m.list?.toEnd(true) } label: { Image(systemName: "chevron.down").font(.system(size: 17, weight: .semibold)).frame(width: 44, height: 44) }.glassEffect(.regular.interactive(), in: .circle).padding(.trailing, 14).padding(.bottom, 76).transition(.scale.combined(with: .opacity)).accessibilityLabel("Latest messages") } }
         .animation(.snappy(duration: 0.2), value: m.far)
@@ -26,7 +27,7 @@ struct ThreadView: View {
                 Menu {
                     Button("Search", systemImage: "magnifyingglass") { m.sheet = .find }
                     Button("Go to a date", systemImage: "calendar") { m.sheet = .date }
-                    Button("Photos and videos", systemImage: "photo.on.rectangle") { Task { if let l: [Pic] = await Core.shared.ask("pics", .str(place.file)), !l.isEmpty { m.sheet = .details } else { store.say("No photos yet") } } }
+                    Button("Photos and videos", systemImage: "photo.on.rectangle") { Task { if let l: [Pic] = await Core.shared.ask("pics", .str(place.file)), !l.isEmpty { m.sheet = .photos } else { store.say("No photos yet") } } }
                     Button("Details and notes", systemImage: "person.text.rectangle") { m.sheet = .details }
                 } label: { Image(systemName: "ellipsis") }.accessibilityLabel("More")
             }
@@ -40,6 +41,7 @@ struct ThreadView: View {
         .sheet(item: $m.sheet, onDismiss: { m.showing = false; m.sheetGone() }) { s in
             Group { switch s {
             case .details: DetailsView(file: place.file, jump: { m.sheet = nil; m.jump($0) })
+            case .photos: GalleryView(file: place.file) { m.sheet = nil; m.jump($0) }.bar("Photos and videos")
             case .draft: DraftView(m: m)
             case .find: FindView(file: place.file) { m.sheet = nil; m.find($0) }
             case .date: DateView(file: place.file, first: m.info?.first ?? "") { m.sheet = nil; m.toDate($0) }
@@ -47,6 +49,7 @@ struct ThreadView: View {
             case .comment(let i): CommentView(file: place.file, i: i)
             case .emoji(let i): EmojiSheet(file: place.file, i: i) { e in m.sheet = nil; Task { await m.react(i, e) } }
             case .words(let t): WordsView(text: t)
+            case .share(let t): ShareSheet(items: [t]).presentationDetents([.medium, .large])
             } }.onAppear { m.showing = true }
         }
         .sheet(item: $m.review) { ReviewView(x: $0) }
@@ -89,7 +92,7 @@ struct PickBar: View {
     let m: ThreadModel
     private var n: Int { m.picked?.count ?? 0 }
     var body: some View {
-        HStack { Button("Cancel") { withAnimation(.snappy) { m.picked = nil } }; Spacer(); Text(n == 0 ? "Choose messages" : "\(n) chosen").foregroundStyle(Theme.dim); Spacer(); Button("Copy") { m.copyPicked() }.fontWeight(.semibold).disabled(n == 0) }
+        HStack { Button("Cancel") { withAnimation(.snappy) { m.picked = nil } }; Spacer(); Text(n == 0 ? "Choose messages" : "\(n) chosen").foregroundStyle(Theme.dim); Spacer(); Button { m.sharePicked() } label: { Image(systemName: "square.and.arrow.up") }.accessibilityLabel("Share").disabled(n == 0).padding(.trailing, 14); Button("Copy") { m.copyPicked() }.fontWeight(.semibold).disabled(n == 0) }
             .padding(.horizontal, 20).frame(height: 52).glassEffect(.regular, in: .capsule).padding(.horizontal, 12).padding(.vertical, 4)
     }
 }

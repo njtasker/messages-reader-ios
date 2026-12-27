@@ -103,6 +103,15 @@ struct ThreadList: UIViewRepresentable {
 
     /* ------------------------------------------------------------ scrolling */
     func scrollViewDidScroll(_ s: UIScrollView) { scrolled(); guard s.isTracking || s.isDecelerating || s.isDragging else { return }; showDay() }
+    func scrollViewDidEndDragging(_ s: UIScrollView, willDecelerate w: Bool) { if !w { rested() } }
+    func scrollViewDidEndDecelerating(_ s: UIScrollView) { rested() }
+    /// Where you're reading, if it isn't at the end.
+    private func rested() {
+        guard model.far else { model.reading = nil; return }
+        for y in [0, 40, -40, 100, -100] as [CGFloat] {
+            if let p = cv.indexPathForItem(at: CGPoint(x: cv.bounds.midX, y: cv.bounds.midY + y)), let id = data.itemIdentifier(for: p), let r = byID[id], let i = r.i, let d = r.day { model.reading = .init(i: i, day: d); return }
+        }
+    }
     private func scrolled() {
         let far = cv.contentOffset.y > -cv.contentInset.top + cv.bounds.height * 0.8, end = atEnd
         if model.far != far { model.far = far }
@@ -110,6 +119,7 @@ struct ThreadList: UIViewRepresentable {
         if cv.contentSize.height > 0, cv.contentOffset.y + cv.bounds.height * 2.5 > cv.contentSize.height { model.older() }
     }
     private func showDay() {
+        if model.back != nil { withAnimation { model.back = nil } }
         let y = cv.contentOffset.y + cv.bounds.height - (insets?.top ?? 0) - 30
         guard let p = cv.indexPathForItem(at: CGPoint(x: cv.bounds.midX, y: y)) ?? cv.indexPathForItem(at: CGPoint(x: cv.bounds.midX, y: y - 40)), let id = data.itemIdentifier(for: p), let r = byID[id] else { return }
         let d = r.k == "d" ? r.t : r.day

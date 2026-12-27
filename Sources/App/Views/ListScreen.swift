@@ -135,7 +135,8 @@ struct SettingsView: View {
             Section {
                 Toggle("Lock with Face ID", isOn: Binding { prefs.lock } set: { v in if v { Task { if await Lock.turnOn() { prefs.lock = true } } } else { prefs.lock = false } })
                 Toggle("Vibrate", isOn: $prefs.haptics)
-            } footer: { Text("When it’s locked, Messages asks again after a minute away.") }
+                Toggle("Even out voice messages", isOn: $prefs.even)
+            } footer: { Text("When it’s locked, Messages asks again after a minute away. Evening out makes quiet recordings louder.") }
             Section("Your computer") {
                 LabeledContent("Address", value: Net.shared.server?.url.host() ?? "")
                 LabeledContent("Up to date", value: store.link == .ok ? "Now" : store.last.map { $0.formatted(.relative(presentation: .named)) } ?? "Never")
