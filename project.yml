@@ -33,7 +33,7 @@ targets:
     info:
       path: Generated/App-Info.plist
       properties:
-        CFBundleDisplayName: Messages
+        CFBundleDisplayName: My Messages
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: { UIColorName: LaunchBack }
@@ -65,7 +65,7 @@ targets:
     info:
       path: Generated/Widgets-Info.plist
       properties:
-        CFBundleDisplayName: Messages
+        CFBundleDisplayName: My Messages
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         AppGroup: group.app.messagesreader
@@ -81,7 +81,7 @@ targets:
     info:
       path: Generated/Share-Info.plist
       properties:
-        CFBundleDisplayName: Messages
+        CFBundleDisplayName: My Messages
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         AppGroup: group.app.messagesreader

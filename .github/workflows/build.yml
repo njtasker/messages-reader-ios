@@ -8,11 +8,11 @@ on:
 permissions:
   contents: read
 env:
-  DEVELOPER_DIR: ${{ inputs.newest && '/Applications/Xcode_27.3.app/Contents/Developer' || '/Applications/Xcode_26.6.app/Contents/Developer' }}
+  DEVELOPER_DIR: ${{ inputs.newest && '/Applications/Xcode_27.3.app/Contents/Developer' || '/Applications/Xcode_26.3.app/Contents/Developer' }}
   PHONE: ${{ inputs.newest && 'iPhone 18 Pro (' || 'iPhone 17 Pro (' }}
 jobs:
   build:
-    runs-on: ${{ inputs.newest && 'xcode-27' || 'macos-26' }}
+    runs-on: ${{ inputs.newest && 'xcode-27' || 'macos-15' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -32,14 +32,14 @@ jobs:
         with: { name: products, path: products.tgz, retention-days: 1, compression-level: 0 }
   test:
     needs: build
-    runs-on: ${{ inputs.newest && 'xcode-27' || 'macos-26' }}
+    runs-on: ${{ inputs.newest && 'xcode-27' || 'macos-15' }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         part:
-          - { n: 1, tests: "test01Connect test02Read test12Search test16Find test03Bubbles test04Big test13Details test14Settings test15Voice" }
-          - { n: 2, tests: "test05Send test06Review test07Fail test08Offline test09Menu test10Swipe test17Pick test11Draft" }
+          - { n: 1, tests: "test01Connect test02Read test12Search test16Find test03Bubbles test04Big test13Details test14Settings test15Voice test18Widgets" }
+          - { n: 2, tests: "test05Send test06Review test07Fail test08Offline test09Menu test10Swipe test17Pick test11Draft test19Share" }
     name: test ${{ matrix.part.n }}
     steps:
       - uses: actions/checkout@v4
@@ -67,7 +67,7 @@ jobs:
           retention-days: 5
   app:
     needs: build
-    runs-on: ${{ inputs.newest && 'xcode-27' || 'macos-26' }}
+    runs-on: ${{ inputs.newest && 'xcode-27' || 'macos-15' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4

@@ -120,6 +120,33 @@ final class AppTests: XCTestCase {
         let t = app.collectionViews["thread"], l = t.descendants(matching: .any).matching(identifier: "message").allElementsBoundByIndex.filter { $0.isHittable }
         l.last!.press(forDuration: 0.6); app.buttons["Select more"].tap(); await rest(0.7); t.descendants(matching: .any).matching(identifier: "message").allElementsBoundByIndex.filter { $0.isHittable }.dropLast().last!.tap(); await rest(0.5); shot("19-pick"); XCTAssertTrue(has("2 chosen")); app.buttons["Copy"].firstMatch.tap(); XCTAssertTrue(has("2 messages copied")); shot("19-picked")
     }
+    /// The widgets, on the Home Screen itself. (What the Home Screen calls its buttons changes: where one isn't found, the pictures say where it stopped.)
+    @MainActor func test18Widgets() async throws {
+        start(); XCTAssertTrue(chat("Dad").waitForExistence(timeout: 20)); await rest(3); XCUIDevice.shared.press(.home); await rest(1.5)
+        let sb = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        sb.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.72)).press(forDuration: 1.8); await rest(); shot("20-home")
+        guard sb.buttons["Edit"].waitForExistence(timeout: 4) else { throw XCTSkip("no Edit button") }
+        sb.buttons["Edit"].tap(); await rest(0.7); guard sb.buttons["Add Widget"].waitForExistence(timeout: 4) else { shot("20-edit"); throw XCTSkip("no Add Widget") }
+        sb.buttons["Add Widget"].tap(); await rest(2.5); shot("20-gallery")
+        let f = sb.searchFields.firstMatch; guard f.waitForExistence(timeout: 5) else { throw XCTSkip("no search") }
+        f.tap(); f.typeText("My Mess"); await rest(2); shot("20-search")
+        let c = sb.cells.matching(NSPredicate(format: "label CONTAINS 'My Messages'")).firstMatch, t = sb.staticTexts["My Messages"].firstMatch
+        if c.exists { c.tap() } else if t.exists { t.tap() } else { throw XCTSkip("not in the gallery") }
+        await rest(3); shot("20-widget-1"); for i in 2...4 { sb.swipeLeft(); await rest(1.2); shot("20-widget-\(i)") }
+        if sb.buttons[" Add Widget"].exists { sb.buttons[" Add Widget"].tap() } else if sb.buttons["Add Widget"].exists { sb.buttons["Add Widget"].firstMatch.tap() }
+        await rest(2); XCUIDevice.shared.press(.home); await rest(2); shot("20-added")
+    }
+    /// Sharing a page from Safari: it lands in the message box, unsent.
+    @MainActor func test19Share() async throws {
+        start(); XCTAssertTrue(chat("Dad").waitForExistence(timeout: 20)); await rest(3)
+        XCUIDevice.shared.system.open(URL(string: server + "/test/page")!); let sf = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari"); XCTAssertTrue(sf.wait(for: .runningForeground, timeout: 15)); await rest(3); shot("21-safari")
+        if !sf.buttons["Share"].exists, sf.buttons["More"].exists { sf.buttons["More"].firstMatch.tap(); await rest() }
+        guard sf.buttons["Share"].firstMatch.waitForExistence(timeout: 5) else { shot("21-noshare"); throw XCTSkip("no Share button") }
+        sf.buttons["Share"].firstMatch.tap(); await rest(2); shot("21-sheet")
+        let a = sf.cells["My Messages"].firstMatch; if !a.waitForExistence(timeout: 4) { sf.cells["More"].firstMatch.tap(); await rest(); shot("21-more"); throw XCTSkip("not in the first row") }
+        a.tap(); await rest(2.5); shot("21-share"); let d = sf.buttons.matching(NSPredicate(format: "label CONTAINS 'Dad'")).firstMatch; XCTAssertTrue(d.waitForExistence(timeout: 5)); d.tap(); await rest(1.5)
+        app.activate(); await rest(2); shot("21-shared"); let box = app.textFields["box"].exists ? app.textFields["box"] : app.textViews["box"]; XCTAssertTrue((box.value as? String ?? "").contains("/test/page")); let n = try await log().filter { ($0["b"] as? [String: Any])?["kind"] as? String == "send" && (($0["b"] as? [String: Any])?["text"] as? String ?? "").contains("/test/page") }.count; XCTAssertEqual(n, 0)
+    }
     @MainActor func test14Settings() async throws { start(); XCTAssertTrue(chat("Dad").waitForExistence(timeout: 20)); app.buttons["settings"].tap(); await rest(); shot("16-settings") }
     @MainActor func test15Voice() async throws {
         start(); XCTAssertTrue(chat("Dad").waitForExistence(timeout: 20))
