@@ -42,12 +42,14 @@ struct Words: View {
         text.task(id: runs.compactMap(\.e)) { for e in Set(runs.compactMap(\.e)) where pictures[e] == nil { if let i = await Media.shared.image(e, 128) { pictures[e] = i } } }
     }
     private var text: Text {
-        var out = Text("")
+        var out = Text(""), joined = AttributedString()      // (words next to each other are one piece: less to lay out)
         for r in runs {
             if let e = r.e {
+                if !joined.characters.isEmpty { out = Text("\(out)\(Text(joined))"); joined = AttributedString() }
                 if let i = pictures[e] ?? Media.shared.ready(e, 128) { out = Text("\(out)\(Text(Image(uiImage: Self.fit(i, size * 1.32))).baselineOffset(-size * 0.28))") } else { out = Text("\(out)\(Text(r.t).font(.system(size: size)).foregroundStyle(color.opacity(0.6)))") }
-            } else { out = Text("\(out)\(Text(styled(r)))") }
+            } else { joined += styled(r) }
         }
+        if !joined.characters.isEmpty { out = Text("\(out)\(Text(joined))") }
         if let tail { out = Text("\(out)  \(tail)") }
         return out
     }

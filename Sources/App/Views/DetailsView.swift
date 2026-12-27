@@ -44,7 +44,7 @@ struct DetailsPage: View {
         let l = d.photos.isEmpty ? [d.a.p] : d.photos; if l[0].isEmpty { return }
         look = .init(pics: l.enumerated().map { k, f in Pic(f: f, i: k, v: 0, who: d.n, t: ((f as NSString).lastPathComponent as NSString).deletingPathExtension, d: "") }, at: min(i, l.count - 1))
     }
-    private func rich(_ b: [Block]) -> some View { RichView(blocks: b, size: 16, color: Theme.text, shown: .constant(true)) }
+    private func rich(_ b: [Block]) -> some View { RichView(blocks: b, size: Prefs.shared.size, color: Theme.text, shown: .constant(true)) }
 }
 struct Person: View {
     let p: Member
@@ -63,7 +63,7 @@ struct NoteRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(alignment: .firstTextBaseline) { Text(e.t).font(.headline); Spacer(); if !e.d.isEmpty { Text(e.d).font(.caption).foregroundStyle(Theme.dim) } }
-            RichView(blocks: long && !open ? Array(e.b.prefix(2)) : e.b, size: 16, color: Theme.text, shown: .constant(true)).frame(maxHeight: long && !open ? 150 : nil, alignment: .top).clipped()
+            RichView(blocks: long && !open ? Array(e.b.prefix(2)) : e.b, size: Prefs.shared.size, color: Theme.text, shown: .constant(true)).frame(maxHeight: long && !open ? 150 : nil, alignment: .top).clipped()
             if long { Button(open ? "Show less" : "Show all") { withAnimation { open.toggle() } }.font(.footnote.weight(.semibold)).buttonStyle(.borderless) }
         }.padding(.vertical, 3)
     }
