@@ -72,7 +72,7 @@ const Core = (function () {
   const av = (photo, name, group) => ({ p: photo || '', t: initials(name), h: hash(name) % 360, g: group ? 1 : 0 });
   const avatarOf = (c) => av(c.meta.photo, D.nameOf(c), D.isGroup(c));
   const myName = () => (prefs.myName || '').trim();
-  const avatarIn = (c, who) => { if (who === 'Me') return av(prefs.myPhoto, myName() || 'Me'); const m = D.isGroup(c) ? D.member(c, who) : c; return m ? avatarOf(m) : av('', who); };
+  const avatarIn = (c, who) => { if (who === 'Me') return av(prefs.myPhoto && prefs.myPhoto + (prefs.myPhotoV ? '?v=' + prefs.myPhotoV : ''), myName() || 'Me'); const m = D.isGroup(c) ? D.member(c, who) : c; return m ? avatarOf(m) : av('', who); };
   const platOf = (name) => { const p = D.plat(name); return { n: p.name, c: p.color, c2: p.color2 || p.color, t: p.text }; };
 
   /* ------------------------------------------------------------ loading */

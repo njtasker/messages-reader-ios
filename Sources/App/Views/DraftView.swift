@@ -5,13 +5,15 @@ struct DraftView: View {
     let m: ThreadModel
     @State private var d: Draft? = nil
     @State private var edit: [String]? = nil
+    /// The version being changed: another can arrive while you write.
+    @State private var base: Draft? = nil
     @State private var older = false
     @State private var say = ""
     @State private var to: Int? = nil
     @State private var busy = false
     @State private var dropping = false
     @FocusState private var on: Bool
-    private var changed: Bool { edit != nil && edit != d?.msgs.map(\.edit) }
+    private var changed: Bool { edit != nil && edit != base?.msgs.map(\.edit) }
     var body: some View {
         ScrollView {
             if let d {
@@ -28,7 +30,7 @@ struct DraftView: View {
             }
         }
         .scrollDismissesKeyboard(.interactively)
-        .safeAreaInset(edge: .bottom) { if let d, edit == nil, !on { HStack(spacing: 10) { Button { edit = d.msgs.map(\.edit) } label: { Text("Edit").font(.headline).frame(maxWidth: .infinity, minHeight: 34) }.buttonStyle(.glass).disabled(d.msgs.isEmpty).accessibilityIdentifier("draft-edit"); BigButton(t: d.wayL.isEmpty ? "Can’t send now" : "Send by " + d.wayL) { Task { await m.sendDraft(d) } }.disabled((d.wayL.isEmpty && !d.msgs.isEmpty) || (d.msgs.isEmpty && !d.reacts.contains { $0.can == 1 && $0.done == 0 })).accessibilityIdentifier("draft-send") }.padding(.horizontal, 18).padding(.bottom, 8) } }
+        .safeAreaInset(edge: .bottom) { if let d, edit == nil, !on { HStack(spacing: 10) { Button { base = d; edit = d.msgs.map(\.edit) } label: { Text("Edit").font(.headline).frame(maxWidth: .infinity, minHeight: 34) }.buttonStyle(.glass).disabled(d.msgs.isEmpty).accessibilityIdentifier("draft-edit"); BigButton(t: d.wayL.isEmpty ? "Can’t send now" : "Send by " + d.wayL) { Task { await m.sendDraft(d) } }.disabled((d.wayL.isEmpty && !d.msgs.isEmpty) || (d.msgs.isEmpty && !d.reacts.contains { $0.can == 1 && $0.done == 0 })).accessibilityIdentifier("draft-send") }.padding(.horizontal, 18).padding(.bottom, 8) } }
         .bar("Draft", written: changed || !say.blank)
         .task(id: Store.shared.tick(m.file)) { let x: Draft? = await Core.shared.ask("draft", .str(m.file), .str(m.info?.way ?? "")); if let x { d = x } else if d != nil { m.sheet = nil } }
         .confirmationDialog("Discard your changes?", isPresented: $dropping, titleVisibility: .visible) { Button("Discard", role: .destructive) { edit = nil } }
@@ -43,8 +45,9 @@ struct DraftView: View {
     private func editor(_ d: Draft) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             ForEach(edit!.indices, id: \.self) { i in TextField("Message", text: Binding { edit.map { i < $0.count ? $0[i] : "" } ?? "" } set: { if edit != nil, i < edit!.count { edit![i] = $0 } }, axis: .vertical).font(.system(size: Prefs.shared.size)).padding(14).background(Theme.card, in: .rect(cornerRadius: 18)).accessibilityIdentifier("draft-\(i)") }
+            if let b = base, b.n != d.n { Label("Version \(d.n) arrived while you were writing. Yours will be saved after it; both are kept.", systemImage: "info.circle").font(.footnote).foregroundStyle(Theme.dim) }
             Button("Another message", systemImage: "plus") { edit!.append("") }.font(.subheadline.weight(.semibold))
-            BigButton(t: "Save as a new version", busy: busy) { save(d) }.disabled(edit!.allSatisfy { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }).accessibilityIdentifier("draft-save")
+            BigButton(t: "Save as a new version", busy: busy) { save(base ?? d) }.disabled(edit!.allSatisfy { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }).accessibilityIdentifier("draft-save")
             Button { if changed { dropping = true } else { edit = nil } } label: { Text("Cancel").frame(maxWidth: .infinity, minHeight: 30) }.buttonStyle(.glass)
         }
     }

@@ -13,8 +13,10 @@ actor Media {
     private var going: [String: Task<URL, Error>] = [:]
     nonisolated(unsafe) private let seen: NSCache<NSString, UIImage> = { let c = NSCache<NSString, UIImage>(); c.totalCostLimit = 160 << 20; return c }()
 
+    /// Your own picture keeps its file's name when it changes, so its version comes after it ("?v=").
+    private static func real(_ name: String) -> String { name.components(separatedBy: "?v=")[0] }
     private func place(_ name: String) -> URL {
-        let h = SHA256.hash(data: Data(name.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined(), e = (name as NSString).pathExtension.lowercased()
+        let h = SHA256.hash(data: Data(name.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined(), e = (Self.real(name) as NSString).pathExtension.lowercased()
         return dir.appendingPathComponent(h + (e.isEmpty ? "" : "." + e))
     }
     /// The file itself, on this phone.
@@ -22,7 +24,7 @@ actor Media {
         let to = place(name)
         if FileManager.default.fileExists(atPath: to.path) { return to }
         if let t = going[name] { return try await t.value }
-        let t = Task { let u = try await Net.shared.download(name, wifi: wifi); try? FileManager.default.removeItem(at: to); try FileManager.default.moveItem(at: u, to: to); return to }
+        let t = Task { let u = try await Net.shared.download(Self.real(name), wifi: wifi); try? FileManager.default.removeItem(at: to); try FileManager.default.moveItem(at: u, to: to); return to }
         going[name] = t; defer { going[name] = nil }
         return try await t.value
     }
