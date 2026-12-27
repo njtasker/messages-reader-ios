@@ -151,11 +151,11 @@ final class AppTests: XCTestCase {
     /// Sharing a page from Safari: it lands in the message box, unsent.
     @MainActor func test19Share() async throws {
         start(); XCTAssertTrue(chat("Dad").waitForExistence(timeout: 20)); await rest(3)
-        XCUIDevice.shared.system.open(URL(string: server + "/test/page")!); let sf = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari"); XCTAssertTrue(sf.wait(for: .runningForeground, timeout: 15)); await rest(3); shot("21-safari")
-        if !sf.buttons["Share"].exists, sf.buttons["More"].exists { sf.buttons["More"].firstMatch.tap(); await rest() }
-        if !sf.buttons["Share"].firstMatch.waitForExistence(timeout: 4) {
-            for n in ["PageFormatMenuButton", "Page Menu", "MoreMenuButton", "More"] where sf.buttons[n].firstMatch.exists { sf.buttons[n].firstMatch.tap(); break }
-            await rest(1); if !sf.buttons["Share"].firstMatch.exists, sf.buttons["Tab Actions"].firstMatch.exists { sf.buttons["Tab Actions"].firstMatch.tap(); await rest(1) }
+        XCUIDevice.shared.system.open(URL(string: server + "/test/page")!); let sf = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari"); XCTAssertTrue(sf.wait(for: .runningForeground, timeout: 15))
+        _ = sf.webViews.staticTexts["A page to share"].firstMatch.waitForExistence(timeout: 20); await rest(2); shot("21-safari")
+        // where Share is depends on the version of Safari: on the bar, behind More, or in the page's menu
+        for n in ["", "MoreMenuButton", "More", "Page Menu", "Tab Actions"] where !sf.buttons["Share"].firstMatch.waitForExistence(timeout: n.isEmpty ? 2 : 0.1) {
+            if !n.isEmpty, sf.buttons[n].firstMatch.exists { sf.buttons[n].firstMatch.tap(); _ = sf.buttons["Share"].firstMatch.waitForExistence(timeout: 5) }
         }
         guard sf.buttons["Share"].firstMatch.waitForExistence(timeout: 5) else { shot("21-noshare"); add(XCTAttachment(string: sf.debugDescription)); print("SAFARI", sf.buttons.allElementsBoundByIndex.map(\.label)); throw XCTSkip("no Share button") }
         sf.buttons["Share"].firstMatch.tap(); await rest(2); shot("21-sheet")
