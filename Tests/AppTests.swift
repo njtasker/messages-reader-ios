@@ -239,6 +239,16 @@ final class AppTests: XCTestCase {
         let b = app.buttons["Share what went wrong lately"]; for _ in 0..<6 where !(b.exists && b.isHittable) { app.swipeUp(); await rest(0.6) }
         XCTAssertTrue(b.isHittable, "no way to share it"); shot("48-trouble"); b.tap(); await rest(3); shot("48-trouble-share")
     }
+    /// A note that couldn't be saved says so over the form, and what was written stays. Closing it asks first.
+    @MainActor func test32Notice() async throws {
+        start(); open("Maya Lindqvist"); app.navigationBars.buttons.matching(NSPredicate(format: "label CONTAINS 'Maya'")).firstMatch.tap(); await rest()
+        let add = app.buttons["add-note"]; for _ in 0..<8 where !(add.exists && add.isHittable) { app.swipeUp(); await rest(0.5) }; add.tap(); await rest()
+        let box = app.textFields["What happened, or what you think"].exists ? app.textFields["What happened, or what you think"] : app.textViews["What happened, or what you think"].firstMatch
+        XCTAssertTrue(box.waitForExistence(timeout: 5)); box.tap(); box.typeText("We went for a walk"); try await post("/test/set", ["answer": "refused"]); app.buttons["Save note"].tap()
+        let t = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Not saved'")); XCTAssertTrue(t.firstMatch.waitForExistence(timeout: 15), "no word of it"); shot("50-not-saved")
+        XCTAssertTrue(t.allElementsBoundByIndex.contains { $0.isHittable }, "it's behind the form")
+        app.buttons["Close"].firstMatch.tap(); await rest(); shot("50-asks"); XCTAssertTrue(app.buttons["Discard"].firstMatch.waitForExistence(timeout: 5), "it doesn't ask")
+    }
     /// With iOS's own text size turned well up, everything still fits and can be tapped.
     @MainActor func test31Bigger() async throws {
         larger = "UICTContentSizeCategoryAccessibilityL"; defer { larger = nil }

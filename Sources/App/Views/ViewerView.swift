@@ -27,7 +27,7 @@ struct ViewerView: View {
             }
         }.preferredColorScheme(.dark).statusBarHidden(!bars).presentationBackground(.clear)
         .sheet(item: $share) { u in ShareSheet(items: [u]).presentationDetents([.medium, .large]) }
-        .overlay(alignment: .top) { if let t = Store.shared.toast { Text(t.text).font(.subheadline).padding(12).glassEffect().padding(.top, 60) } }
+        .notices()
     }
     private func tapped() { withAnimation(.easeOut(duration: 0.18)) { bars.toggle() } }
     private func pulled(_ d: CGFloat, _ end: Bool) { if !end { drag = max(0, d) } else if d > 110 { dismiss() } else { withAnimation(.snappy) { drag = 0 } } }

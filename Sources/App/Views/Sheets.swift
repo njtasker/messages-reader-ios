@@ -7,6 +7,7 @@ private struct Bar: ViewModifier {
     @State private var asking = false
     func body(content: Content) -> some View {
         NavigationStack { content.navigationTitle(title).navigationBarTitleDisplayMode(.inline).toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { if written { asking = true } else { dismiss() } } } } }
+            .notices()
             .interactiveDismissDisabled(written)
             .confirmationDialog("Discard what you’ve written?", isPresented: $asking, titleVisibility: .visible) { Button("Discard", role: .destructive) { dismiss() } }
     }

@@ -92,7 +92,7 @@ http.createServer((q, r) => {
     if (p === '/api/front') return json({ ok: true });
     if (p === '/api/ask') {
       if (!/^[A-Za-z0-9-]{16,40}$/.test(b.id || '')) return json({ error: 'That isn’t a request' }, 400);
-      if (!asks.has(b.id)) { if (b.known) return json({ state: 'unsure', why: 'The computer no longer remembers this one.' }); const s = b.kind === 'send' ? answer : 'sent'; asks.set(b.id, s); await new Promise((f) => setTimeout(f, 900)); if (s === 'sent') act(b); }
+      if (!asks.has(b.id)) { if (b.known) return json({ state: 'unsure', why: 'The computer no longer remembers this one.' }); const s = answer === 'refused' ? 'failed' : b.kind === 'send' ? answer : 'sent'; asks.set(b.id, s); await new Promise((f) => setTimeout(f, 900)); if (s === 'sent') act(b); }
       return json({ state: asks.get(b.id), why: asks.get(b.id) === 'sent' ? '' : 'This is a pretend problem.' });
     }
     if (p === '/data/prefs.json') return json(prefs());

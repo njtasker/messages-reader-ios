@@ -87,9 +87,19 @@ struct RootView: View {
             if covered { LockScreen(locked: lock.locked) }
         }
         .background { LockWindow(on: covered, locked: lock.locked) }
-        .overlay(alignment: .top) { if let t = store.toast { Text(t.text).font(.subheadline.weight(.medium)).multilineTextAlignment(.center).padding(.horizontal, 18).padding(.vertical, 11).glassEffect(.regular, in: .rect(cornerRadius: 22)).padding(.horizontal, 24).padding(.top, 6).transition(.move(edge: .top).combined(with: .opacity)).onTapGesture { withAnimation { store.toast = nil } }.task(id: t.id) { try? await Task.sleep(for: .seconds(max(2.2, Double(t.text.count) / 16))); if !Task.isCancelled { withAnimation { store.toast = nil } } }.accessibilityIdentifier("toast") } }
+        .notices()
     }
 }
+/// Short notices ("Copied", or why something wasn't saved). On every sheet too: behind one, nobody would see them.
+struct Notices: ViewModifier {
+    func body(content: Content) -> some View {
+        content.overlay(alignment: .top) {
+            if let t = Store.shared.toast { Text(t.text).font(.subheadline.weight(.medium)).multilineTextAlignment(.center).padding(.horizontal, 18).padding(.vertical, 11).glassEffect(.regular, in: .rect(cornerRadius: 22)).padding(.horizontal, 24).padding(.top, 6).transition(.move(edge: .top).combined(with: .opacity)).onTapGesture { withAnimation { Store.shared.toast = nil } }.task(id: t.id) { try? await Task.sleep(for: .seconds(max(2.2, Double(t.text.count) / 16))); if !Task.isCancelled { withAnimation { Store.shared.toast = nil } } }.accessibilityIdentifier("toast") }
+        }
+    }
+}
+extension View { func notices() -> some View { modifier(Notices()) } }
+
 /// The lock in a window of its own, so it covers everything: sheets and pictures too.
 struct LockWindow: UIViewRepresentable {
     let on: Bool, locked: Bool
