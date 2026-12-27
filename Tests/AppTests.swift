@@ -279,7 +279,11 @@ final class AppTests: XCTestCase {
         start(); open("Priya Raman"); app.navigationBars.buttons.matching(NSPredicate(format: "label CONTAINS 'Priya'")).firstMatch.tap(); await rest()
         let add = app.buttons["add-contact"]; for _ in 0..<8 where !(add.exists && add.isHittable) { app.swipeUp(); await rest(0.5) }; add.tap(); await rest(5); shot("51-contact")
         let new = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] 'new contact'")).firstMatch
-        if new.waitForExistence(timeout: 45) { shot("51-ready"); new.tap(); await rest(5); shot("51-new") } else { shot("51-later"); print("CARD", app.debugDescription) }
+        XCTAssertTrue(app.staticTexts["priya@example.com"].firstMatch.waitForExistence(timeout: 90), "an empty card"); shot("51-later")
+        app.swipeUp(); await rest(2); shot("51-down")
+        if new.waitForExistence(timeout: 5) { new.tap(); await rest(5); shot("51-new") } else {
+            print("CARD", app.debugDescription); app.buttons["Share"].allElementsBoundByIndex.last?.tap(); await rest(5); shot("51-share"); print("SHARE", app.debugDescription); app.swipeUp(); await rest(2); shot("51-share-down")
+        }
         XCTAssertTrue(has("Priya Raman") || has("Raman"), "no card")
     }
     /// With iOS's own text size turned well up, everything still fits and can be tapped.

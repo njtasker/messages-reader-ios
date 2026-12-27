@@ -94,7 +94,7 @@ struct RootView: View {
             case .connect: ConnectView()
             case .ready: ListScreen()
             }
-            if covered { LockScreen(locked: lock.locked) }
+            if covered { LockScreen(locked: lock.locked).accessibilityHidden(true) }      // (the window's own is the one that's read and tapped)
         }
         .background { LockWindow(on: covered, locked: lock.locked) }
         .notices()
