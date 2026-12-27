@@ -45,7 +45,11 @@ final class IconMenu: NSObject, UIApplicationDelegate {
 }
 
 extension Store {
-    func background() async { await start(); guard phase == .ready else { return }; pause(); _ = try? await once(0); await Handout.shared.write() }
+    func background() async {
+        await start(); guard phase == .ready, UIApplication.shared.applicationState == .background else { return }
+        pause(); _ = try? await once(0); await Handout.shared.write()
+        if UIApplication.shared.applicationState != .background { follow() }      // (you opened it meanwhile)
+    }
 }
 
 /// Face ID, if you've asked for it.
@@ -53,9 +57,13 @@ extension Store {
     static let shared = Lock()
     private(set) var locked = Prefs.shared.lock
     private var left: Date? = nil
-    private var asking = false
+    private var asking = false, begun = false
     func away() { left = Date() }
-    func back() { if Prefs.shared.lock, let l = left, Date().timeIntervalSince(l) > 60 { locked = true }; left = nil; if locked { ask() } }
+    func back() {
+        let came = left != nil || !begun; begun = true      // (Face ID going away also counts as coming back: it isn't asked for again)
+        if Prefs.shared.lock, let l = left, Date().timeIntervalSince(l) > (Testing.still ? 1 : 60) { locked = true }
+        left = nil; if locked && came { ask() }
+    }
     func ask() {
         guard Prefs.shared.lock else { locked = false; return }
         guard !asking else { return }; asking = true
@@ -67,6 +75,7 @@ extension Store {
 struct RootView: View {
     private let store = Store.shared, lock = Lock.shared
     @Environment(\.scenePhase) private var scene
+    private var covered: Bool { lock.locked || (Prefs.shared.lock && scene != .active) }
     var body: some View {
         ZStack {
             switch store.phase {
@@ -74,10 +83,29 @@ struct RootView: View {
             case .connect: ConnectView()
             case .ready: ListScreen()
             }
-            if lock.locked || (Prefs.shared.lock && scene != .active) { LockScreen(locked: lock.locked) }
+            if covered { LockScreen(locked: lock.locked) }
         }
+        .background { LockWindow(on: covered, locked: lock.locked) }
         .overlay(alignment: .top) { if let t = store.toast { Text(t.text).font(.subheadline.weight(.medium)).multilineTextAlignment(.center).padding(.horizontal, 18).padding(.vertical, 11).glassEffect(.regular, in: .rect(cornerRadius: 22)).padding(.horizontal, 24).padding(.top, 6).transition(.move(edge: .top).combined(with: .opacity)).onTapGesture { withAnimation { store.toast = nil } }.task(id: t.id) { try? await Task.sleep(for: .seconds(max(2.2, Double(t.text.count) / 16))); if !Task.isCancelled { withAnimation { store.toast = nil } } }.accessibilityIdentifier("toast") } }
     }
+}
+/// The lock in a window of its own, so it covers everything: sheets and pictures too.
+struct LockWindow: UIViewRepresentable {
+    let on: Bool, locked: Bool
+    func makeUIView(context: Context) -> UIView { UIView() }
+    func updateUIView(_ v: UIView, context: Context) {
+        let c = context.coordinator
+        guard on else { c.window?.isHidden = true; c.window = nil; c.host = nil; return }
+        if let h = c.host { h.rootView = LockScreen(locked: locked) } else if let s = v.window?.windowScene ?? UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first {
+            let w = UIWindow(windowScene: s), h = UIHostingController(rootView: LockScreen(locked: locked))
+            w.windowLevel = .alert + 1; w.overrideUserInterfaceStyle = v.window?.overrideUserInterfaceStyle ?? .unspecified; w.tintColor = v.tintColor; w.rootViewController = h; w.isHidden = false; c.window = w; c.host = h
+        }
+        if locked, !c.was { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }      // (the keyboard goes too)
+        c.was = locked
+    }
+    static func dismantleUIView(_ v: UIView, coordinator: Coordinator) { coordinator.window?.isHidden = true; coordinator.window = nil }
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    final class Coordinator { var window: UIWindow?, host: UIHostingController<LockScreen>?, was = false }
 }
 struct LockScreen: View {
     let locked: Bool

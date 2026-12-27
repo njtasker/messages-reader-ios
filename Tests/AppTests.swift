@@ -161,9 +161,10 @@ final class AppTests: XCTestCase {
             if !n.isEmpty, sf.buttons[n].firstMatch.exists { sf.buttons[n].firstMatch.tap(); _ = sf.buttons["Share"].firstMatch.waitForExistence(timeout: 5) }
         }
         guard sf.buttons["Share"].firstMatch.waitForExistence(timeout: 5) else { shot("21-noshare"); add(XCTAttachment(string: sf.debugDescription)); print("SAFARI", sf.buttons.allElementsBoundByIndex.map(\.label)); throw XCTSkip("no Share button") }
-        sf.buttons["Share"].firstMatch.tap(); await rest(2); shot("21-sheet")
-        let a = sf.cells["My Messages"].firstMatch; if !a.waitForExistence(timeout: 4) { sf.cells["More"].firstMatch.tap(); await rest(); shot("21-more"); throw XCTSkip("not in the first row") }
-        await rest(1.5); a.tap(); await rest(2.5); if a.exists, a.isHittable { a.tap(); await rest(2.5) }; shot("21-share"); let d = sf.buttons.matching(NSPredicate(format: "label CONTAINS 'Dad'")).firstMatch; XCTAssertTrue(d.waitForExistence(timeout: 5)); d.tap(); await rest(1.5)
+        sf.buttons["Share"].firstMatch.tap()
+        let a = sf.cells["My Messages"].firstMatch; if !a.waitForExistence(timeout: 25) { shot("21-sheet"); sf.cells["More"].firstMatch.tap(); await rest(); shot("21-more"); throw XCTSkip("not in the first row") }
+        for _ in 0..<20 where !a.isHittable { await rest(1) }      // (the sheet takes its time on a slow Mac)
+        await rest(1.5); shot("21-sheet"); a.tap(); await rest(4); shot("21-share"); let d = sf.buttons.matching(NSPredicate(format: "label CONTAINS 'Dad'")).firstMatch; XCTAssertTrue(d.waitForExistence(timeout: 20)); d.tap(); await rest(1.5)
         app.activate(); await rest(2); shot("21-shared"); let box = app.textFields["box"].exists ? app.textFields["box"] : app.textViews["box"]; XCTAssertTrue((box.value as? String ?? "").contains("/test/page")); let n = try await log().filter { ($0["b"] as? [String: Any])?["kind"] as? String == "send" && (($0["b"] as? [String: Any])?["text"] as? String ?? "").contains("/test/page") }.count; XCTAssertEqual(n, 0)
     }
     /// An archive as big as a real one: opening straight after a start, going a long way back, searching, and a message coming in meanwhile. No JIT, as on a real iPhone.
@@ -178,6 +179,17 @@ final class AppTests: XCTestCase {
         app.buttons["More"].firstMatch.tap(); app.buttons["Search"].firstMatch.tap(); let q = app.searchFields.firstMatch; XCTAssertTrue(q.waitForExistence(timeout: 5)); q.tap(); q.typeText("umbrella"); let h = app.buttons["find-hit"].firstMatch
         timed("finding a word in it", 6) { h.waitForExistence(timeout: 15) }; await rest(0.5); shot("35-find"); app.swipeUp(velocity: .fast); app.swipeUp(velocity: .fast); let far = app.buttons.matching(identifier: "find-hit").allElementsBoundByIndex.last { $0.isHittable }; far?.tap(); await rest(3); shot("36-found")
         app.buttons["Done searching"].tap(); await rest(); app.navigationBars.buttons.element(boundBy: 0).tap(); await rest(1.5); let s = app.searchFields.firstMatch; s.tap(); s.typeText("kettle"); timed("searching everything", 6) { app.buttons["hit"].firstMatch.waitForExistence(timeout: 15) }; shot("37-search")
+    }
+    /// Locked with a (simulated) face: the lock covers an open sheet too.
+    @MainActor func test25Lock() async throws {
+        try await post("/test/face", ["do": "enroll"]); start(); XCTAssertTrue(chat("Dad").waitForExistence(timeout: 20)); app.buttons["settings"].tap(); await rest()
+        let s = app.switches["Lock with Face ID"].firstMatch; XCTAssertTrue(s.waitForExistence(timeout: 5)); (s.switches.firstMatch.exists ? s.switches.firstMatch : s).tap(); await rest(1.5)
+        let sb = XCUIApplication(bundleIdentifier: "com.apple.springboard"); for n in ["OK", "Allow", "Continue"] where sb.buttons[n].firstMatch.exists { sb.buttons[n].firstMatch.tap(); break }
+        await rest(1.5); try await post("/test/face", ["do": "match"]); await rest(2.5); shot("43-on"); XCTAssertEqual(s.value as? String, "1", "the lock didn’t turn on")
+        app.buttons["Close"].firstMatch.tap(); await rest(); open("Maya Lindqvist"); app.navigationBars.buttons.matching(NSPredicate(format: "label CONTAINS 'Maya'")).firstMatch.tap(); await rest(1.5)
+        XCUIDevice.shared.press(.home); await rest(3); app.activate(); await rest(2); shot("43-locked")
+        try await post("/test/face", ["do": "nomatch"]); await rest(2.5); shot("43-wrong"); for n in ["Cancel"] where sb.buttons[n].firstMatch.exists { sb.buttons[n].firstMatch.tap() }; await rest(1.5); shot("43-still-locked")
+        let l = app.staticTexts["Messages is locked"].firstMatch; XCTAssertTrue(l.exists && l.isHittable, "not covered"); app.buttons["Unlock"].firstMatch.tap(); await rest(1.5); try await post("/test/face", ["do": "match"]); await rest(2.5); shot("43-unlocked"); XCTAssertFalse(app.staticTexts["Messages is locked"].exists); XCTAssertTrue(app.descendants(matching: .any)["photos"].firstMatch.exists)
     }
     /// Links show their page's title and picture. One that could reset a password is never opened by itself.
     @MainActor func test24Links() async throws {

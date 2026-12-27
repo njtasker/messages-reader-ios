@@ -20,7 +20,7 @@ jobs:
       matrix:
         part:
           - { n: 1, tests: "test01Connect test02Read test12Search test16Find test03Bubbles test04Big test13Details test14Settings test15Voice test22Video test23Back test24Links test18Widgets" }
-          - { n: 3, tests: "test21Large" }
+          - { n: 3, tests: "test25Lock test21Large" }
           - { n: 2, tests: "test05Send test06Review test07Fail test08Offline test10Swipe test09Menu test17Pick test11Draft test20SendDraft test19Share" }
     steps:
       - uses: actions/checkout@v4

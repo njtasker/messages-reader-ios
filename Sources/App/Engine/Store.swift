@@ -210,7 +210,7 @@ struct Place: Hashable { var file: String, at: Int? = nil, q: String? = nil; var
     var size: Double { didSet { d.set(size, forKey: "size") } }
     var layout: String { didSet { d.set(layout, forKey: "layout"); Task { await Core.shared.tell("setLayout", .str(layout)); await Store.shared.redraw(all: true); Store.shared.bump("*") } } }
     var theme: String { didSet { d.set(theme, forKey: "theme") } }
-    var lock: Bool { didSet { d.set(lock, forKey: "lock") } }
+    var lock: Bool { didSet { d.set(lock, forKey: "lock"); Task { await Handout.shared.write() } } }
     var haptics: Bool { didSet { d.set(haptics, forKey: "haptics") } }
     /// Links show their page's title and picture.
     var links: Bool { didSet { d.set(links, forKey: "links"); Store.shared.bump("*") } }
@@ -241,7 +241,8 @@ struct Place: Hashable { var file: String, at: Int? = nil, q: String? = nil; var
         busy = true; defer { busy = false }
         repeat {
             more = false
-            guard let w: WidgetData = await Core.shared.ask("widget"), let p: [SharePerson] = await Core.shared.ask("people") else { return }
+            guard var w: WidgetData = await Core.shared.ask("widget"), let p: [SharePerson] = await Core.shared.ask("people") else { return }
+            if Prefs.shared.lock { for i in w.recent.indices { w.recent[i].p = "" }; for i in w.online.indices { w.online[i].p = "" } }      // locked: who and when, not what was said
             IconMenu.write(w)
             Shared.write("widget.json", w); Shared.write("people.json", p)
             let names = p.map { $0.f + $0.n }; if names != indexed { indexed = names; await Spotlight.write(p) }

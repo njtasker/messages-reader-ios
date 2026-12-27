@@ -67,6 +67,10 @@ http.createServer((q, r) => {
     if (p === '/test/big') { require('./big.js')(ROOT); changed(); return json({ ok: true }); }
     if (p === '/test/page') { r.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return r.end('<title>A page to share</title><h1>A page to share</h1>'); }
     if (p === '/test/note') { console.log('NOTE', b.t); return json({}); }
+    if (p === '/test/face') {      // a simulated face: enrolled, recognised, or not
+      const { spawnSync } = require('child_process'), go = (...a) => { const x = spawnSync('xcrun', ['simctl', 'spawn', process.env.DEVICE || 'booted', 'notifyutil', ...a]); return String(x.stderr || x.error || ''); };
+      return json({ said: b.do === 'enroll' ? go('-s', 'com.apple.BiometricKit.enrollmentChanged', '1') + go('-p', 'com.apple.BiometricKit.enrollmentChanged') : go('-p', 'com.apple.BiometricKit_Sim.pearl.' + b.do) });
+    }
     if (p === '/test/polls') return json({ n: polls });
     if (p === '/test/log') return json(log);
     if (down) { q.socket.destroy(); return; }
