@@ -111,6 +111,15 @@ final class AppTests: XCTestCase {
         app.descendants(matching: .any)["activity"].firstMatch.tap(); await rest(1.5); shot("15-activity"); app.navigationBars.buttons.element(boundBy: 0).tap(); await rest(0.7)
         app.descendants(matching: .any)["photos"].firstMatch.tap(); await rest(2); shot("15-photos"); app.descendants(matching: .any)["tile"].firstMatch.tap(); await rest(2); shot("15-viewer")
     }
+    @MainActor func test16Find() async throws {
+        start(); open("Maya Lindqvist"); app.buttons["More"].firstMatch.tap(); app.buttons["Search"].firstMatch.tap(); let s = app.searchFields.firstMatch; XCTAssertTrue(s.waitForExistence(timeout: 5)); s.tap(); s.typeText("exam"); await rest(1.2); shot("18-find"); app.cells.firstMatch.tap(); await rest(1.2); shot("18-found")
+        XCTAssertTrue(app.buttons["Earlier"].exists); app.buttons["Earlier"].tap(); await rest(1.2); shot("18-found-earlier"); app.buttons["Done searching"].tap(); await rest(0.7); XCTAssertTrue(app.buttons["send"].exists)
+    }
+    @MainActor func test17Pick() async throws {
+        start(layout: "bubbles"); open("Dad"); await rest()
+        let t = app.collectionViews["thread"], l = t.descendants(matching: .any).matching(identifier: "message").allElementsBoundByIndex.filter { $0.isHittable }
+        l.last!.press(forDuration: 0.6); app.buttons["Select more"].tap(); await rest(0.7); t.descendants(matching: .any).matching(identifier: "message").allElementsBoundByIndex.filter { $0.isHittable }.dropLast().last!.tap(); await rest(0.5); shot("19-pick"); XCTAssertTrue(has("2 chosen")); app.buttons["Copy"].firstMatch.tap(); XCTAssertTrue(has("2 messages copied")); shot("19-picked")
+    }
     @MainActor func test14Settings() async throws { start(); XCTAssertTrue(chat("Dad").waitForExistence(timeout: 20)); app.buttons["settings"].tap(); await rest(); shot("16-settings") }
     @MainActor func test15Voice() async throws {
         start(); XCTAssertTrue(chat("Dad").waitForExistence(timeout: 20))

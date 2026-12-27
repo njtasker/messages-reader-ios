@@ -38,9 +38,9 @@ jobs:
       fail-fast: false
       matrix:
         part:
-          - { n: 1, tests: "test01Connect test02Read test12Search" }
+          - { n: 1, tests: "test01Connect test02Read test12Search test16Find" }
           - { n: 2, tests: "test03Bubbles test04Big test05Send test06Review" }
-          - { n: 3, tests: "test07Fail test08Offline test09Menu test10Swipe" }
+          - { n: 3, tests: "test07Fail test08Offline test09Menu test10Swipe test17Pick" }
           - { n: 4, tests: "test11Draft test13Details test14Settings test15Voice" }
     name: test ${{ matrix.part.n }}
     steps:

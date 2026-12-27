@@ -1,5 +1,6 @@
 import SwiftUI
 import QuickLook
+import Lottie
 
 /// What rows can ask for.
 struct RowActions {
@@ -218,7 +219,8 @@ struct AttView: View {
         case "sticker": Sticker(a: a)
         case "audio": VStack(alignment: .leading, spacing: 4) { VoiceView(a: a); if let t = a.tr { Spoken(t: t, size: style.size) } }
         case "link": Button { if let u = a.url.flatMap({ URL(string: $0) }) { open(u) } } label: { chip("link", a.d, "") }.buttonStyle(.plain)
-        case "file", "lottie": FileView(a: a, chip: chip(a.k == "file" ? "doc" : "face.smiling", a.d, (a.f as NSString).pathExtension.uppercased()))
+        case "lottie": Moved(a: a)
+        case "file": FileView(a: a, chip: chip("doc", a.d, (a.f as NSString).pathExtension.uppercased()))
         default: if let t = a.tr { Spoken(t: t, size: style.size) } else { chip("doc", a.d, "Not saved").opacity(0.7) }
         }
     }
@@ -263,6 +265,17 @@ struct PhotoView: View {
     }
 }
 struct Moving: View { let name: String; @State private var url: URL?; var body: some View { ZStack { if let url { MovingImage(url: url) } else { ProgressView() } }.task { url = try? await Media.shared.file(name) } } }
+/// Discord's animated stickers: drawings that move, rather than pictures.
+struct Moved: View {
+    let a: Att
+    @State private var url: URL?
+    @State private var bad = false
+    @Environment(\.accessibilityReduceMotion) private var still
+    var body: some View {
+        Group { if bad { Text(a.d).font(.subheadline).foregroundStyle(Theme.dim) } else if let url { LottieView(animation: .filepath(url.path)).playbackMode(still ? .paused(at: .progress(0.3)) : .playing(.fromProgress(0, toProgress: 1, loopMode: .loop))).resizable().scaledToFit() } else { Color.clear } }
+            .frame(width: 150, height: 150).accessibilityLabel(a.d).task { url = try? await Media.shared.file(a.f); bad = url == nil }
+    }
+}
 struct Sticker: View {
     let a: Att; @State private var i: UIImage? = nil
     var body: some View { Group { if a.f.lowercased().hasSuffix(".gif") { Moving(name: a.f) } else if let i = i ?? Media.shared.ready(a.f, 480) { Image(uiImage: i).resizable().scaledToFit() } else { Color.clear } }.frame(width: 150, height: 150).accessibilityLabel(a.d).task { i = await Media.shared.image(a.f, 480) } }
