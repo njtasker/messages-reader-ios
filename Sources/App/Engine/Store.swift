@@ -76,15 +76,19 @@ import WidgetKit
     private struct Listing: Decodable { var rev: String, files: [Entry]?, sync: Sync? }
 
     private func run() async {
-        var hold = 0, tries = 0
+        var hold = 0, tries = 0, refused = 0
         while !Task.isCancelled {
             do {
                 if link != .ok { link = tags.isEmpty ? .first : .checking }
                 let ok = try await once(hold)
                 if Task.isCancelled { return }
-                hold = ok ? 40 : 0; tries = 0
+                hold = ok ? 40 : 0; tries = 0; refused = 0
                 if !ok { try await Task.sleep(for: .seconds(4)) }
-            } catch is CancellationError { return } catch NetError.out { await forget(again: true); return } catch {
+            } catch is CancellationError { return } catch NetError.out {
+                // said once, it could be a computer that's just starting: being forgotten takes everything here with it
+                refused += 1; hold = 0; if refused >= 4 { await forget(again: true); return }
+                try? await Task.sleep(for: .seconds(4))
+            } catch {
                 if Task.isCancelled { return }
                 link = .offline; hold = 0; tries += 1
                 try? await Task.sleep(for: .seconds(min(30, 3 * tries)))
@@ -119,16 +123,17 @@ import WidgetKit
             try Task.checkCancellation()
             var files: [(name: String, text: String)] = []
             for (e, d) in got { guard let d, let s = String(data: d, encoding: .utf8) else { missed = true; continue }; keep(d, file(e.p)); tags[e.p] = e.tag; files.append((e.p, s)) }
-            await take(files, [])
+            await take(files, []); saveTags()
         }
         let lost = tags.keys.filter { want[$0] == nil }
         if !lost.isEmpty, !missed, l.contains(where: { $0.p.hasPrefix("data/Conversations/") }) {
             for n in lost { try? FileManager.default.removeItem(at: file(n)); tags[n] = nil }
             await take([], Array(lost))
         }
-        if !todo.isEmpty || !lost.isEmpty, let d = try? JSONEncoder().encode(tags) { keep(d, dir.appendingPathComponent("tags")) }
+        if !lost.isEmpty { saveTags() }
         return !missed
     }
+    private func saveTags() { if let d = try? JSONEncoder().encode(tags) { keep(d, dir.appendingPathComponent("tags")) } }
     private func take(_ files: [(name: String, text: String)], _ lost: [String]) async {
         guard !files.isEmpty || !lost.isEmpty else { return }
         await Core.shared.load(files, gone: lost)

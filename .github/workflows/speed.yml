@@ -2,13 +2,11 @@ name: speed
 # How long the core takes on JavaScriptCore as apps on an iPhone get it: without its JIT.
 on:
   workflow_dispatch:
-    inputs:
-      on: { description: "Machines", default: '["ubuntu-latest","macos-15"]' }
 permissions: { contents: read }
 jobs:
   speed:
-    strategy: { fail-fast: false, matrix: { on: "${{ fromJSON(inputs.on) }}" } }
-    runs-on: ${{ matrix.on }}
+    strategy: { fail-fast: false, matrix: { os: [ubuntu-latest, macos-15] } }
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - run: |
