@@ -1,15 +1,11 @@
 import SwiftUI
 import Charts
-import Contacts
-import QuickLook
 
 struct DetailsView: View { let file: String, jump: (Int) -> Void; var body: some View { DetailsPage(file: file, jump: jump).bar("Details") } }
 struct DetailsPage: View {
     let file: String, jump: ((Int) -> Void)?
     @State private var d: Details? = nil
     @State private var noting = false
-    @State private var canAdd = false
-    @State private var contact: URL? = nil
     @State private var look: ThreadModel.Viewing?
     @Environment(\.openURL) private var open
     var body: some View {
@@ -29,7 +25,6 @@ struct DetailsPage: View {
                     NavigationLink { ActivityView(file: file, jump: go) } label: { Label("Activity", systemImage: "chart.bar.xaxis") }.accessibilityIdentifier("activity")
                 }
                 Section("Details") { ForEach(d.kv, id: \.self) { x in if let u = URL(string: x.u), !x.u.isEmpty { Button { open(u) } label: { LabeledContent(x.k) { Text(x.v).foregroundStyle(Theme.accent) } }.foregroundStyle(Theme.text) } else { LabeledContent(x.k, value: x.v) } } }
-                if canAdd { Section { Button("Add to this iPhone’s contacts", systemImage: "person.crop.circle.badge.plus") { add() }.accessibilityIdentifier("add-contact") } }
                 if !d.people.isEmpty { Section("\(d.people.count) people") { ForEach(d.people, id: \.self) { p in Person(p: p) } } }
                 ForEach(d.notes, id: \.self) { g in Section { ForEach(Array(g.e.enumerated()), id: \.offset) { _, e in NoteRow(e: e) } } header: { Text(g.n) } footer: { if !g.d.isEmpty { Text(g.d) } } }
                 Section { Button("Add a note", systemImage: "square.and.pencil") { noting = true }.accessibilityIdentifier("add-note") }
@@ -40,25 +35,8 @@ struct DetailsPage: View {
         .overlay { if d == nil { ProgressView() } }
         .navigationTitle("Details").navigationBarTitleDisplayMode(.inline)
         .fullScreenCover(item: $look) { v in ViewerView(pics: v.pics, at: v.at, go: nil) }
-        .task(id: Store.shared.tick(file)) { d = await Core.shared.ask("details", .str(file)) ?? d; canAdd = await Core.shared.ask("contact", .str(file), as: ContactCard.self) != nil }
-        .quickLookPreview($contact)
+        .task(id: Store.shared.tick(file)) { d = await Core.shared.ask("details", .str(file)) ?? d }
         .sheet(isPresented: $noting) { NoteView(file: file, groups: d?.groups ?? []) }
-    }
-    /// A contact card, which iOS shows with its own "Create New Contact". So the app never has to ask to see your contacts.
-    private func add() {
-        Task {
-            guard let k: ContactCard = await Core.shared.ask("contact", .str(file)) else { return }
-            let c = CNMutableContact(); c.givenName = k.first; c.familyName = k.last; c.nickname = k.nick
-            c.phoneNumbers = k.phones.map { CNLabeledValue(label: CNLabelPhoneNumberMobile, value: CNPhoneNumber(stringValue: $0)) }
-            c.emailAddresses = k.emails.map { CNLabeledValue(label: CNLabelHome, value: $0 as NSString) }
-            let b = k.birthday.split(separator: "-").compactMap { Int($0) }
-            if b.count == 3 { c.birthday = DateComponents(calendar: Calendar(identifier: .gregorian), year: b[0], month: b[1], day: b[2]) }
-            guard let d = try? CNContactVCardSerialization.data(with: [c]), var t = String(data: d, encoding: .utf8) else { Store.shared.say("That didn’t work"); return }
-            if !k.photo.isEmpty, let i = await Media.shared.image(k.photo, 720), let j = i.jpegData(compressionQuality: 0.85) { t = t.replacingOccurrences(of: "END:VCARD", with: "PHOTO;ENCODING=b;TYPE=JPEG:" + j.base64EncodedString() + "\r\nEND:VCARD") }
-            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("share", isDirectory: true), name = [k.first, k.last].filter { !$0.isEmpty }.joined(separator: " ").replacingOccurrences(of: "/", with: "-")
-            let u = dir.appendingPathComponent((name.isEmpty ? "Contact" : name) + ".vcf")
-            do { try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true); try Data(t.utf8).write(to: u); contact = u } catch { Store.shared.say("That didn’t work") }
-        }
     }
     private var go: (Int) -> Void { jump ?? { Store.shared.open(file, at: $0) } }
     /// Their pictures over the years, the newest first. The name of each file starts with its date.

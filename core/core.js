@@ -467,15 +467,6 @@ const Core = (function () {
     return { f, n: D.nameOf(c), a: avatarOf(c), o: ring(c), g: g ? 1 : 0, kv, about: m.notes ? text(m.notes) : [], people: g ? F.participants(m).map((n) => { const p = D.member(c, n); return { n: D.who(c, n), was: p && D.nameOf(p) !== n ? n : '', a: avatarIn(c, n), f: p ? p.file : '' }; }) : [], log: String(m.member_log || '').split('\n').filter((x) => x.trim()).reverse().map(when),
       photos: F.photoList(m), groups: c.notes.map((n) => n.name), notes: c.notes.filter((n) => n.entries.length || n.desc).map((n) => ({ n: n.name, d: n.desc || '', e: n.entries.map((e) => ({ t: e.title || (e.date ? D.day(e.date) : 'Note'), d: e.title && e.date ? D.day(e.date) : '', b: text(e.text) })) })), pics: pics(f).length, links: links(f).length, files: files(f).length };
   }
-  /** For the iPhone's own contacts, as the PC's "Add to iPhone": never the notes. null: a group, or no number or email. */
-  function contact(f) {
-    const c = get(f); if (!c || D.isGroup(c) || !(c.meta.phone || c.meta.email)) return null;
-    const m = c.meta, l = (s) => String(s || '').split(/[,;]/).map((x) => x.trim()).filter(Boolean), t = (s) => String(s || '').trim();
-    let first = t(m.first_name), nick = t(m.nickname); const last = t(m.surname);
-    if (/^\+?[\d\s()-]{6,}$/.test(first) || first.includes('@')) first = '';      // named after their number: no name yet
-    if (!first && !last) { first = nick; nick = ''; }
-    return { first, last, nick: nick === first ? '' : nick, phones: l(m.phone), emails: l(m.email), birthday: /^\d{4}-\d\d-\d\d$/.test(m.birthday || '') ? m.birthday : '', photo: t(m.photo) };
-  }
   function pics(f) {
     const c = get(f), out = [], mo = new Map(), month = (d) => { const k = (d || '').slice(0, 7); if (!mo.has(k)) mo.set(k, k ? new Date(k + '-15T12:00').toLocaleDateString('en-NZ', { month: 'long', year: 'numeric' }) : 'No date'); return mo.get(k); }; if (!c) return out;
     for (let i = c.messages.length - 1; i >= 0; i--) { const m = c.messages[i]; if (c._twinSkip.has(m.uid)) continue; for (const a of m.attachments) { const k = D.kindOf(a); if (k === 'image' || k === 'video') out.push({ f: a.file, i, m: month(m.date), v: k === 'video' ? 1 : 0, who: D.who(c, m.sender), t: [D.day(m.date), D.time(m.time, m.approx)].filter(Boolean).join(', '), d: (a.description && a.description.text) || a.desc || '' }); } }
@@ -559,7 +550,7 @@ const Core = (function () {
   }
   const people = () => S.convs.filter((c) => c.messages.length && !hidden(c)).sort(newest).map((c) => ({ f: c.file, n: D.nameOf(c), a: avatarOf(c), w: way(c) ? 1 : 0, k: [c.meta.nickname, c.meta.first_name, c.meta.surname].filter(Boolean).join(' ') }));
 
-  const api = { setPrefs, setLayout, look, load, drop, loadDraft, dropDraft, ready, setSend, setRead, list, seen, tidyRead, replyMenu, mark, hide, open, newAt, rows, shown, onDate, days, info, emojis, oneEmoji, review, settle, pending, search, find, filters, copy, details, contact, pics, links, files, activity, draft, excerpt, escapeMd, ref, widget, people };
+  const api = { setPrefs, setLayout, look, load, drop, loadDraft, dropDraft, ready, setSend, setRead, list, seen, tidyRead, replyMenu, mark, hide, open, newAt, rows, shown, onDate, days, info, emojis, oneEmoji, review, settle, pending, search, find, filters, copy, details, pics, links, files, activity, draft, excerpt, escapeMd, ref, widget, people };
   /** The one way in for Swift: a name and its arguments as JSON. → JSON */
   function call(name, args) { const r = api[name].apply(null, args ? JSON.parse(args) : []); return r === undefined ? 'null' : JSON.stringify(r); }
   return Object.assign({ call, blocksOf }, api);

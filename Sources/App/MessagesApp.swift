@@ -104,7 +104,7 @@ struct RootView: View {
 struct Notices: ViewModifier {
     func body(content: Content) -> some View {
         content.overlay(alignment: .top) {
-            if let t = Store.shared.toast { Text(t.text).font(.subheadline.weight(.medium)).multilineTextAlignment(.center).padding(.horizontal, 18).padding(.vertical, 11).glassEffect(.regular, in: .rect(cornerRadius: 22)).padding(.horizontal, 24).padding(.top, 6).transition(.move(edge: .top).combined(with: .opacity)).onTapGesture { withAnimation { Store.shared.toast = nil } }.task(id: t.id) { try? await Task.sleep(for: .seconds(max(2.2, Double(t.text.count) / 16))); if !Task.isCancelled { withAnimation { Store.shared.toast = nil } } }.accessibilityIdentifier("toast") }
+            if let t = Store.shared.toast { Text(t.text).font(.subheadline.weight(.medium)).multilineTextAlignment(.center).padding(.horizontal, 18).padding(.vertical, 11).glassEffect(.regular, in: .rect(cornerRadius: 22)).padding(.horizontal, 24).padding(.top, 6).transition(.move(edge: .top).combined(with: .opacity)).onTapGesture { withAnimation { Store.shared.toast = nil } }.task(id: t.id) { try? await Task.sleep(for: .seconds(max(2.2, 1.2 + Double(t.text.count) / 14))); if !Task.isCancelled { withAnimation { Store.shared.toast = nil } } }.accessibilityIdentifier("toast") }
         }
     }
 }
