@@ -101,11 +101,14 @@ struct NudgeCard: View {
 struct ConvLine: View {
     let r: ConvRow, failed: Bool, typed: String
     @ScaledMetric(relativeTo: .body) private var pic = 50.0
+    @ScaledMetric(relativeTo: .subheadline) private var words = 15.0
+    @Environment(\.dynamicTypeSize) private var type
     var body: some View {
         HStack(spacing: 12) {
             RingAvatar(a: r.a, o: r.o, size: min(64, pic))
             VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) { Text(r.n).font(.headline).fontWeight(r.u == 1 ? .bold : .semibold).foregroundStyle(Theme.text).lineLimit(1); Spacer(minLength: 4); if let o = r.o, !o.chip.isEmpty { Text(o.chip).font(.caption.weight(.semibold)).padding(.horizontal, 8).padding(.vertical, 2.5).background(Ring.color(o.r).opacity(0.2), in: .capsule).foregroundStyle(Theme.text).lineLimit(1) }; Text(r.t).font(.subheadline).foregroundStyle(r.u == 1 ? Theme.accent : Theme.dim).lineLimit(1).fixedSize() }
+                // with very big text the name gets a line of its own
+                if type.isAccessibilitySize { name.lineLimit(2); HStack(spacing: 6) { when } } else { HStack(alignment: .firstTextBaseline, spacing: 6) { name.lineLimit(1); Spacer(minLength: 4); when } }
                 HStack(alignment: .top, spacing: 6) {
                     preview.frame(maxWidth: .infinity, alignment: .leading)
                     if failed { Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Theme.red).accessibilityLabel("Something wasn’t sent") }
@@ -114,9 +117,11 @@ struct ConvLine: View {
             }
         }.padding(.vertical, 9).contentShape(.rect).accessibilityElement(children: .combine).accessibilityAddTraits(.isButton).accessibilityHint(r.o?.tip ?? "")
     }
+    private var name: Text { Text(r.n).font(.headline).fontWeight(r.u == 1 ? .bold : .semibold).foregroundStyle(Theme.text) }
+    @ViewBuilder private var when: some View { if let o = r.o, !o.chip.isEmpty { Text(o.chip).font(.caption.weight(.semibold)).padding(.horizontal, 8).padding(.vertical, 2.5).background(Ring.color(o.r).opacity(0.2), in: .capsule).foregroundStyle(Theme.text).lineLimit(1) }; Text(r.t).font(.subheadline).foregroundStyle(r.u == 1 ? Theme.accent : Theme.dim).lineLimit(1).fixedSize() }
     @ViewBuilder private var preview: some View {
         let t = typed.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !t.isEmpty { (Text("Not sent: ").fontWeight(.semibold).foregroundStyle(Theme.accent) + Text(t)).font(.subheadline).foregroundStyle(Theme.dim).lineLimit(2) } else { Line(runs: r.p, size: 15, color: r.u == 1 ? Theme.text : Theme.dim, lead: r.d > 0 ? Text("Draft").fontWeight(.semibold).foregroundStyle(Theme.accent) : nil).lineLimit(2) }
+        if !t.isEmpty { (Text("Not sent: ").fontWeight(.semibold).foregroundStyle(Theme.accent) + Text(t)).font(.subheadline).foregroundStyle(Theme.dim).lineLimit(2) } else { Line(runs: r.p, size: words, color: r.u == 1 ? Theme.text : Theme.dim, lead: r.d > 0 ? Text("Draft").fontWeight(.semibold).foregroundStyle(Theme.accent) : nil).lineLimit(2) }
     }
 }
 

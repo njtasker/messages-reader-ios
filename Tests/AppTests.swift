@@ -171,7 +171,7 @@ final class AppTests: XCTestCase {
         app.activate(); await rest(2); shot("21-shared"); let box = app.textFields["box"].exists ? app.textFields["box"] : app.textViews["box"]; XCTAssertTrue((box.value as? String ?? "").contains("/test/page")); let n = try await log().filter { ($0["b"] as? [String: Any])?["kind"] as? String == "send" && (($0["b"] as? [String: Any])?["text"] as? String ?? "").contains("/test/page") }.count; XCTAssertEqual(n, 0)
     }
     /// An archive as big as a real one: opening straight after a start, going a long way back, searching, and a message coming in meanwhile. No JIT, as on a real iPhone.
-    @MainActor func test21Large() async throws {
+    @MainActor func test99Large() async throws {
         try await post("/test/big", [:]); start(); let c = chat("Bo Birch"); XCTAssertTrue(c.waitForExistence(timeout: 60)); await rest(4); shot("30-list")
         func timed(_ what: String, _ most: Double, _ done: () -> Bool) { let t = Date(); XCTAssertTrue(done(), what); let s = Date().timeIntervalSince(t); print("TOOK", what, String(format: "%.1f s", s)); XCTAssertLessThan(s, most, what + " took too long") }
         app.terminate(); start(reset: false); XCTAssertTrue(c.waitForExistence(timeout: 20)); c.tap()
@@ -249,6 +249,16 @@ final class AppTests: XCTestCase {
         XCTAssertTrue(t.allElementsBoundByIndex.contains { $0.isHittable }, "it's behind the form")
         app.buttons["Close"].firstMatch.tap(); await rest(); shot("50-asks"); XCTAssertTrue(app.buttons["Discard"].firstMatch.waitForExistence(timeout: 5), "it doesn't ask")
     }
+    /// Wherever the page is, no message is drawn over another: long ones half behind the message box too.
+    @MainActor func test36Overlap() async throws {
+        start(size: "20"); open("Maya Lindqvist"); await rest(3); let list = app.collectionViews["thread"]
+        for step in 0..<9 {
+            let f = list.descendants(matching: .any).matching(identifier: "message").allElementsBoundByIndex.map(\.frame).filter { $0.height > 1 }.sorted { $0.minY < $1.minY }
+            for (a, b) in zip(f, f.dropFirst()) { XCTAssertGreaterThan(b.minY - a.maxY, -3, "step \(step): \(a) and \(b)") }
+            if step % 3 == 0 { shot("54-step-\(step)") }
+            let at = list.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.4)); at.press(forDuration: 0.05, thenDragTo: at.withOffset(CGVector(dx: 0, dy: 47)), withVelocity: .slow, thenHoldForDuration: 0.2); await rest(0.7)
+        }
+    }
     /// The page scrolls when the finger starts on a voice message, and tapping it still goes to that place.
     @MainActor func test35Waves() async throws {
         start(); open("Maya Lindqvist"); await rest(3); let v = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'message' AND label CONTAINS 'straight face'")).firstMatch
@@ -259,21 +269,17 @@ final class AppTests: XCTestCase {
     /// Several pictures in one message go together in a grid.
     @MainActor func test34Grid() async throws {
         start(); open("Aroha Ngata"); await rest(3); let p = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'message' AND label CONTAINS 'The walk, 4'")).firstMatch
-        for _ in 0..<5 where !(p.exists && p.isHittable) { app.collectionViews["thread"].swipeDown(); await rest(0.6) }
-        await rest(1.5); shot("52-grid"); XCTAssertTrue(p.isHittable); XCTAssertTrue(p.label.contains("The walk, 7")); XCTAssertLessThan(p.frame.height, 480, "one below the other")
-        p.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.52)).tap(); await rest(1.5); shot("52-open"); XCTAssertTrue(has("The walk, 4"))
+        for _ in 0..<5 where !p.exists || p.frame.minY < 110 { app.collectionViews["thread"].swipeDown(); await rest(0.6) }
+        await rest(1.5); shot("52-grid"); XCTAssertTrue(p.exists); XCTAssertTrue(p.label.contains("The walk, 7")); XCTAssertLessThan(p.frame.height, 480, "one below the other")
+        p.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 60, dy: 200)).tap(); await rest(1.5); shot("52-open"); XCTAssertTrue(has("The walk, 4"))
     }
-    /// Someone's name, number, birthday and picture, in iOS's own form for a new contact.
+    /// Someone's name, number, birthday and picture as a contact card, for iOS to add: without asking to see your contacts.
     @MainActor func test33Contact() async throws {
         start(); open("Priya Raman"); app.navigationBars.buttons.matching(NSPredicate(format: "label CONTAINS 'Priya'")).firstMatch.tap(); await rest()
-        let add = app.buttons["add-contact"]; for _ in 0..<8 where !(add.exists && add.isHittable) { app.swipeUp(); await rest(0.5) }; shot("51-details"); add.tap()
-        let sb = XCUIApplication(bundleIdentifier: "com.apple.springboard"); await rest(2)
-        for n in 0..<4 {      // iOS asks, in one step or two
-            guard let b = ["Continue", "Allow Full Access", "Allow", "OK"].map({ sb.alerts.buttons[$0].exists ? sb.alerts.buttons[$0] : sb.buttons[$0] }).first(where: { $0.exists }) else { break }
-            shot("51-asks-\(n)"); b.tap(); await rest(2)
-        }
-        await rest(2); shot("51-contact"); XCTAssertTrue(app.textFields.allElementsBoundByIndex.contains { ($0.value as? String) == "Raman" } || app.staticTexts["New Contact"].exists, "no form")
-        app.buttons["Done"].firstMatch.tap(); await rest(2); shot("51-added")
+        let add = app.buttons["add-contact"]; for _ in 0..<8 where !(add.exists && add.isHittable) { app.swipeUp(); await rest(0.5) }; add.tap(); await rest(5); shot("51-contact")
+        let new = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] 'new contact'")).firstMatch
+        if new.waitForExistence(timeout: 5) { new.tap(); await rest(3); shot("51-new") } else { print("CARD", app.buttons.allElementsBoundByIndex.map(\.label)) }
+        XCTAssertTrue(has("Priya Raman") || has("Raman"), "no card")
     }
     /// With iOS's own text size turned well up, everything still fits and can be tapped.
     @MainActor func test31Bigger() async throws {

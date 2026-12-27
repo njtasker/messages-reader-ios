@@ -32,7 +32,7 @@ struct ThreadList: UIViewRepresentable {
         self.model = model
         super.init(frame: .zero)
         layout.id = { [weak self] i in guard let self, i < order.count else { return "" }; return order[i] }
-        cv = UICollectionView(frame: .zero, collectionViewLayout: layout)
+        cv = FlatList(frame: .zero, collectionViewLayout: layout)
         cv.transform = CGAffineTransform(scaleX: 1, y: -1)
         cv.backgroundColor = .clear; cv.delegate = self; cv.contentInsetAdjustmentBehavior = .never; cv.keyboardDismissMode = .interactive; cv.alwaysBounceVertical = true; cv.scrollsToTop = false; cv.allowsSelection = false
         cv.accessibilityIdentifier = "thread"
@@ -41,7 +41,7 @@ struct ThreadList: UIViewRepresentable {
         let cell = UICollectionView.CellRegistration<RowCell, String> { [weak self] c, _, id in
             guard let self, let r = byID[id] else { return }
             let on = flash == id
-            c.contentConfiguration = UIHostingConfiguration { PickRow(on: self.picked.map { p in r.k == "m" ? p.contains(r.i ?? -1) : nil }, tap: { [weak self] in self?.model.pick(r.i) }) { RowView(row: r, style: self.style, act: self.model.actions, flash: on) }.scaleEffect(x: 1, y: -1) }.margins(.all, 0).minSize(width: 0, height: 0)
+            c.contentConfiguration = UIHostingConfiguration { PickRow(on: self.picked.map { p in r.k == "m" ? p.contains(r.i ?? -1) : nil }, tap: { [weak self] in self?.model.pick(r.i) }) { RowView(row: r, style: self.style, act: self.model.actions, flash: on) }.frame(maxHeight: .infinity, alignment: .top).scaleEffect(x: 1, y: -1).ignoresSafeArea(edges: .vertical) }.margins(.all, 0).minSize(width: 0, height: 0)
             c.backgroundConfiguration = .clear()
         }
         data = UICollectionViewDiffableDataSource(collectionView: cv) { $0.dequeueConfiguredReusableCell(using: cell, for: $1, item: $2) }
@@ -181,8 +181,14 @@ struct ThreadList: UIViewRepresentable {
     }
 }
 
+/// iOS moves what's in a row away from the clock and the home bar. This list is upside down, so a long message half behind the
+/// message box was pushed up over the one above it. Its rows go under both on purpose: nothing is to be moved, up or down.
+private extension UIEdgeInsets { var sides: UIEdgeInsets { UIEdgeInsets(top: 0, left: left, bottom: 0, right: right) } }
+final class FlatList: UICollectionView { override var safeAreaInsets: UIEdgeInsets { super.safeAreaInsets.sides } }
+
 /// Always measured at the list's own width: left to itself, a cell can answer for a wider one, and come out a line short.
 final class RowCell: UICollectionViewCell {
+    override var safeAreaInsets: UIEdgeInsets { super.safeAreaInsets.sides }
     override func preferredLayoutAttributesFitting(_ a: UICollectionViewLayoutAttributes) -> UICollectionViewLayoutAttributes {
         let p = a.copy() as! UICollectionViewLayoutAttributes
         p.frame.size.height = contentView.systemLayoutSizeFitting(CGSize(width: a.size.width, height: UIView.layoutFittingCompressedSize.height), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height

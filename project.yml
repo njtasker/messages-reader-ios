@@ -40,7 +40,6 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         UIApplicationSceneManifest: { UIApplicationSupportsMultipleScenes: false }
         NSAppTransportSecurity: { NSAllowsLocalNetworking: true }
-        NSContactsUsageDescription: To add someone to your contacts when you ask it to. It doesn’t read them.
         NSCameraUsageDescription: To scan the code on your computer that says where it is.
         NSFaceIDUsageDescription: To unlock Messages.
         NSPhotoLibraryAddUsageDescription: To save a photo you choose.
