@@ -1,0 +1,19 @@
+name: speed
+# How long the core takes on JavaScriptCore as apps on an iPhone get it: without its JIT.
+on:
+  workflow_dispatch:
+    inputs:
+      on: { description: "Machines", default: '["ubuntu-latest","macos-15"]' }
+permissions: { contents: read }
+jobs:
+  speed:
+    strategy: { fail-fast: false, matrix: { on: "${{ fromJSON(inputs.on) }}" } }
+    runs-on: ${{ matrix.on }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          node mock/big.js big
+          if [ "$(uname)" = Darwin ]; then J=$(ls /System/Library/Frameworks/JavaScriptCore.framework/Versions/*/Helpers/jsc | head -1); else sudo apt-get update -qq; sudo apt-get install -y -qq libjavascriptcoregtk-4.1-bin > /dev/null; J=$(dpkg -L libjavascriptcoregtk-4.1-bin | grep -E "/jsc$" | head -1); fi
+          echo "$J"
+          for i in 1 2; do JSC_useJIT=0 JSC_useRegExpJIT=0 "$J" core/speed.js -- core big; done
+          echo "with JIT"; "$J" core/speed.js -- core big
