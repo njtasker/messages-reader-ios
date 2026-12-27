@@ -8,7 +8,7 @@ struct Run: Codable, Hashable { var t = "", b: Int? = nil, i: Int? = nil, u: Int
 struct Block: Codable, Hashable { var k = "p", r: [Run]? = nil, b: [Block]? = nil, lang: String? = nil, n: String? = nil, d: Int? = nil }
 /// A link's card. h its site, p its address, c not to be opened by itself
 struct LinkRef: Codable, Hashable { var u = "", h = "", p = "", c = 0 }
-struct Att: Codable, Hashable { var k = "", f = "", d = "", len: String? = nil, tr: String? = nil, ds: String? = nil, url: String? = nil }
+struct Att: Codable, Hashable { var k = "", f = "", d = "", len: String? = nil, tr: String? = nil, ds: String? = nil, url: String? = nil, mk: [String]? = nil /* found in what's said */ }
 struct Quote: Codable, Hashable { var i = -1, s = "", t: [Run] = [], f = "" }
 struct Reaction: Codable, Hashable, Identifiable { var e = "", id = "", img = "", n = 1, me = 0, w: [String] = [], pend: Int? = nil }
 struct SideNote: Codable, Hashable { var by = "", t = "", at = "" }

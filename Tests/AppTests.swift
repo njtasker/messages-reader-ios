@@ -230,7 +230,7 @@ final class AppTests: XCTestCase {
     @MainActor func test22Video() async throws {
         start(); open("Priya Raman"); await rest(3); shot("40-video-row"); let v = app.buttons["The dog and the sprinkler"].firstMatch; XCTAssertTrue(v.waitForExistence(timeout: 10)); v.tap(); await rest(3.5); shot("40-video"); XCTAssertFalse(has("can’t", 1))
     }
-    @MainActor func test14Settings() async throws { start(); XCTAssertTrue(chat("Dad").waitForExistence(timeout: 20)); app.buttons["settings"].tap(); await rest(); shot("16-settings")
+    @MainActor func test14Settings() async throws { start(); XCTAssertTrue(chat("Dad").waitForExistence(timeout: 20)); app.buttons["settings"].tap(); await rest(); shot("16-settings"); app.swipeUp(); await rest(0.7); shot("16-settings-down")
         // with nothing new, it waits: it doesn't keep asking
         func polls() async throws -> Int { ((try JSONSerialization.jsonObject(with: await post("/test/polls", [:]))) as? [String: Any])?["n"] as? Int ?? 999 }
         await rest(3); let n = try await polls(); await rest(8); let m = try await polls(); XCTAssertLessThan(m - n, 3, "it keeps asking")

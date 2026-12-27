@@ -221,7 +221,7 @@ const Core = (function () {
   function att(a) {
     const k = D.kindOf(a), o = { k, f: a.file ? a.file : '', d: a.desc || a.kind }, len = /\b\d+:\d\d\b/.exec(a.desc || '');
     if (len) o.len = len[0];
-    if (said(a.transcript)) o.tr = a.transcript.text;
+    if (said(a.transcript)) { o.tr = a.transcript.text; if (marking) { const w = [...new Set(o.tr.match(marking) || [])]; if (w.length) o.mk = w; } }
     if (a.description && a.description.text) o.ds = a.description.text;
     if (k === 'none' && a.kind === 'link') { const m = /(https?:\/\/[^\s)]+)/.exec(a.desc || ''); o.k = 'link'; o.url = m ? m[1] : ''; }
     return o;
@@ -287,9 +287,9 @@ const Core = (function () {
   }
   /** messages[from … to), with the headings between them */
   /** q: words to highlight */
-  let marked = { k: '', re: null };
+  let marked = { k: '', re: null }, marking = null;
   function markOf(f, q) { const c = get(f), k = f + '\n' + q + '\n' + (c ? c.messages.length : 0); if (marked.k !== k) { const a = asked(q); marked = { k, re: a.mark(!c || together(c, a)) }; } return marked.re; }
-  function rows(f, from, to, fresh, q) { if (q && bare(q).length > 1) D.setMark(markOf(f, q)); try { return rows1(f, from, to, fresh); } finally { D.setMark(null); } }
+  function rows(f, from, to, fresh, q) { if (q && bare(q).length > 1) D.setMark(marking = markOf(f, q)); try { return rows1(f, from, to, fresh); } finally { D.setMark(marking = null); } }
   function rows1(f, from, to, fresh) {
     const c = named(f); if (!c) return [];
     const ms = c.messages, out = [], skip = (m) => c._twinSkip.has(m.uid) || c._callSkip.has(m.uid);

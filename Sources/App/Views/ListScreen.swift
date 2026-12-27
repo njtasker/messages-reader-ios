@@ -121,6 +121,7 @@ struct ConvLine: View {
 }
 
 struct SettingsView: View {
+    private func tip(_ i: String, _ t: String) -> some View { Label { Text(t).font(.subheadline) } icon: { Image(systemName: i).foregroundStyle(Theme.accent) } }
     @Bindable private var prefs = Prefs.shared
     @State private var kept: Int64 = 0
     @State private var ask = false
@@ -142,6 +143,13 @@ struct SettingsView: View {
                 Toggle("Vibrate", isOn: $prefs.haptics)
                 Toggle("Even out voice messages", isOn: $prefs.even)
             } footer: { Text("When it’s locked, Messages asks again after a minute away, and widgets don’t show what was said. Evening out makes quiet recordings louder.") }
+            Section("Good to know") {
+                tip("arrowshape.turn.up.left", "Swipe a message right to reply")
+                tip("clock", "Swipe left to see when each was sent")
+                tip("hand.tap", "Hold a message for reactions, comments and more")
+                tip("textformat.size", "Pinch a conversation to change the text size")
+                tip("person.crop.circle", "Tap the name at the top for details and notes")
+            }
             Section("Your computer") {
                 LabeledContent("Address", value: Net.shared.server?.url.host() ?? "")
                 LabeledContent("Up to date", value: store.link == .ok ? "Now" : store.last.map { $0.formatted(.relative(presentation: .named)) } ?? "Never")

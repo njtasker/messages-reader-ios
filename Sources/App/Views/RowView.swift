@@ -223,13 +223,13 @@ struct AttView: View {
     var body: some View {
         switch a.k {
         case "image": PhotoView(a: a, video: false, most: most).onTapGesture { act.photo(a, row) }.accessibilityAddTraits(.isButton)
-        case "video": VStack(alignment: .leading, spacing: 4) { PhotoView(a: a, video: true, most: most).onTapGesture { act.photo(a, row) }.accessibilityAddTraits(.isButton); if let t = a.tr { Spoken(t: t, size: style.size) } }
+        case "video": VStack(alignment: .leading, spacing: 4) { PhotoView(a: a, video: true, most: most).onTapGesture { act.photo(a, row) }.accessibilityAddTraits(.isButton); if let t = a.tr { Spoken(t: t, size: style.size, found: a.mk ?? []) } }
         case "sticker": Sticker(a: a)
-        case "audio": VStack(alignment: .leading, spacing: 4) { VoiceView(a: a); if let t = a.tr { Spoken(t: t, size: style.size) } }
+        case "audio": VStack(alignment: .leading, spacing: 4) { VoiceView(a: a); if let t = a.tr { Spoken(t: t, size: style.size, found: a.mk ?? []) } }
         case "link": Button { if let u = a.url.flatMap({ URL(string: $0) }) { open(u) } } label: { chip("link", a.d, "") }.buttonStyle(.plain)
         case "lottie": Moved(a: a)
         case "file": FileView(a: a, chip: chip("doc", a.d, (a.f as NSString).pathExtension.uppercased()))
-        default: if let t = a.tr { Spoken(t: t, size: style.size) } else { chip("doc", a.d, "Not saved").opacity(0.7) }
+        default: if let t = a.tr { Spoken(t: t, size: style.size, found: a.mk ?? []) } else { chip("doc", a.d, "Not saved").opacity(0.7) }
         }
     }
     private var most: CGSize { let w = min(300, style.width * 0.72); return CGSize(width: w, height: w * 1.25) }
@@ -293,12 +293,14 @@ struct Sticker: View {
 /// What's said in a recording: a few lines, and the rest when it's tapped.
 struct Spoken: View {
     let t: String, size: CGFloat
-    @State private var open = false
+    var found: [String] = []
+    @State private var opened: Bool? = nil
+    private var open: Bool { opened ?? !found.isEmpty }
     private var long: Bool { t.count > 260 }
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(tones).font(.system(size: size * 0.92)).lineSpacing(2).lineLimit(long && !open ? 4 : nil).fixedSize(horizontal: false, vertical: true)
-            if long { Button(open ? "Show less" : "Show all") { withAnimation { open.toggle() } }.font(.footnote.weight(.semibold)) }
+            if long { Button(open ? "Show less" : "Show all") { let o = !open; withAnimation { opened = o } }.font(.footnote.weight(.semibold)) }
         }.padding(.horizontal, 4).padding(.vertical, 3).frame(maxWidth: 440, alignment: .leading)
     }
     /// [laughs] and {um} are quieter than the words.
@@ -307,7 +309,9 @@ struct Spoken: View {
         while let m = rest.firstMatch(of: /\[[^\]\n]{1,300}\]|\{[^}\n]{1,60}\}/) {
             out += AttributedString(String(rest[rest.startIndex..<m.range.lowerBound])); var x = AttributedString(String(m.output.dropFirst().dropLast())); x.foregroundColor = Theme.dim; x.font = .system(size: size * 0.88).italic(); out += x; rest = rest[m.range.upperBound...]
         }
-        return out + AttributedString(String(rest))
+        out += AttributedString(String(rest))
+        for w in found { var from = out.startIndex; while from < out.endIndex, let m = out[from...].range(of: w) { out[m].backgroundColor = Color(hex: "#ffe066"); out[m].foregroundColor = .black; from = m.upperBound } }
+        return out
     }
 }
 

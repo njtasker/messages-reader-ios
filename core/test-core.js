@@ -32,6 +32,7 @@ if (!real) {
   const F = (q) => call('find', 'Lena Fischer.md', q, '', '').length, mk = (q) => JSON.stringify(call('rows', 'Lena Fischer.md', 0, 99, -1, q)).match(/"t":"[^"]*","hl":1|"hl":1[^}]*"t":"[^"]*"/g) || [];
   ok('found whatever the accents, quotes, order and capitals', F('taupo') === 1 && F('TAUPŌ') === 1 && F("can't open") === 1 && F('next taupo') === 1 && F('"next taupo"') === 0 && F('taupo zebra') === 0 && F('"taupo next"') === 1 && F('taupo, next') === 1);
   ok('what was found is marked', mk('taupo').length === 1 && /Taupō/.test(mk('taupo')[0]) && mk('next taupo').length === 2);
+  ok('found words in what was said', JSON.stringify(call('rows', 'Maya Lindqvist.md', 0, 9999, -1, 'straight face').flatMap((r) => (r.at || []).flatMap((a) => a.mk || []))) === '["straight face"]' && !call('rows', 'Maya Lindqvist.md', 0, 9999, -1).some((r) => (r.at || []).some((a) => a.mk)));
   const N = call('search', 'calls run'); ok('your notes too', N.notes.length === 1 && N.notes[0].f === 'Maya Lindqvist.md' && N.notes[0].who === 'My thoughts' && /calls/i.test(N.notes[0].b + N.notes[0].h) && call('search', '555 0142').people.length === 1);
   ok('everywhere too', call('search', 'next taupo').hits.length === 1 && call('search', 'fischer lena').people.length === 1);
   const raw = fs.readFileSync(path.join(data, 'Conversations', 'Maya Lindqvist.md'), 'utf8'), ex = call('excerpt', raw, 14), all = (t) => (t.match(/^\*\*[^*\n]+\*\*/gm) || []).length;
