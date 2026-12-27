@@ -1,0 +1,61 @@
+name: build
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+jobs:
+  test:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the shared core
+        run: node core/test-core.js
+      - name: Make the project
+        run: |
+          which xcodegen || brew install --quiet xcodegen
+          xcodegen generate
+      - name: Build
+        run: |
+          set -o pipefail
+          D=$(xcrun simctl list devices available | grep -m1 "iPhone 18 Pro (" | grep -oE "[0-9A-F-]{36}"); echo "DEVICE=$D" >> $GITHUB_ENV
+          xcrun simctl boot "$D" || true
+          xcodebuild build-for-testing -project Messages.xcodeproj -scheme Messages -destination "id=$D" -derivedDataPath build -quiet 2>&1 | grep -E "error|warning: .*(deprecat|never|unused)|FAILED|SUCCEEDED" | sort -u || true
+          test -d build/Build/Products/Debug-iphonesimulator/Messages.app
+      - name: Test
+        run: |
+          set -o pipefail
+          (node mock/server.js 8799 > mock.log 2>&1 &) ; sleep 2
+          TEST_RUNNER_SHOTS="$PWD/out/shots" xcodebuild test-without-building -project Messages.xcodeproj -scheme Messages -destination "id=$DEVICE" -derivedDataPath build -resultBundlePath out/result.xcresult 2>&1 | grep -E "Test Case|error:|core.js|Fatal|\*\*"
+      - name: Crashes
+        if: failure()
+        run: mkdir -p out/crash; cp ~/Library/Logs/DiagnosticReports/Messages* out/crash/ 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots
+          path: |
+            out/shots
+            out/crash
+          retention-days: 5
+  app:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Make the app file
+        run: |
+          which xcodegen || brew install --quiet xcodegen
+          xcodegen generate
+          xcodebuild build -project Messages.xcodeproj -scheme Messages -configuration Release -sdk iphoneos -destination "generic/platform=iOS" -derivedDataPath build CURRENT_PROJECT_VERSION=${{ github.run_number }} CODE_SIGNING_ALLOWED=NO -quiet 2>&1 | grep -E "error|FAILED" | sort -u || true
+          test -d build/Build/Products/Release-iphoneos/Messages.app
+          mkdir -p out/Payload && cp -R build/Build/Products/Release-iphoneos/Messages.app out/Payload/ && cd out && zip -qry Messages.ipa Payload && ls -la Messages.ipa
+      - uses: actions/upload-artifact@v4
+        with: { name: Messages-ipa, path: out/Messages.ipa, retention-days: 30 }

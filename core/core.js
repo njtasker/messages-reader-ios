@@ -1,0 +1,440 @@
+'use strict';
+/*
+ * What the app asks about conversations. The shared modules (lib/) read the files and hold the rules; this turns the answers
+ * into plain JSON for Swift to draw. Every function takes and gives JSON text, and nothing here can reach the network:
+ * Swift does that.
+ */
+const Core = (function () {
+  const D = Draw, F = MsgFormat;
+  const convs = new Map(), drafts = new Map();
+  let prefs = {}, read = {}, send = null, layout = '';
+  const stem = D.stem, isOnl = (c) => isOnlineOnly(c);
+  const WAYS = { imessage: { label: 'iMessage', plat: 'iMessage' }, sms: { label: 'SMS', plat: 'SMS', cost: true }, discord: { label: 'Discord', plat: 'Discord', max: 2000 }, instagram: { label: 'Instagram', plat: 'Instagram', max: 1000 } };
+  const QUICK = { imessage: ['❤️', '👍', '👎', '😂', '‼️', '❓'], instagram: ['❤️', '😂', '😮', '😢', '😡', '👍'], discord: ['❤️', '👍', '😂', '😮', '😢', '🔥'] };
+
+  /* ------------------------------------------------------------ HTML from the shared modules → runs and blocks */
+  const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" };
+  const unent = (s) => s.replace(/&(amp|lt|gt|quot|#39);/g, (_, e) => ENT[e]);
+  const attr = (t, n) => { const m = new RegExp('\\b' + n + '="([^"]*)"').exec(t); return m ? unent(m[1]) : ''; };
+  /** → [{ k, r: [runs] }]: k is p, q (quote: b, its own blocks), code, h1-h3, sub, li (n: its mark, d: how deep) */
+  function blocksOf(html) {
+    const root = [], stack = [], st = { b: 0, i: 0, u: 0, s: 0, sp: 0, c: 0, m: 0, hl: 0, a: [] };
+    let out = root, cur = null, lists = [];
+    const holders = [];
+    const block = (k, x) => { cur = Object.assign({ k, r: [] }, x); out.push(cur); return cur; };
+    const run = (t, x) => {
+      if (!cur) block('p');
+      const r = Object.assign({ t }, x);
+      for (const k of ['b', 'i', 'u', 's', 'sp', 'c', 'm', 'hl']) if (st[k]) r[k] = 1;
+      if (st.a.length) r.a = st.a[st.a.length - 1];
+      cur.r.push(r);
+    };
+    const re = /<(\/?)([a-z0-9]+)([^>]*)>|([^<]+)/g;
+    let m;
+    while ((m = re.exec(html))) {
+      if (m[4] !== undefined) { run(unent(m[4])); continue; }
+      const end = !!m[1], tag = m[2], at = m[3];
+      if (tag === 'br') { run('\n'); continue; }
+      if (tag === 'img') { const alt = attr(at, 'alt'), src = attr(at, 'src'); if (/\bcemo\b/.test(at)) run(alt, { e: src.replace(/^data\//, '') }); else run(alt); continue; }
+      if (!end) {
+        const cls = attr(at, 'class');
+        let undo = () => {};
+        const on = (k) => { st[k]++; undo = () => { st[k]--; }; };
+        if (tag === 'strong' || tag === 'b') on('b'); else if (tag === 'em' || tag === 'i') on('i'); else if (tag === 'u') on('u'); else if (tag === 's') on('s'); else if (tag === 'mark') on('hl');
+        else if (tag === 'a') { st.a.push(attr(at, 'href')); undo = () => { st.a.pop(); }; }
+        else if (tag === 'pre') { block('code', { lang: attr(at, 'data-lang') }); undo = () => { cur = null; }; }
+        else if (tag === 'code') { if (!(cur && cur.k === 'code')) on('c'); }
+        else if (tag === 'span') { if (cls === 'md-spoiler') on('sp'); else if (cls === 'mention') on('m'); else if (cls === 'md-p') { cur = null; undo = () => { cur = null; }; } }
+        else if (tag === 'div') {
+          if (cls === 'md-quote') { const q = block('q', { b: [] }); holders.push(out); out = q.b; cur = null; undo = () => { out = holders.pop(); cur = null; }; }
+          else { block(cls === 'md-sub' ? 'sub' : cls.replace('md-', '')); undo = () => { cur = null; }; }
+        } else if (tag === 'ul' || tag === 'ol') { lists.push({ o: tag === 'ol', n: (+attr(at, 'start') || 1) - 1 }); undo = () => { lists.pop(); cur = null; }; }
+        else if (tag === 'li') { const l = lists[lists.length - 1]; l.n++; block('li', { n: l.o ? l.n + '.' : '•', d: lists.length - 1 }); undo = () => { cur = null; }; }
+        stack.push([tag, undo]);
+      } else { while (stack.length) { const [t, undo] = stack.pop(); undo(); if (t === tag) break; } }
+    }
+    const tidy = (l) => l.filter((b) => {
+      if (b.b) { b.b = tidy(b.b); delete b.r; return b.b.length > 0; }
+      while (b.k !== 'code' && b.r.length > 1 && b.r[b.r.length - 1].t === '\n') b.r.pop();
+      while (b.k !== 'code' && b.r.length > 1 && b.r[0].t === '\n') b.r.shift();
+      const j = []; for (const r of b.r) { const z = j[j.length - 1]; if (z && !r.e && !z.e && same(z, r)) z.t += r.t; else j.push(r); } b.r = j;
+      return b.r.length > 0;
+    });
+    return tidy(root);
+  }
+  const same = (a, b) => ['b', 'i', 'u', 's', 'sp', 'c', 'm', 'hl', 'a'].every((k) => a[k] === b[k]);
+  /** One line of words with only emoji pictures and highlights kept. */
+  const line = (html) => blocksOf(html.replace(/<\/?a\b[^>]*>/g, '')).flatMap((b) => b.r || []);
+
+  /* ------------------------------------------------------------ people */
+  const hash = (s) => { let h = 0; for (const c of String(s)) h = (h * 31 + c.codePointAt(0)) >>> 0; return h; };
+  function initials(n) { const w = String(n).replace(/[^\p{L}\p{N}\s]/gu, ' ').trim().split(/\s+/).filter(Boolean); return w.length ? (Array.from(w[0])[0] + (w.length > 1 ? Array.from(w[w.length - 1])[0] : '')).toUpperCase() : '#'; }
+  const av = (photo, name, group) => ({ p: photo || '', t: initials(name), h: hash(name) % 360, g: group ? 1 : 0 });
+  const avatarOf = (c) => av(c.meta.photo, D.nameOf(c), D.isGroup(c));
+  const myName = () => (prefs.myName || '').trim();
+  const avatarIn = (c, who) => { if (who === 'Me') return av(prefs.myPhoto, myName() || 'Me'); const m = D.isGroup(c) ? D.member(c, who) : c; return m ? avatarOf(m) : av('', who); };
+  const platOf = (name) => { const p = D.plat(name); return { n: p.name, c: p.color, c2: p.color2 || p.color, t: p.text }; };
+
+  /* ------------------------------------------------------------ loading */
+  function setPrefs(json) {
+    try { prefs = JSON.parse(json) || {}; } catch (_) { return; }
+    D.setPrefs(prefs); S.settings = prefs; Markup.options.keepFaces = prefs.igKeepFaces !== false; setLayout(layout);
+  }
+  function setLayout(own) { layout = own || ''; const l = look().layout; D.setLayout(l === 'transcript'); }
+  function look() {
+    const num = (v, d, lo, hi) => Math.max(lo, Math.min(hi, isFinite(+v) && v != null && v !== '' ? +v : d)), hex = (v) => (/^#[0-9a-f]{6}$/i.test(v || '') ? v : '');
+    const theirs = ['transcript', 'aligned', 'classic'].includes(prefs.layout) ? prefs.layout : 'transcript';
+    return { layout: layout || theirs, theirs, gap: num(prefs.messageGap, 45, 0, 400), lines: prefs.msgLines === true, lineOpacity: num(prefs.msgLineOpacity, 5, 0, 100), names: ['two', 'each'].includes(prefs.nameColors) ? prefs.nameColors : 'plain', meName: hex(prefs.meNameColor), themName: hex(prefs.themNameColor), theme: prefs.theme || 'system', rate: num(prefs.voiceRate, 1, 0.5, 3), times: !!prefs.showTimes, myName: myName() };
+  }
+  function load(file, text) {
+    let r; try { r = F.parse(text, { myName: prefs.myName || '' }); } catch (_) { return false; }
+    const c = { file, meta: r.meta, messages: r.messages, notes: r.notes || [] };
+    D.prepare(c);
+    c.byUid = new Map(c.messages.map((m) => [m.uid, m]));
+    // what a message is called from one reading of the file to the next (uids are new each time)
+    const n = new Map();
+    for (const m of c.messages) { const k = (m.date || '') + ' ' + (m.time || '') + ' ' + m.sender + ' ' + hash(m.text + '|' + m.attachments.map((a) => a.file || a.desc).join('|')).toString(36), x = n.get(k) || 0; n.set(k, x + 1); m.key = k + (x ? ' ' + x : ''); }
+    const z = c.messages[c.messages.length - 1] || null;
+    c.last = z; c.key = z ? (z.date || '0000-00-00') + ' ' + (z.time || '') : '';
+    convs.set(file, c);
+    return true;
+  }
+  function drop(file) { convs.delete(file); }
+  function loadDraft(st, text) { try { drafts.set(st, Drafts.parse(text)); } catch (_) { drafts.delete(st); } }
+  function dropDraft(st) { drafts.delete(st); }
+  /** After loading: who's who in groups. */
+  function ready() { S.convs = [...convs.values()]; D.setPeople(new Map(S.convs.filter((c) => !D.isGroup(c)).map((c) => [stem(c.file).toLowerCase(), c]))); for (const c of S.convs) c._members = null; }
+  function setSend(json) { send = JSON.parse(json || 'null'); }
+  function setRead(json) { read = JSON.parse(json || '{}'); }
+
+  /* ------------------------------------------------------------ the list */
+  const newest = (a, b) => (a.key === b.key ? D.nameOf(a).localeCompare(D.nameOf(b)) : a.key < b.key ? 1 : -1);
+  function hidden(c) {
+    const h = (prefs.hiddenConvs || {})[c.file];
+    if (h) {
+      if (h.mode === 'manual') return true;
+      const moved = c.key > (h.key || '') || (c.key === (h.key || '') && c.messages.length > (h.n || 0));
+      if (!moved) { if (h.mode === 'active') return true; if (h.mode === 'show') return false; }
+    }
+    const days = +prefs.autoHideDays || 0;
+    return !!days && !F.onlineOnly(c.meta) && !!c.last && !!c.last.date && c.last.date < D.addDays(D.today(), -days);
+  }
+  function unread(c) { const u = (prefs.unread || {})[c.file]; return !u || (u.n && !u.react && lastTalker(c) === 'Me') || read[c.file] === JSON.stringify(u) ? null : u; }
+  function ring(c) {
+    if (!isOnl(c)) return null;
+    const s = replyState(c), left = s.limit * 3600000 * (1 - s.ratio), snooze = replySnoozed(c);
+    const chip = s.ratio < 0.5 || s.kind === 'mine' || s.kind === 'none' ? '' : left > 0 ? onlDur(left) + ' left' : s.kind === 'theirs' ? 'Reply now' : 'Say hi';
+    return { k: s.kind, r: Math.min(9, s.ratio), since: s.since, limit: s.limit, chip, tip: onlTip(c, s), z: snooze ? 1 : 0 };
+  }
+  function previewOf(c, u) { return line(u && u.react ? D.emoji(D.esc(u.react)) : D.preview(c)); }
+  function row(c) {
+    const u = unread(c), dr = drafts.get(stem(c.file));
+    return { f: c.file, n: D.nameOf(c), a: avatarOf(c), t: D.short(c.last), p: previewOf(c, u), u: u ? 1 : 0, un: (u && u.n) || 0, d: dr && dr.versions.length ? 1 : 0, o: ring(c), g: D.isGroup(c) ? 1 : 0, h: hidden(c) ? 1 : 0 };
+  }
+  function nudge() {
+    if (prefs.nudges === false) return null;
+    const due = S.convs.filter(isOnl).map((c) => ({ c, s: replyState(c) })).filter((x) => x.s.ratio >= 1 && x.s.kind !== 'mine' && !replySnoozed(x.c)).sort((a, b) => b.s.ratio - a.s.ratio);
+    if (!due.length) return null;
+    const html = nudgeHTML(), t = /<div>([\s\S]*?)<\/div>/.exec(html), b = /<b>([\s\S]*?)<\/b>\s*([\s\S]*?)(?: <span|<\/div>)/.exec(html);
+    return { f: due[0].c.file, title: b ? unent(b[1]) : '', text: b ? unent(b[2]) : t ? unent(t[1]) : '', more: due.length - 1, late: due[0].s.ratio >= 2 ? 1 : 0, go: due[0].s.kind === 'theirs' ? 'Reply' : 'Say hi' };
+  }
+  function list() {
+    const all = S.convs.filter((c) => c.messages.length || !c.meta.added_from).sort(newest), online = [], rest = [], away = [];
+    for (const c of all) (hidden(c) && !unread(c) ? away : F.onlineOnly(c.meta) && !D.isGroup(c) ? online : rest).push(c);
+    online.sort(onlineCompare);
+    return { nudge: nudge(), online: online.map(row), rest: rest.map(row), away: away.map(row), unread: all.filter(unread).length, total: convs.size };
+  }
+  const get = (f) => convs.get(f);
+  function seen(f) { const c = get(f), u = c && unread(c); if (!u) return null; read[f] = JSON.stringify(u); return { read }; }
+  /** Forgets what was read here once the computers know too. → read, if it changed */
+  function tidyRead() { let n = 0; for (const f of Object.keys(read)) if (!(prefs.unread || {})[f]) { delete read[f]; n++; } return n ? { read } : null; }
+
+  /* ------------------------------------------------------------ reply marks and hiding: what to tell the computer */
+  function replyMenu(f) {
+    const c = get(f); if (!c || !isOnl(c)) return [];
+    const s = replyState(c), out = [];
+    if ((s.kind === 'theirs' || s.kind === 'open') && s.ratio >= 0.5) { if (replySnoozed(c)) out.push({ id: 'now', t: 'Remind me again now' }); else out.push({ id: '3h', t: 'Remind me in 3 hours' }, { id: 'am', t: 'Remind me tomorrow morning' }); }
+    if (s.kind === 'theirs') out.push({ id: 'done', t: 'It doesn’t need a reply' }); else if (s.kind === 'open' && lastTalker(c) !== 'Me') out.push({ id: 'needs', t: 'It does need a reply' });
+    return out;
+  }
+  function mark(f, what) {
+    const c = get(f), m = replyMark(c); if (!c) return null;
+    const am = new Date(); am.setDate(am.getDate() + 1); am.setHours(9, 0, 0, 0);
+    if (what === 'now') setReplyMark(c, (m && m.mode) || null); else if (what === '3h') setReplyMark(c, '', Date.now() + 3 * 3600000); else if (what === 'am') setReplyMark(c, '', am.getTime());
+    else if (what === 'clear') setReplyMark(c, null); else setReplyMark(c, what);
+    return { what: 'reply', file: f, value: (prefs.replyMarks || {})[f] || null };
+  }
+  function hide(f, mode) {
+    const c = get(f), map = prefs.hiddenConvs = prefs.hiddenConvs || {}; if (!c) return null;
+    let v = mode ? { mode, key: c.key, n: c.messages.length } : null;
+    if (v) map[f] = v; else { delete map[f]; if (hidden(c)) map[f] = v = { mode: 'show', key: c.key, n: c.messages.length }; }
+    return { what: 'hide', file: f, value: v };
+  }
+
+  /* ------------------------------------------------------------ a conversation */
+  function wayOf(c, m) { const p = D.platOf(c, m); return /^(iMessage)$/i.test(p) ? 'imessage' : /^(SMS|MMS|RCS)$/i.test(p) ? 'sms' : /^discord$/i.test(p) ? 'discord' : /^instagram$/i.test(p) ? 'instagram' : null; }
+  function ways(c) {
+    const ok = (w) => !send || !!send[w], has = (v) => String(v || '').split(',').some((x) => x.trim()), on = (p) => F.accounts(c.meta).some((a) => a.platform === p);
+    const used = new Set(c.messages.slice(-400).map((m) => (m.sender === 'System' ? null : wayOf(c, m)))), l = [];
+    if (!D.isGroup(c) && (has(c.meta.phone) || has(c.meta.email))) { l.push('imessage'); if (has(c.meta.phone)) l.push('sms'); }
+    if (on('Discord') || used.has('discord')) l.push('discord');
+    if (on('Instagram') || used.has('instagram')) l.push('instagram');
+    return l.map((w) => ({ id: w, ok: ok(w) }));
+  }
+  function usesIMessage(c) {
+    const ago = D.addDays(D.today(), -365); let texts = 0;
+    for (let i = c.messages.length - 1, k = 0; i >= 0 && k < 3000; i--, k++) { const m = c.messages[i]; if (m.sender === 'System') continue; if (m.date && m.date < ago) break; const w = wayOf(c, m); if (w === 'imessage') return 'yes'; if (w === 'sms') texts++; }
+    return texts ? 'no' : '';
+  }
+  function way(c, picked) {
+    const ok = ways(c).filter((w) => w.ok).map((w) => w.id); if (!ok.length) return null;
+    if (picked && ok.includes(picked)) return picked;
+    let last = null;
+    for (let i = c.messages.length - 1, k = 0; i >= 0 && k < 2000 && !last; i--, k++) { const w = c.messages[i].sender === 'System' ? null : wayOf(c, c.messages[i]); if (w && ok.includes(w)) last = w; }
+    let w = last || ok[0];
+    if (w === 'sms' && prefs.avoidSms !== false) w = ok.includes('imessage') && usesIMessage(c) !== 'no' ? 'imessage' : ok.find((x) => x !== 'sms' && x !== 'imessage') || (ok.includes('imessage') ? 'imessage' : 'sms');
+    return w;
+  }
+  function open(f, picked) {
+    const c = get(f); if (!c) return null;
+    let sub = '';
+    if (isOnl(c)) { const s = replyState(c), left = s.limit * 3600000 * (1 - s.ratio); if (s.kind === 'theirs') sub = 'Waiting ' + onlDur(Date.now() - s.since) + (left > 0 ? ' · ' + onlDur(left) + ' left' : ' · overdue'); else if (s.kind !== 'none') sub = (s.kind === 'mine' ? 'You wrote ' : 'Last talked ') + onlDur(Date.now() - s.since) + ' ago'; }
+    else if (D.isGroup(c)) sub = F.participants(c.meta).map((n) => D.who(c, n).split(' ')[0]).join(', ');
+    const l = ways(c), w = way(c, picked), d = draftOf(c);
+    const no = w ? '' : !l.length ? (D.isGroup(c) ? 'This group can’t be written to from here.' : 'There’s no way to write to them from here yet.') : 'Messages isn’t signed in to ' + l.map((x) => WAYS[x.id].label).join(' or ') + ' on a computer that’s on.';
+    return { f, n: D.nameOf(c), short: convShort(c), sub, a: avatarOf(c), o: ring(c), count: c.messages.length, g: D.isGroup(c) ? 1 : 0, first: (c.messages.find((m) => m.date) || {}).date || '', ways: l.map((x) => Object.assign({ id: x.id, ok: x.ok ? 1 : 0, l: WAYS[x.id].label, cost: WAYS[x.id].cost ? 1 : 0 }, { p: platOf(WAYS[x.id].plat) })), way: w || '', no, draft: d ? { n: d.v.n, t: line((d.v.reacts || []).map((r) => D.emoji(D.esc(r.emoji))).join('') + ' ' + D.esc(Markup.toPlain(d.v.messages.join(' ')).replace(/\s+/g, ' ').slice(0, 90))) } : null };
+  }
+  /** Where "New" goes: the first of theirs you haven't read. */
+  function newAt(f) {
+    const c = get(f), u = c && unread(c); if (!u || !u.n) return -1;
+    let n = u.n, i = c.messages.length;
+    while (n > 0 && i > 0) { const m = c.messages[--i]; if (m.sender === 'Me') { i++; break; } if (m.sender !== 'System') n--; }
+    return i < c.messages.length && c.messages.length - i > 1 ? i : -1;
+  }
+  const mins = (hm) => { const [h, m] = hm.split(':').map(Number); return h * 60 + m; };
+  const gap = (a, b) => (a && b && a.date === b.date && a.time && b.time ? mins(b.time) - mins(a.time) : 0);
+  const joins = (c, a, b) => !!a && !!b && a.sender === b.sender && a.date === b.date && a.sender !== 'System' && gap(a, b) <= 15 && F.samePlatform(D.platOf(c, a), D.platOf(c, b));
+  const said = (t) => (t && t.text ? t.text : '');
+  function att(a) {
+    const k = D.kindOf(a), o = { k, f: a.file ? a.file : '', d: a.desc || a.kind }, len = /\b\d+:\d\d\b/.exec(a.desc || '');
+    if (len) o.len = len[0];
+    if (said(a.transcript)) o.tr = a.transcript.text;
+    if (a.description && a.description.text) o.ds = a.description.text;
+    if (k === 'none' && a.kind === 'link') { const m = /(https?:\/\/[^\s)]+)/.exec(a.desc || ''); o.k = 'link'; o.url = m ? m[1] : ''; }
+    return o;
+  }
+  const by = (s) => (/claude/i.test(s || '') ? 'Claude' : 'You');
+  const notesOf = (m) => (m.note ? [{ by: 'Note', t: m.note, at: '' }] : []).concat((m.comments || []).map((x) => ({ by: by(x.by), t: x.text, at: x.at || '' })));
+  const quote = (c, m) => (D.plain(c, m) || (m.attachments[0] ? m.attachments[0].kind : '')).replace(/\s+/g, ' ').slice(0, 120);
+  const jumboRe = /^(?:\p{RI}\p{RI}|\p{Extended_Pictographic}|\p{EMod}|\ufe0f|\u200d)+$/u;
+  function jumbo(t) {
+    t = String(t).replace(/<a?:\w+:\d+>/g, '😀').replace(/\s/g, '');
+    if (!t || t.length > 40 || !/\p{Extended_Pictographic}/u.test(t) || !jumboRe.test(t)) return false;
+    try { return Array.from(new Intl.Segmenter().segment(t)).length <= 3; } catch (_) { return t.length <= 8; }
+  }
+  function reactions(c, m) {
+    const g = new Map();
+    for (const r of m.reactions) g.set(r.emoji, (g.get(r.emoji) || []).concat(r.by));
+    return [...g].map(([e, w]) => { const x = /^<a?:(\w+):(\d+)>$/.exec(e); return { e: x ? ':' + x[1] + ':' : e, id: e, img: x ? 'Emoji/Discord/' + x[2] + (e[1] === 'a' ? '.gif' : '.png') : '', n: w.length, me: w.includes('Me') ? 1 : 0, w: w.map((s) => D.who(c, s)) }; });
+  }
+  function message(c, m, first, last) {
+    const me = m.sender === 'Me', p = D.platOf(c, m), away = !F.samePlatform(p, F.defaultService(c.meta)), sub = [];
+    const o = { k: 'm', id: m.key, i: m.i, me: me ? 1 : 0, s: D.label(c, m.sender), fst: first ? 1 : 0, lst: last ? 1 : 0, p: platOf(p), aw: away ? 1 : 0, tm: D.time(m.time, m.approx) };
+    if (first || last) o.a = avatarIn(c, m.sender);
+    const at = D.isGroup(c) ? F.participants(c.meta).indexOf(m.sender) : -1; o.hue = (at >= 0 ? at : hash(m.sender)) % 8;
+    const orig = m.replyTo != null ? c.byUid.get(m.replyTo) : null;
+    if (orig) o.re = { i: orig.i, s: D.label(c, orig.sender), t: line(D.emoji(D.esc(quote(c, orig)))), f: orig.attachments[0] && D.kindOf(orig.attachments[0]) === 'image' ? orig.attachments[0].file : '' };
+    else if (m.replyRaw) o.re = { i: -1, s: '', t: line(D.emoji(D.esc(String(m.replyRaw).slice(0, 120)))), f: '' };
+    if (m.attachments.length) o.at = m.attachments.map(att);
+    if (m.text) { o.b = blocksOf(D.rich(c, m.text, p)); if (jumbo(m.text)) o.j = 1; } else if (!m.attachments.length) o.none = m.unsent ? 'Unsent message' : '(empty)';
+    if (m.reactions.length) o.rx = reactions(c, m);
+    if (m.scheduled && !m.deleted) sub.push('Not sent yet' + (m.scheduledFor ? ' · for ' + D.day(m.scheduledFor.slice(0, 10)) + ' ' + D.time(m.scheduledFor.slice(11, 16)) : ''));
+    if (m.deleted) sub.push(m.scheduled ? 'Deleted before it was sent' : 'Deleted');
+    if (m.unsent && m.text) sub.push('Unsent');
+    if (m.edited || (m.history || []).length) sub.push('Edited');
+    if (m.effect) sub.push('Sent with ' + m.effect);
+    const tw = c._twin.get(m.uid);
+    if (tw) sub.push('Sent by ' + tw.join(' and ')); else if (away && last && !D.tx) sub.push(p);
+    if (m === c._status) sub.push(m.status.replace(/\b([01]?\d|2[0-3]):([0-5]\d)\b/g, (t) => D.time(t.padStart(5, '0'))));
+    if (sub.length) o.sub = sub.join(' · ');
+    if (m.failed) o.bad = 1; if (m.deleted || m.unsent) o.gone = 1; if (m.scheduled) o.sch = 1;
+    const n = notesOf(m); if (n.length) o.cm = n;
+    return o;
+  }
+  const dur = (n) => (n < 60 ? n + ' min' : Math.floor(n / 60) + ' h' + (n % 60 ? ' ' + (n % 60) + ' min' : ''));
+  function system(c, m) {
+    const x = D.call(m), n = notesOf(m);
+    if (!x) return { k: 's', id: m.key, i: m.i, t: m.text || '', tm: D.time(m.time, m.approx), cm: n };
+    const len = x.mins || c._callLen.get(m.uid) || 0;
+    return { k: 'c', id: m.key, i: m.i, t: (x.missed ? 'Missed ' + (x.video ? 'video ' : '') + 'call' : (x.video ? 'Video call' : 'Call') + (x.ended ? ' ended' : '')) + (len ? ' · ' + dur(len) : ''), miss: x.missed ? 1 : 0, vid: x.video ? 1 : 0, tm: D.time(m.time, m.approx), sum: m.summary ? m.summary.text : '', at: m.attachments.map(att), cm: n };
+  }
+  /** messages[from … to), with the headings between them */
+  function rows(f, from, to, fresh) {
+    const c = get(f); if (!c) return [];
+    const ms = c.messages, out = [], skip = (m) => c._twinSkip.has(m.uid) || c._callSkip.has(m.uid);
+    const near = (i, step) => { for (let j = i + step; j >= 0 && j < ms.length; j += step) if (!skip(ms[j])) return ms[j]; return null; };
+    from = Math.max(0, from); to = Math.min(ms.length, to);
+    if (from === 0) {
+      const n = new Map(); for (const m of ms) if (m.sender !== 'System') { const p = D.platOf(c, m); n.set(p, (n.get(p) || 0) + 1); }
+      const first = ms.find((m) => m.date);
+      out.push({ k: 'i', id: 'intro', n: D.nameOf(c), a: avatarOf(c), t: ms.length.toLocaleString('en-NZ') + ' message' + (ms.length === 1 ? '' : 's') + (first ? ' since ' + dateLong(first.date) : ''), ps: n.size > 1 ? [...n].sort((a, b) => b[1] - a[1]).map(([p, k]) => ({ p: platOf(p), n: k.toLocaleString('en-NZ') })) : [] });
+    }
+    for (let i = from; i < to; i++) {
+      const m = ms[i]; if (skip(m)) continue;
+      const a = near(i, -1), z = near(i, 1);
+      if (i === fresh) out.push({ k: 'n', id: 'new' });
+      if (!a || a.date !== m.date) out.push({ k: 'd', id: 'd' + m.date, t: D.day(m.date), tm: D.time(m.time, m.approx), i });
+      else if (gap(a, m) >= 60) out.push({ k: 't', id: 't' + m.key, t: D.time(m.time, m.approx), i });
+      if (m.sender === 'System') { out.push(system(c, m)); continue; }
+      let first = !joins(c, a, m) || i === fresh;
+      if (D.tx) {
+        const p = D.platOf(c, m), def = F.defaultService(c.meta); let b = null;
+        for (let j = i - 1; j >= 0 && j > i - 40; j--) if (!skip(ms[j]) && ms[j].sender !== 'System') { b = ms[j]; break; }
+        if (b ? !F.samePlatform(p, D.platOf(c, b)) || (b.date !== m.date && !F.samePlatform(p, def)) : !F.samePlatform(p, def)) { out.push({ k: 'p', id: 'p' + m.key, p: platOf(p), i }); first = true; }
+      }
+      const o = message(c, m, first, !joins(c, m, z)); o.day = D.day(m.date); out.push(o);
+    }
+    return out;
+  }
+  const dateLong = (s) => new Date(s + 'T12:00').toLocaleDateString('en-NZ', { day: 'numeric', month: 'long', year: 'numeric' });
+  /** The message that's drawn for i (copies sent to other apps are drawn once). */
+  function shown(f, i) { const c = get(f); while (c && i > 0 && c.messages[i] && (c._twinSkip.has(c.messages[i].uid) || c._callSkip.has(c.messages[i].uid))) i--; return i; }
+  function onDate(f, d) { const c = get(f); if (!c || !c.messages.length) return null; let i = c.messages.findIndex((m) => m.date && m.date >= d); if (i < 0) i = c.messages.length - 1; return { i: shown(f, i), exact: c.messages[i].date === d ? 1 : 0, day: D.day(c.messages[i].date) }; }
+  /** Which days have messages, for the calendar: { 2026-12-01: 14 } */
+  function days(f) { const o = {}, c = get(f); if (c) for (const m of c.messages) if (m.date && m.sender !== 'System') o[m.date] = (o[m.date] || 0) + 1; return o; }
+
+  function point(c, m) { const t = m.text || '', eq = c.messages.filter((x) => x.date === m.date && x.time === m.time && x.sender === m.sender && x.text === m.text); return { date: m.date || '', time: m.time || '', sender: m.sender, text: t.slice(0, 200), len: t.length, nth: Math.max(0, eq.indexOf(m)) }; }
+  const canReact = (c, m) => { const w = m.sender === 'System' || m.unsent || m.deleted || m.scheduled || m.failed || m.ai || !m.date || !m.time ? null : wayOf(c, m); return w && w !== 'sms' && ways(c).some((x) => x.id === w && x.ok) ? w : null; };
+  const plainRef = (c) => (y) => D.plain(c, y);
+  const draftOf = (c) => { const d = drafts.get(stem(c.file)); return d && d.versions.length ? { d, v: d.versions[d.versions.length - 1] } : null; };
+  const held = (c) => { const x = draftOf(c); return x ? (x.v.reacts || []).map((r) => ({ emoji: F.canonEmoji(r.emoji), ref: r.ref, m: Drafts.findRef(c.messages, r.ref, plainRef(c), true) })) : []; };
+  /** Everything about one message: what can be done with it, and what's known about it. */
+  function info(f, i) {
+    const c = get(f), m = c && c.messages[i]; if (!m) return null;
+    const w = canReact(c, m), mine = m.reactions.filter((r) => r.by === 'Me').map((r) => r.emoji), inDraft = held(c).filter((x) => x.m === m).map((x) => x.emoji), any = !!way(c);
+    return { i, key: m.key, who: D.who(c, m.sender), me: m.sender === 'Me' ? 1 : 0, when: [m.date ? D.day(m.date) : '', D.time(m.time, m.approx)].filter(Boolean).join(', '), plat: D.platOf(c, m), status: m.status || '', ai: m.ai ? 1 : 0, text: D.plain(c, m), words: quote(c, m), to: point(c, m), way: wayOf(c, m) || '',
+      react: w || '', quick: w ? [...new Set(QUICK[w].concat(mine, inDraft))].map((e) => reactionOf(e)) : [], mine, held: inDraft, hasDraft: draftOf(c) ? 1 : 0, reply: m.sender !== 'System' && !m.unsent && !m.scheduled && any ? 1 : 0, comment: m.date ? 1 : 0,
+      rx: reactions(c, m), links: [...new Set((String(m.text || '').match(/https?:\/\/[^\s<>"]+/g) || []).map((u) => u.replace(/[)\].,!?;:'*_|]+$/, '')))],
+      ds: m.attachments.filter((a) => a.description && a.description.text).map((a) => ({ t: a.description.text, by: /claude/i.test(a.description.source) ? 'Described by Claude' : a.description.edited ? 'Your description' : 'Described by AI on your PC' })), was: (m.history || []).slice().reverse().map((v) => ({ t: v.text, by: v.when || '' })), cm: notesOf(m) };
+  }
+  const reactionOf = (e) => { const x = /^<(a?):(\w+):(\d+)>$/.exec(e); return { id: e, e: x ? ':' + x[2] + ':' : e, img: x ? 'Emoji/Discord/' + x[3] + (x[1] ? '.gif' : '.png') : '' }; };
+  function emojis(f, i) {
+    const c = get(f), m = c.messages[i], w = canReact(c, m), own = (e) => /^<a?:\w+:\d+>$/.test(e), n = new Map(), theirs = [];
+    const lk = (x, k) => { for (const y of x.messages.slice(-1500)) for (const r of y.reactions) if (r.by === 'Me') n.set(r.emoji, (n.get(r.emoji) || 0) + k); };
+    for (const x of S.convs) lk(x, x === c ? 3 : 1);
+    const mine = [...n].sort((a, b) => b[1] - a[1]).map((x) => x[0]).filter((e) => w === 'discord' || !own(e));
+    if (w === 'discord') for (const x of c.messages.slice(-800)) for (const e of [...(String(x.text || '').match(/<a?:\w{1,40}:\d{5,25}>/g) || []), ...x.reactions.map((r) => r.emoji).filter(own)]) if (!theirs.includes(e) && !mine.includes(e)) theirs.push(e);
+    return { mine: mine.slice(0, 24).map(reactionOf), theirs: theirs.slice(-40).reverse().map(reactionOf) };
+  }
+  /** The first emoji in what was typed, as it's written in the files. */
+  function oneEmoji(t) { let l; try { l = [...new Intl.Segmenter().segment(t)].map((x) => x.segment); } catch (_) { l = Array.from(t); } const g = l.find((x) => /\p{Extended_Pictographic}|\p{RI}\p{RI}|\u20e3/u.test(x)); return g ? F.canonEmoji(g) : ''; }
+
+  /* ------------------------------------------------------------ before sending */
+  function review(f, texts, w, reacts, md) {
+    const c = get(f); if (!c) return null;
+    if (md) texts = texts.map((t) => Markup.toPlain(t));
+    const rs = (reacts || []).map((r) => ({ emoji: r.emoji, m: c.messages[r.i] })).filter((r) => r.m), only = !texts.length, online = isOnl(c), cost = !only && !!(WAYS[w] || {}).cost && prefs.avoidSms !== false;
+    const max = (WAYS[w] || {}).max, long = texts.some((t) => (max && t.length > max) || unescape(encodeURIComponent(t)).length > 12000);
+    const flags = online ? (only ? [] : onlFlags(texts)).concat(onlRxFlags(rs.map((r) => ({ emoji: r.emoji, text: D.plain(c, r.m), theirs: r.m.sender !== 'Me' })), only, only && onlAsked(c))) : [], lead = only ? ONL_ASK_RX : ONL_ASK;
+    return { online: online ? 1 : 0, cost: cost ? 1 : 0, long: long ? 'That’s longer than ' + WAYS[w].label + ' allows' : '', wait: Math.max(online ? onlWait(texts, c.meta) : 0, cost ? 10 : 0), lead: online ? lead[Math.floor(Math.random() * lead.length)] : '', flags, short: convShort(c), texts, reacts: rs.map((r) => Object.assign(reactionOf(r.emoji), { who: D.who(c, r.m.sender), words: quote(c, r.m) })) };
+  }
+  /** Which of these (sent from here) have arrived in the conversation. mine: [{ id, app, text, md, reply, n0, at, state, ended, lost }] → ids to take away */
+  function settle(f, mine) {
+    const c = get(f); if (!c) return [];
+    const norm = (t) => t.replace(/\s+/g, ' ').trim(), used = new Set(), gone = [];
+    for (const x of mine) {
+      if (x.state === 'failed' && !x.lost) continue;
+      const t = norm(x.app === 'discord' && !x.md ? RichText.discordPlain(x.text) : x.md ? Markup.toPlain(x.text) : x.text), from = Math.max(0, Math.min(x.n0, c.messages.length - 60));
+      const i = c.messages.findIndex((m, k) => k >= from && !used.has(k) && m.sender === 'Me' && !m.deleted && !m.scheduled && wayOf(c, m) === x.app && (norm(D.plain(c, m)) === t || (x.reply && norm(D.plain(c, m)).endsWith(t))) && (k >= x.n0 || Date.parse(m.date + 'T' + (m.time || '00:00')) > x.at - 90000));
+      if (i >= 0) { used.add(i); gone.push(x.id); } else if (x.state === 'sent' && Date.now() - x.ended > 15 * 60000) gone.push(x.id);
+    }
+    return gone;
+  }
+  /** How something on its way is drawn. */
+  function pending(f, text, md, app) { const c = get(f); if (!c) return null; const p = WAYS[app].plat; return { b: blocksOf(D.rich(c, md ? Markup.toDiscord(text) : text, md || app === 'discord' ? 'Discord' : '')), j: jumbo(text) ? 1 : 0, p: platOf(p), l: WAYS[app].label, a: avatarIn(c, 'Me'), s: D.label(c, 'Me') }; }
+
+  /* ------------------------------------------------------------ search */
+  const hay = (c) => c._hay || (c._hay = c.messages.map((m) => [D.plain(c, m), ...m.attachments.map((a) => [a.desc, said(a.transcript), a.description && a.description.text].filter(Boolean).join(' ')), m.summary ? m.summary.text : ''].filter(Boolean).join(' · ').replace(/\s+/g, ' ')));
+  const reOf = (q) => new RegExp(q.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/['’‘]/g, '[\'’‘]').replace(/\s+/g, '\\s+'), 'gi');
+  function find1(c, re, most) {
+    const out = [], t = hay(c);
+    for (let i = t.length - 1; i >= 0 && out.length < most; i--) { if (c._twinSkip.has(c.messages[i].uid)) continue; re.lastIndex = 0; const m = re.exec(t[i]); if (m) out.push({ c, i, at: m.index, n: m[0].length, t: t[i] }); }
+    return out;
+  }
+  function hit(x, name) {
+    const from = Math.max(0, x.at - 40), m = x.c.messages[x.i], s = x.t;
+    return { f: x.c.file, i: x.i, n: name ? D.nameOf(x.c) : D.who(x.c, m.sender), a: avatarOf(name ? x.c : { file: x.c.file, meta: x.c.meta }), t: D.short(m), who: name && m.sender !== 'System' ? D.who(x.c, m.sender) : '', b: (from ? '…' : '') + s.slice(from, x.at), h: s.slice(x.at, x.at + x.n), z: s.slice(x.at + x.n, x.at + 140) };
+  }
+  function search(q) {
+    if (!q.trim()) return { people: [], hits: [], more: 0 };
+    const re = reOf(q), cs = S.convs.slice().sort(newest);
+    const people = cs.filter((c) => [D.nameOf(c), c.meta.nickname, c.meta.first_name, c.meta.surname, c.meta.participants].some((n) => { re.lastIndex = 0; return n && re.test(n); }));
+    let hits = [];
+    if (q.trim().length > 1) { for (const c of cs) hits = hits.concat(find1(c, re, 60)); const k = (x) => { const m = x.c.messages[x.i]; return (m.date || '') + (m.time || ''); }; hits.sort((a, b) => (k(a) < k(b) ? 1 : -1)); }
+    return { people: people.slice(0, 12).map(row), hits: hits.slice(0, 100).map((x) => hit(x, true)), more: hits.length > 100 ? 1 : 0 };
+  }
+  function find(f, q) { const c = get(f); return c && q.trim().length > 1 ? find1(c, reOf(q), 200).map((x) => hit(x, false)) : []; }
+
+  /* ------------------------------------------------------------ details */
+  const text = (t) => blocksOf(D.text(String(t || '')).replace(/\n/g, '<br>'));
+  function details(f) {
+    const c = get(f); if (!c) return null; const m = c.meta, g = D.isGroup(c), kv = [], add = (k, v, u) => { if (v) kv.push({ k, v: String(v), u: u || '' }); };
+    if (!g) add('Nickname', m.nickname);
+    for (const p of String(m.phone || '').split(',').map((s) => s.trim()).filter(Boolean)) add('Phone', p, 'tel:' + p.replace(/[^\d+]/g, ''));
+    for (const e of String(m.email || '').split(',').map((s) => s.trim()).filter(Boolean)) add('Email', e, 'mailto:' + e);
+    add('Birthday', /^\d{4}-\d\d-\d\d$/.test(m.birthday || '') ? dateLong(m.birthday) : m.birthday);
+    for (const a of F.accounts(m)) if (a.handle && a.handle !== 'group') add(a.platform, a.handle);
+    const when = (s) => s.replace(/^(\d{4}-\d\d-\d\d)(?: (\d\d:\d\d))?/, (_, d, t) => D.day(d) + (t ? ' ' + D.time(t) : ''));
+    if (g) { add('Made', m.created && when(m.created)); add('Owner', m.owner); add('Admins', m.admins); }
+    const f1 = c.messages.find((x) => x.date); add('Messages', c.messages.length.toLocaleString('en-NZ') + (f1 ? ' since ' + new Date(f1.date + 'T12:00').toLocaleDateString('en-NZ', { month: 'long', year: 'numeric' }) : ''));
+    return { f, n: D.nameOf(c), a: avatarOf(c), o: ring(c), g: g ? 1 : 0, kv, about: m.notes ? text(m.notes) : [], people: g ? F.participants(m).map((n) => { const p = D.member(c, n); return { n: D.who(c, n), was: p && D.nameOf(p) !== n ? n : '', a: avatarIn(c, n), f: p ? p.file : '' }; }) : [], log: String(m.member_log || '').split('\n').filter((x) => x.trim()).reverse().map(when),
+      photos: F.photoList(m), groups: c.notes.map((n) => n.name), notes: c.notes.filter((n) => n.entries.length || n.desc).map((n) => ({ n: n.name, d: n.desc || '', e: n.entries.map((e) => ({ t: e.title || (e.date ? D.day(e.date) : 'Note'), d: e.title && e.date ? D.day(e.date) : '', b: text(e.text) })) })), pics: pics(f).length, links: links(f).length };
+  }
+  function pics(f) {
+    const c = get(f), out = []; if (!c) return out;
+    for (let i = c.messages.length - 1; i >= 0; i--) { const m = c.messages[i]; if (c._twinSkip.has(m.uid)) continue; for (const a of m.attachments) { const k = D.kindOf(a); if (k === 'image' || k === 'video') out.push({ f: a.file, i, v: k === 'video' ? 1 : 0, who: D.who(c, m.sender), t: [D.day(m.date), D.time(m.time, m.approx)].filter(Boolean).join(', '), d: (a.description && a.description.text) || a.desc || '' }); } }
+    return out;
+  }
+  function links(f) {
+    const c = get(f), out = [], had = new Set(), dec = (s) => { try { return decodeURIComponent(s); } catch (_) { return s; } }; if (!c) return out;
+    for (let i = c.messages.length - 1; i >= 0; i--) { const m = c.messages[i]; if (m.unsent || m.deleted) continue; for (let u of String(m.text || '').match(/https?:\/\/[^\s<>"]+/g) || []) { u = u.replace(/[)\].,!?;:'*_|]+$/, ''); const x = /^https?:\/\/([^/?#]+)([^#]*)/.exec(u); if (!x || had.has(u)) continue; had.add(u); out.push({ u, i, h: x[1].replace(/^www\./, ''), r: dec(x[2]).replace(/^\/$/, ''), who: D.who(c, m.sender), t: D.day(m.date) }); } }
+    return out;
+  }
+  /** How much you've talked, by month and by app, and when in the day. */
+  function activity(f) {
+    const c = get(f); if (!c) return null; const mo = new Map(), pl = new Map(), hr = new Array(24).fill(0); let me = 0, them = 0;
+    for (const m of c.messages) { if (m.sender === 'System' || !m.date) continue; const k = m.date.slice(0, 7), o = mo.get(k) || [0, 0]; if (m.sender === 'Me') { o[0]++; me++; } else { o[1]++; them++; } mo.set(k, o); const p = D.platOf(c, m); pl.set(p, (pl.get(p) || 0) + 1); if (m.time) hr[+m.time.slice(0, 2)]++; }
+    return { me, them, them_: D.isGroup(c) ? 'Everyone else' : convShort(c), months: [...mo].map(([k, v]) => ({ m: k, me: v[0], them: v[1] })), hours: hr, plats: [...pl].sort((a, b) => b[1] - a[1]).map(([p, n]) => ({ p: platOf(p), n })) };
+  }
+
+  /* ------------------------------------------------------------ drafts */
+  const isMd = (d) => d.meta.markup === 'messages';
+  function draftText(d, t) { if (!isMd(d)) return t; return /^discord$/i.test(d.meta.platform || '') ? Markup.toDiscord(t) : Markup.toPlain(t); }
+  function draft(f, picked) {
+    const c = get(f), x = c && draftOf(c); if (!x) return null; const d = x.d, disc = /^discord$/i.test(d.meta.platform || '');
+    const p = String(d.meta.platform || '').toLowerCase(), now = way(c, picked), w = Object.keys(WAYS).find((k) => k === p), use = w && w !== now && w !== 'sms' && send && send[w] ? w : now;
+    const one = (y) => ({ id: y.id, by: by(y.author), at: y.date ? D.day(y.date) + (y.time ? ' ' + D.time(y.time) : '') : '', t: y.text });
+    const draw = (t) => (isMd(d) || disc ? blocksOf(D.rich(c, draftText(d, t), disc ? 'Discord' : '')) : text(t));
+    const free = (t) => !isMd(d) || Markup.escape(Markup.toPlain(t)) === t;
+    return { n: x.v.n, by: x.v.author || '', at: x.v.date ? D.day(x.v.date) + ' ' + D.time(x.v.time) : '', note: x.v.note || '', plat: d.meta.platform || '', way: use || '', wayL: use ? WAYS[use].label : '', md: isMd(d) ? 1 : 0,
+      msgs: x.v.messages.map((t, i) => ({ raw: t, t: draftText(d, t), edit: isMd(d) && free(t) ? Markup.toPlain(t) : t, free: free(t) ? 1 : 0, b: draw(t), re: (x.v.replies || [])[i] || '', reQ: ((Drafts.parseRef((x.v.replies || [])[i]) || {}).quote) || '' })),
+      reacts: held(c).map((r) => Object.assign(reactionOf(r.emoji), { ref: r.ref, i: r.m ? r.m.i : -1, who: r.m ? D.who(c, r.m.sender) : '', words: r.m ? quote(c, r.m) : (Drafts.parseRef(r.ref) || {}).quote || '', done: r.m && r.m.reactions.some((y) => y.by === 'Me' && F.canonEmoji(y.emoji) === r.emoji) ? 1 : 0, can: r.m && canReact(c, r.m) ? 1 : 0, app: r.m ? canReact(c, r.m) || '' : '', to: r.m ? point(c, r.m) : null })),
+      older: d.versions.slice(0, -1).reverse().map((v) => ({ n: v.n, by: v.author || '', at: v.date ? D.day(v.date) + ' ' + D.time(v.time) : '', note: v.note || '', t: v.messages.map((t) => draftText(d, t)) })),
+      ideas: (d.ideas || []).filter((y) => !y.earlier).map((y) => Object.assign(one(y), { t: isMd(d) ? Markup.toPlain(y.text) : y.text })), threads: Drafts.threads(d.comments || []).filter((t) => !t.root.resolved).map((t) => ({ root: one(t.root), re: t.replies.map(one) })) };
+  }
+  const escapeMd = (t) => Markup.escape(t);
+  /** "Reply to:" for a draft, from a message. */
+  const ref = (f, i) => { const c = get(f); return Drafts.refOf(c.messages, c.messages[i], plainRef(c)); };
+
+  /* ------------------------------------------------------------ for the widgets */
+  function widget() {
+    const o = (c) => { const r = ring(c); return { f: c.file, n: convShort(c), a: avatarOf(c), p: previewOf(c, unread(c)).map((x) => x.t).join('').slice(0, 90), t: D.short(c.last), at: c.last && c.last.date ? Date.parse(c.last.date + 'T' + (c.last.time || '00:00')) : 0, u: unread(c) ? 1 : 0, k: r ? r.k : '', since: r ? r.since : 0, limit: r ? r.limit : 0, z: r && replyMark(c) ? replyMark(c).until || 0 : 0 }; };
+    return { online: S.convs.filter(isOnl).sort(onlineCompare).slice(0, 8).map(o), recent: S.convs.filter((c) => c.messages.length && !(hidden(c) && !unread(c))).sort(newest).slice(0, 8).map(o) };
+  }
+  const people = () => S.convs.filter((c) => c.messages.length && !hidden(c)).sort(newest).map((c) => ({ f: c.file, n: D.nameOf(c), a: avatarOf(c), w: way(c) ? 1 : 0, k: [c.meta.nickname, c.meta.first_name, c.meta.surname].filter(Boolean).join(' ') }));
+
+  const api = { setPrefs, setLayout, look, load, drop, loadDraft, dropDraft, ready, setSend, setRead, list, seen, tidyRead, replyMenu, mark, hide, open, newAt, rows, shown, onDate, days, info, emojis, oneEmoji, review, settle, pending, search, find, details, pics, links, activity, draft, escapeMd, ref, widget, people };
+  /** The one way in for Swift: a name and its arguments as JSON. → JSON */
+  function call(name, args) { const r = api[name].apply(null, args ? JSON.parse(args) : []); return r === undefined ? 'null' : JSON.stringify(r); }
+  return Object.assign({ call, blocksOf }, api);
+})();

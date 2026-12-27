@@ -1,0 +1,6 @@
+Generated/
+*.xcodeproj
+build/
+out/
+.DS_Store
+tools/

@@ -1,0 +1,38 @@
+'use strict';
+/* node core/test-core.js : the core on made-up conversations, loaded the way the app does it. (A folder as its argument: only reads it, and prints only counts.) */
+const fs = require('fs'), path = require('path'), vm = require('vm'), os = require('os');
+const here = __dirname, ctx = vm.createContext({ console });
+for (const f of ['shim.js', 'lib/format.js', 'lib/richtext.js', 'lib/markup.js', 'lib/drafts.js', 'lib/draw.js', 'shim2.js', 'lib/online.js', 'core.js']) vm.runInContext(fs.readFileSync(path.join(here, f), 'utf8'), ctx, { filename: f });
+vm.runInContext('this.Core = Core', ctx);
+const call = (n, ...a) => JSON.parse(ctx.Core.call(n, JSON.stringify(a)));
+let root = process.argv[2]; const real = !!root;
+if (!root) { root = fs.mkdtempSync(path.join(os.tmpdir(), 'core-')); require('../mock/data.js').make(root); }
+const data = real ? root : path.join(root, 'data'), pf = real ? null : path.join(root, 'prefs.json');
+let bad = 0, n = 0; const ok = (what, x) => { n++; if (!x) { bad++; console.log('  FAILED  ' + what); } };
+ctx.Core.setPrefs(pf ? fs.readFileSync(pf, 'utf8') : '{}');
+const files = fs.readdirSync(path.join(data, 'Conversations')).filter((f) => f.endsWith('.md'));
+let t = performance.now();
+for (const f of files) ok('load', ctx.Core.load(f, fs.readFileSync(path.join(data, 'Conversations', f), 'utf8')));
+for (const f of fs.readdirSync(path.join(data, 'Drafts')).filter((f) => f.endsWith('.md'))) ctx.Core.loadDraft(f.slice(0, -3), fs.readFileSync(path.join(data, 'Drafts', f), 'utf8'));
+ctx.Core.ready(); const tLoad = performance.now() - t;
+t = performance.now(); const list = call('list'); const tList = performance.now() - t;
+let msgs = 0, slow = 0; const kinds = {};
+for (const f of files) {
+  const o = call('open', f, null); t = performance.now(); const rows = call('rows', f, 0, o.count, -1); const e = performance.now() - t; if (o.count) slow = Math.max(slow, e / o.count);
+  const ids = new Set(); for (const r of rows) { kinds[r.k] = (kinds[r.k] || 0) + 1; if (r.k === 'm') msgs++; ok('unique id', !ids.has(r.id)); ids.add(r.id); if (r.k === 'm') ok('has something to show', (r.b && r.b.length) || r.at || r.none); }
+  for (const w of ['details', 'pics', 'links', 'activity', 'days', 'draft', 'replyMenu']) call(w, f);
+  if (o.count) { call('info', f, o.count - 1); call('onDate', f, '2026-01-01'); }
+}
+t = performance.now(); const s = call('search', 'the'); const tFind = performance.now() - t;
+console.log(JSON.stringify({ conversations: files.length, messages: msgs, kinds, loadMs: Math.round(tLoad), listMs: Math.round(tList), searchMs: Math.round(tFind), slowestPerMessageMs: +slow.toFixed(3), hits: s.hits.length }));
+if (!real) {
+  const text = (r) => r.b.map((b) => (b.b ? b.b : [b]).map((x) => x.r.map((y) => y.t).join('')).join('|')).join('|');
+  ok('online people first', list.online.length === 3 && list.online[0].n === 'Jonas Weber'); ok('hidden after 90 days', list.away.length === 1); ok('unread', list.unread === 3); ok('nudge', list.nudge && list.nudge.f === 'Jonas Weber.md');
+  const j = call('rows', 'Jonas Weber.md', 0, 99, -1).filter((r) => r.k === 'm');
+  ok('heading, list, spoiler, quote', JSON.stringify(j[0].b.map((b) => b.k)) === '["h1","li","li","li","p","q","p"]' || JSON.stringify(j[0].b.map((b) => b.k)) === '["h1","li","li","li","q","p"]'); ok('spoiler', j[0].b[3].r[0].sp === 1); ok('code', j.some((r) => r.b && r.b[0].k === 'code' && r.b[0].lang === 'js')); ok('link', j.some((r) => r.b && r.b.some((b) => b.r && b.r.some((x) => x.a === 'https://example.com/boat-game'))));
+  const m = call('rows', 'Maya Lindqvist.md', 1300, 9999, 1409); ok('custom emoji', JSON.stringify(m).includes('Emoji/Discord/111111111111111111.png')); ok('call', m.some((r) => r.k === 'c' && r.t.includes('23 min') && r.sum)); ok('reply', m.some((r) => r.re && r.re.i > 0)); ok('new line', m.some((r) => r.k === 'n') || call('newAt', 'Maya Lindqvist.md') > 0);
+  ok('group people', call('details', 'Tramping Crew.md').people[0].f === 'Aroha Ngata.md'); const d = call('draft', 'Maya Lindqvist.md', null); ok('draft', d.n === 2 && d.msgs.length === 2 && d.ideas.length === 1 && d.threads.length === 1 && d.older.length === 1);
+  ok('review', call('review', 'Maya Lindqvist.md', ['fine'], 'discord', [], false).flags.length === 1); ok('seen', call('seen', 'Aroha Ngata.md') && call('list').unread === 2); ok('SMS avoided', call('open', 'Priya Raman.md', null).way === 'imessage'); ok('pending', text(Object.assign(call('pending', 'Maya Lindqvist.md', '**hi** you', true, 'discord'))) === 'hi you');
+  ok('settle', call('settle', 'Dad.md', [{ id: 'a', app: 'sms', text: 'Will do. See you Sunday!', n0: 0, at: 0, state: 'sent' }])[0] === 'a'); ok('mark', call('mark', 'Jonas Weber.md', '3h').value.until > Date.now()); ok('hide', call('hide', 'Dad.md', 'manual').value.mode === 'manual' && call('list').away.length === 2);
+}
+console.log(bad ? bad + ' of ' + n + ' FAILED' : 'All ' + n + ' checks passed'); process.exit(bad ? 1 : 0);

@@ -1,0 +1,119 @@
+import XCTest
+
+/// Drives the app against the pretend computer (mock/server.js), and takes a picture of each screen.
+final class AppTests: XCTestCase {
+    private var app: XCUIApplication!
+    private let server = "http://localhost:8799"
+    private let env = ProcessInfo.processInfo.environment
+
+    override func setUp() async throws { continueAfterFailure = false; _ = try? await post("/test/set", ["answer": "sent", "replies": false, "down": false, "send": ["imessage": true, "sms": true, "discord": true, "instagram": true]]) }
+    @MainActor private func start(connected: Bool = true, layout: String = "transcript", size: String = "17", dark: Bool = false, reset: Bool = true) {
+        XCUIDevice.shared.appearance = dark ? .dark : .light
+        app = XCUIApplication()
+        app.launchEnvironment = ["TEST_LAYOUT": layout, "TEST_SIZE": size]
+        if reset { app.launchEnvironment["TEST_RESET"] = "1" }
+        if connected { app.launchEnvironment["TEST_SERVER"] = server }
+        app.launch()
+    }
+    @discardableResult private func post(_ path: String, _ body: [String: Any]) async throws -> Data {
+        var r = URLRequest(url: URL(string: server + path)!); r.httpMethod = "POST"; r.setValue("application/json", forHTTPHeaderField: "Content-Type"); r.httpBody = try JSONSerialization.data(withJSONObject: body)
+        return try await URLSession.shared.data(for: r).0
+    }
+    private func log() async throws -> [[String: Any]] { (try JSONSerialization.jsonObject(with: await URLSession.shared.data(from: URL(string: server + "/test/log")!).0) as? [[String: Any]]) ?? [] }
+    private func sent(_ kind: String, _ text: String) async throws -> Int { try await log().filter { let b = $0["b"] as? [String: Any]; return b?["kind"] as? String == kind && (b?["text"] as? String == text || b?["emoji"] as? String == text) }.count }
+    @MainActor private func shot(_ n: String) {
+        let s = XCUIScreen.main.screenshot()
+        if let d = env["SHOTS"] { try? FileManager.default.createDirectory(atPath: d, withIntermediateDirectories: true); try? s.pngRepresentation.write(to: URL(fileURLWithPath: d + "/" + n + ".png")) }
+    }
+    @MainActor private func chat(_ n: String) -> XCUIElement { app.buttons["chat-\(n).md"].firstMatch }
+    @MainActor private func open(_ n: String) { let c = chat(n); XCTAssertTrue(c.waitForExistence(timeout: 20), "no \(n) in the list"); c.tap(); XCTAssertTrue(app.collectionViews["thread"].waitForExistence(timeout: 10)); XCTAssertTrue(app.otherElements["message"].firstMatch.waitForExistence(timeout: 10) || app.staticTexts["message"].firstMatch.exists, "no messages drawn") }
+    @MainActor private func has(_ t: String, _ s: TimeInterval = 8) -> Bool { app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", t)).firstMatch.waitForExistence(timeout: s) }
+    @MainActor private func message(_ t: String) -> XCUIElement { app.collectionViews["thread"].descendants(matching: .any).matching(NSPredicate(format: "identifier == 'message' AND label CONTAINS %@", t)).firstMatch }
+    private func rest(_ s: Double = 1) async { try? await Task.sleep(for: .seconds(s)) }
+
+    @MainActor func test01Connect() async throws {
+        start(connected: false)
+        let a = app.textFields["address"]; XCTAssertTrue(a.waitForExistence(timeout: 10)); shot("01-connect")
+        a.tap(); a.typeText("http://localhost:8799")
+        app.textFields["code"].tap(); app.textFields["code"].typeText("11112222")
+        XCTAssertTrue(has("not the code")); shot("01-connect-wrong")
+        app.textFields["code"].tap(); app.textFields["code"].typeText("12345678")
+        XCTAssertTrue(chat("Maya Lindqvist").waitForExistence(timeout: 20)); await rest(2); shot("02-list")
+        app.swipeUp(); await rest(); shot("02-list-down")
+    }
+    @MainActor func test02Read() async throws {
+        start(); open("Maya Lindqvist"); await rest(2); shot("03-thread")
+        let t = app.collectionViews["thread"]
+        t.swipeDown(velocity: .fast); shot("03-thread-up"); for i in 0..<6 { t.swipeDown(velocity: .fast); if i % 2 == 0 { await rest(0.5) } }; await rest(); shot("03-thread-far")
+        app.buttons["Latest messages"].tap(); await rest(1.5); shot("03-thread-back")
+        app.navigationBars.buttons.element(boundBy: 0).tap(); await rest()
+        for n in ["Theo Okafor", "Jonas Weber", "Tramping Crew", "Dad", "Lena Fischer"] { open(n); await rest(1.5); shot("04-" + n.replacingOccurrences(of: " ", with: "-")); app.navigationBars.buttons.element(boundBy: 0).tap(); await rest(0.7) }
+    }
+    @MainActor func test03Bubbles() async throws {
+        start(layout: "bubbles", dark: true); await rest(2); shot("05-dark-list"); open("Maya Lindqvist"); await rest(2); shot("05-dark-bubbles")
+        app.collectionViews["thread"].swipeDown(); await rest(); shot("05-dark-bubbles-up")
+        app.navigationBars.buttons.element(boundBy: 0).tap(); open("Tramping Crew"); await rest(1.5); shot("05-dark-group")
+    }
+    @MainActor func test04Big() async throws { start(size: "26", dark: true); open("Theo Okafor"); await rest(1.5); shot("06-big") }
+    @MainActor func test05Send() async throws {
+        start(); open("Dad")
+        let box = app.textFields["box"].exists ? app.textFields["box"] : app.textViews["box"]; box.tap(); box.typeText("On my way"); await rest(0.5); shot("07-typing")
+        app.buttons["send"].tap(); await rest(0.4); shot("07-sending"); await rest(3); shot("07-sent")
+        let n = try await sent("send", "On my way"); XCTAssertEqual(n, 1)
+        try await post("/test/incoming", ["file": "Dad.md", "text": "See you soon!"]); XCTAssertTrue(has("See you soon!")); await rest(); shot("07-answered")
+    }
+    @MainActor func test06Review() async throws {
+        start(); open("Jonas Weber")
+        let box = app.textFields["box"].exists ? app.textFields["box"] : app.textViews["box"]; box.tap(); box.typeText("ok."); app.buttons["send"].tap()
+        let go = app.buttons["review-send"]; XCTAssertTrue(go.waitForExistence(timeout: 5)); shot("08-review")
+        let a = try await sent("send", "ok."); XCTAssertEqual(a, 0, "it went before it was reviewed")
+        let ready = expectation(for: NSPredicate(format: "enabled == true"), evaluatedWith: go); await fulfillment(of: [ready], timeout: 20); go.tap(); await rest(3)
+        let b = try await sent("send", "ok."); XCTAssertEqual(b, 1); shot("08-review-sent")
+    }
+    @MainActor func test07Fail() async throws {
+        start(); open("Lena Fischer"); try await post("/test/set", ["answer": "failed"])
+        let box = app.textFields["box"].exists ? app.textFields["box"] : app.textViews["box"]; box.tap(); box.typeText("Will this go"); app.buttons["send"].tap()
+        if app.buttons["review-send"].waitForExistence(timeout: 2) { let r = expectation(for: NSPredicate(format: "enabled == true"), evaluatedWith: app.buttons["review-send"]); await fulfillment(of: [r], timeout: 20); app.buttons["review-send"].tap() }
+        XCTAssertTrue(app.buttons["Try again"].waitForExistence(timeout: 10)); shot("09-failed")
+        try await post("/test/set", ["answer": "sent"]); app.buttons["Try again"].tap(); XCTAssertTrue(app.buttons["Try again"].waitForNonExistence(timeout: 10)); await rest(2); shot("09-retried")
+    }
+    @MainActor func test08Offline() async throws {
+        start(); open("Dad"); await rest(); try await post("/test/set", ["down": true])
+        let box = app.textFields["box"].exists ? app.textFields["box"] : app.textViews["box"]; box.tap(); box.typeText("Sent with no signal"); app.buttons["send"].tap(); await rest(4); shot("10-offline")
+        try await post("/test/set", ["down": false]); await rest(9)
+        let n = try await log().filter { ($0["b"] as? [String: Any])?["text"] as? String == "Sent with no signal" }; XCTAssertEqual(Set(n.compactMap { ($0["b"] as? [String: Any])?["id"] as? String }).count, 1, "asked with more than one id"); shot("10-back")
+        app.terminate(); try await post("/test/set", ["down": true]); start(reset: false); open("Dad"); XCTAssertTrue(has("Sent with no signal")); shot("10-started-offline"); try await post("/test/set", ["down": false])
+    }
+    @MainActor func test09Menu() async throws {
+        start(); open("Dad"); await rest()
+        let m = app.collectionViews["thread"].descendants(matching: .any).matching(identifier: "message").allElementsBoundByIndex.last(where: { $0.isHittable })!
+        m.press(forDuration: 0.6); await rest(); shot("11-menu"); app.buttons["React ❤️"].firstMatch.tap(); await rest(2.5); shot("11-reacted")
+        let n = try await sent("react", "❤️"); XCTAssertEqual(n, 1)
+        m.press(forDuration: 0.6); app.buttons["Comment"].tap(); let c = app.descendants(matching: .any)["comment-box"].firstMatch; XCTAssertTrue(c.waitForExistence(timeout: 5)); c.typeText("Ask about this next time"); shot("11-comment"); app.buttons["Save comment"].tap(); await rest(3); shot("11-commented")
+        let k = try await sent("comment", "Ask about this next time"); XCTAssertEqual(k, 1)
+        m.press(forDuration: 0.6); app.buttons["Info"].tap(); await rest(); shot("11-info")
+    }
+    @MainActor func test10Swipe() async throws {
+        start(); open("Dad"); await rest()
+        let m = app.collectionViews["thread"].descendants(matching: .any).matching(identifier: "message").allElementsBoundByIndex.last(where: { $0.isHittable })!
+        m.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)).press(forDuration: 0.02, thenDragTo: m.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5)))
+        XCTAssertTrue(app.buttons["Not a reply"].waitForExistence(timeout: 5)); await rest(); shot("12-reply")
+    }
+    @MainActor func test11Draft() async throws {
+        start(); open("Maya Lindqvist"); app.buttons["draft"].tap(); await rest(1.5); shot("13-draft"); app.swipeUp(); await rest(0.7); shot("13-draft-down"); app.swipeDown()
+        app.buttons["draft-edit"].tap(); let t = app.descendants(matching: .any)["draft-0"].firstMatch; XCTAssertTrue(t.waitForExistence(timeout: 5)); t.tap(); t.typeText(" yay"); shot("13-draft-edit"); app.swipeDown(); app.buttons["draft-save"].tap(); XCTAssertTrue(has("Version 3")); await rest(); shot("13-draft-saved")
+    }
+    @MainActor func test12Search() async throws {
+        start(); XCTAssertTrue(chat("Dad").waitForExistence(timeout: 20)); let s = app.searchFields.firstMatch; s.tap(); s.typeText("exam"); XCTAssertTrue(app.buttons["hit"].firstMatch.waitForExistence(timeout: 8)); shot("14-search"); app.buttons["hit"].firstMatch.tap(); await rest(1); shot("14-found")
+    }
+    @MainActor func test13Details() async throws {
+        start(); open("Maya Lindqvist"); app.navigationBars.buttons.matching(NSPredicate(format: "label CONTAINS 'Maya'")).firstMatch.tap(); await rest(1.5); shot("15-details"); app.swipeUp(); await rest(0.7); shot("15-details-down"); app.swipeDown()
+        app.descendants(matching: .any)["activity"].firstMatch.tap(); await rest(1.5); shot("15-activity"); app.navigationBars.buttons.element(boundBy: 0).tap(); await rest(0.7)
+        app.descendants(matching: .any)["photos"].firstMatch.tap(); await rest(2); shot("15-photos"); app.descendants(matching: .any)["tile"].firstMatch.tap(); await rest(2); shot("15-viewer")
+    }
+    @MainActor func test14Settings() async throws { start(); XCTAssertTrue(chat("Dad").waitForExistence(timeout: 20)); app.buttons["settings"].tap(); await rest(); shot("16-settings") }
+    @MainActor func test15Voice() async throws {
+        start(); XCTAssertTrue(chat("Dad").waitForExistence(timeout: 20))
+        for n in ["Maya Lindqvist", "Theo Okafor", "Jonas Weber", "Dad", "Lena Fischer", "Priya Raman", "Aroha Ngata"] { guard chat(n).exists else { continue }; open(n); await rest(); let p = app.buttons["Play the recording"]; if p.firstMatch.exists { p.firstMatch.tap(); XCTAssertTrue(app.buttons["Pause"].firstMatch.waitForExistence(timeout: 6), "\(n)’s recording didn’t play"); shot("17-voice-" + n) }; app.navigationBars.buttons.element(boundBy: 0).tap(); await rest(0.6) }
+    }
+}

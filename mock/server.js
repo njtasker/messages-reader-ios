@@ -1,0 +1,91 @@
+'use strict';
+/*
+ * A pretend computer for the app to connect to: the same addresses as the real one, with made-up people, and nothing it's
+ * asked to send goes anywhere. The code to connect is always 1234 5678.
+ *   node mock/server.js [port] [folder]
+ */
+const http = require('http'), fs = require('fs'), path = require('path'), os = require('os'), crypto = require('crypto');
+const F = require('../core/lib/format.js'), { make, iso, pad } = require('./data.js');
+const PORT = +(process.argv[2] || 8799), ROOT = process.argv[3] || fs.mkdtempSync(path.join(os.tmpdir(), 'messages-mock-'));
+make(ROOT);
+const KEY = 'test-key', asks = new Map(), log = [];
+let send = { imessage: true, sms: true, discord: true, instagram: true }, waiters = [], answer = 'sent', replies = true, down = false;
+const TYPES = { '.md': 'text/markdown; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.gif': 'image/gif', '.mp4': 'video/mp4', '.caf': 'audio/x-caf', '.ogg': 'audio/ogg', '.json': 'application/json' };
+
+const prefs = () => JSON.parse(fs.readFileSync(path.join(ROOT, 'prefs.json'), 'utf8'));
+const savePrefs = (p) => { fs.writeFileSync(path.join(ROOT, 'prefs.json'), JSON.stringify(p)); changed(); };
+const changed = () => { const w = waiters; waiters = []; w.forEach((f) => f()); };
+function list() {
+  const out = [], walk = (d, p) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, e.name); if (e.isDirectory()) walk(f, p + e.name + '/'); else { const s = fs.statSync(f); out.push({ p: p + e.name, s: s.size, t: Math.floor(s.mtimeMs) }); } } };
+  walk(path.join(ROOT, 'data'), 'data/');
+  const pr = fs.readFileSync(path.join(ROOT, 'prefs.json')); out.push({ p: 'data/prefs.json', s: pr.length, t: parseInt(crypto.createHash('md5').update(pr).digest('hex').slice(0, 7), 16) });
+  out.sort((a, b) => (a.p < b.p ? -1 : 1));
+  return { rev: crypto.createHash('md5').update(out.map((e) => e.p + e.s + e.t).join('\n')).digest('hex').slice(0, 16), files: out };
+}
+const convPath = (f) => path.join(ROOT, 'data', 'Conversations', path.basename(f));
+function change(file, fn) { const p = convPath(file), c = F.parse(fs.readFileSync(p, 'utf8'), { myName: 'Sam' }); fn(c); fs.writeFileSync(p, F.serialize(c, { myName: 'Sam' })); changed(); }
+const nowMsg = (o) => { const d = new Date(); return F.newMessage(Object.assign({ date: iso(d), time: pad(d.getHours()) + ':' + pad(d.getMinutes()) }, o)); };
+const PLAT = { imessage: 'iMessage', sms: 'SMS', discord: 'Discord', instagram: 'Instagram' };
+const pick = (c, to) => { const l = c.messages.filter((m) => m.date === to.date && m.time === to.time && m.sender === to.sender && m.text.slice(0, 200) === to.text); return l[to.nth || 0] || l[0]; };
+function incoming(file, text, n) {
+  change(file, (c) => { c.messages.push(nowMsg({ sender: F.convType(c.meta) === 'group' ? F.participants(c.meta)[0] : F.contactLabel(c.meta), text })); });
+  const p = prefs(), u = p.unread[file] || { n: 0 }; p.unread[file] = { n: u.n + (n || 1) }; savePrefs(p);
+}
+function act(b) {
+  if (b.kind === 'send') {
+    change(b.file, (c) => { const m = nowMsg({ sender: 'Me', text: b.text, service: PLAT[b.app] }); if (b.reply) { const o = pick(c, b.reply); if (o) m.replyTo = o.uid; } c.messages.push(m); });
+    if (replies) setTimeout(() => incoming(b.file, 'Got it! (This is a pretend reply.)'), 2500);
+  } else if (b.kind === 'react') change(b.file, (c) => { const m = pick(c, b.to); if (!m) return; m.reactions = m.reactions.filter((r) => !(r.by === 'Me' && (b.app !== 'discord' || r.emoji === b.emoji))); if (b.on) m.reactions.push({ emoji: b.emoji, by: 'Me' }); });
+  else if (b.kind === 'comment') change(b.file, (c) => { const m = pick(c, b.to), d = new Date(); if (m) m.comments.push({ by: 'Sam', at: iso(d) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()), text: b.text }); });
+  else if (b.kind === 'note') change(b.file, (c) => { let g = c.notes.find((x) => x.name === b.group); if (!g) c.notes.push(g = F.newNoteGroup(b.group)); g.entries.push(F.newNote({ date: b.date || null, title: b.title || '', text: b.text })); });
+  else if (b.kind === 'draft' && b.messages && b.messages.length) {
+    const p = path.join(ROOT, 'data', 'Drafts', path.basename(b.file)), Drafts = require('../core/lib/drafts.js'), Markup = require('../core/lib/markup.js'), d = fs.existsSync(p) ? Drafts.parse(fs.readFileSync(p, 'utf8')) : { meta: { markup: 'messages', platform: 'Discord' }, versions: [], ideas: [], comments: [] }, t = new Date();
+    d.versions.push({ n: d.versions.length + 1, date: iso(t), time: pad(t.getHours()) + ':' + pad(t.getMinutes()), author: 'You', note: '', messages: b.messages.filter((x) => x.trim()).map((x) => (b.md ? x : Markup.escape(x))), replies: b.replies });
+    fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, Drafts.serialize(d, path.basename(b.file, '.md'))); changed();
+  } else if (b.kind === 'draft' && b.react) {
+    const p = path.join(ROOT, 'data', 'Drafts', path.basename(b.file)), Drafts = require('../core/lib/drafts.js'), d = Drafts.parse(fs.readFileSync(p, 'utf8')), t = new Date(), v = JSON.parse(JSON.stringify(d.versions[d.versions.length - 1]));
+    const c = F.parse(fs.readFileSync(convPath(b.file), 'utf8'), { myName: 'Sam' }), m = pick(c, b.react.to), ref = Drafts.refOf(c.messages, m, (x) => x.text);
+    v.n++; v.date = iso(t); v.time = pad(t.getHours()) + ':' + pad(t.getMinutes()); v.author = 'You'; v.note = ''; v.reacts = (v.reacts || []).filter((r) => r.emoji !== b.react.emoji || r.ref !== ref); if (b.react.on) v.reacts.push({ emoji: b.react.emoji, ref }); d.versions.push(v);
+    fs.writeFileSync(p, Drafts.serialize(d, path.basename(b.file, '.md'))); changed();
+  } else if (b.kind === 'draft' && b.text) {
+    const p = path.join(ROOT, 'data', 'Drafts', path.basename(b.file)), Drafts = require('../core/lib/drafts.js'), d = Drafts.parse(fs.readFileSync(p, 'utf8')), t = new Date();
+    d.comments.push({ id: Drafts.nextId(d.comments), date: iso(t), time: pad(t.getHours()) + ':' + pad(t.getMinutes()), author: 'You', on: null, replyTo: b.replyTo || null, resolved: false, text: b.text }); fs.writeFileSync(p, Drafts.serialize(d, path.basename(b.file, '.md'))); changed();
+  }
+}
+
+http.createServer((q, r) => {
+  const u = new URL(q.url, 'http://x'), p = decodeURIComponent(u.pathname);
+  const json = (o, s, h) => { r.writeHead(s || 200, Object.assign({ 'Content-Type': 'application/json' }, h)); r.end(JSON.stringify(o)); };
+  let body = ''; q.on('data', (d) => { body += d; }); q.on('end', async () => {
+    let b = {}; try { b = JSON.parse(body || '{}'); } catch (_) { /* not JSON */ }
+    if (p === '/test/set') { if (b.answer) answer = b.answer; if ('replies' in b) replies = b.replies; if (b.send) { send = b.send; changed(); } if ('down' in b) { down = b.down; changed(); } return json({ ok: true }); }
+    if (p === '/test/incoming') { incoming(b.file, b.text); return json({ ok: true }); }
+    if (p === '/test/log') return json(log);
+    if (down) { q.socket.destroy(); return; }
+    if (q.method === 'POST' && (!/^application\/json/.test(q.headers['content-type'] || '') || (!q.headers.origin && q.headers['x-messages'] !== '1'))) return json({ error: 'Not allowed' }, 403);
+    if (p === '/api/pair') return String(b.code).replace(/\D/g, '') === '12345678' ? json({ ok: true }, 200, { 'Set-Cookie': 'mp_key=' + KEY + '; Path=/; Max-Age=34560000; HttpOnly; SameSite=Strict' }) : json({ error: 'That’s not the code.' }, 403);
+    if (q.headers.authorization !== 'Bearer ' + KEY && !(q.headers.cookie || '').includes('mp_key=' + KEY)) return json({ error: 'This device isn’t connected' }, 401);
+    if (q.method === 'POST') log.push({ p, b });
+    if (p === '/api/unpair') return json({ ok: true });
+    if (p === '/api/me') return json({ push: null, key: '', endpoint: '', problem: '' });
+    if (p === '/api/list') {
+      const have = u.searchParams.get('have'), wait = Math.min(50, +(u.searchParams.get('wait') || 0)), t0 = Date.now(); let l = list(), w = JSON.stringify(send);
+      while (have && l.rev === have && Date.now() - t0 < wait * 1000 && !r.destroyed && w === JSON.stringify(send)) { await new Promise((f) => { waiters.push(f); setTimeout(f, 1000); }); l = list(); }
+      const text = l.files.filter((e) => u.searchParams.get('all') === '1' || /^data\/(Conversations|Drafts)\/|^data\/(Me\.md|prefs\.json)$/.test(e.p));
+      return down ? q.socket.destroy() : json({ rev: l.rev, files: have === l.rev ? null : text, sync: { at: Date.now() - 60000, laptop: true, other: true, linked: true, running: true, send }, now: Date.now(), version: 'mock' });
+    }
+    if (p === '/api/seen') { const x = prefs(); delete x.unread[b.file]; savePrefs(x); return json({ ok: true }); }
+    if (p === '/api/set') { const x = prefs(), k = b.what === 'reply' ? 'replyMarks' : 'hiddenConvs'; if (b.value) x[k][b.file] = b.value; else delete x[k][b.file]; savePrefs(x); return json({ ok: true }); }
+    if (p === '/api/front') return json({ ok: true });
+    if (p === '/api/ask') {
+      if (!/^[A-Za-z0-9-]{16,40}$/.test(b.id || '')) return json({ error: 'That isn’t a request' }, 400);
+      if (!asks.has(b.id)) { if (b.known) return json({ state: 'unsure', why: 'The computer no longer remembers this one.' }); const s = b.kind === 'send' ? answer : 'sent'; asks.set(b.id, s); await new Promise((f) => setTimeout(f, 900)); if (s === 'sent') act(b); }
+      return json({ state: asks.get(b.id), why: asks.get(b.id) === 'sent' ? '' : 'This is a pretend problem.' });
+    }
+    if (p === '/data/prefs.json') return json(prefs());
+    const f = path.join(ROOT, p); if (!p.startsWith('/data/') || p.includes('..') || !fs.existsSync(f)) return json({ error: 'Not found' }, 404);
+    const type = TYPES[path.extname(f).toLowerCase()] || 'application/octet-stream', all = fs.readFileSync(f), rg = /^bytes=(\d*)-(\d*)$/.exec(q.headers.range || '');
+    if (rg) { const a = rg[1] ? +rg[1] : all.length - +rg[2], z = rg[1] && rg[2] ? Math.min(+rg[2], all.length - 1) : all.length - 1; r.writeHead(206, { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Content-Range': `bytes ${a}-${z}/${all.length}`, 'Content-Length': z - a + 1 }); return r.end(all.subarray(a, z + 1)); }
+    r.writeHead(200, { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Content-Length': all.length }); r.end(all);
+  });
+}).listen(PORT, '127.0.0.1', () => console.log('A pretend computer on http://localhost:' + PORT + ' (' + ROOT + ')'));

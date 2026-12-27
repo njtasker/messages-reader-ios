@@ -1,0 +1,103 @@
+import SwiftUI
+import Charts
+
+struct DetailsView: View {
+    let file: String, jump: (Int) -> Void
+    @State private var d: Details?, noting = false
+    @Environment(\.openURL) private var open
+    var body: some View {
+        List {
+            if let d {
+                VStack(spacing: 10) {
+                    RingAvatar(a: d.a, o: d.o, size: 104)
+                    Text(d.n).font(.title.bold()).multilineTextAlignment(.center)
+                    if let o = d.o, !o.tip.isEmpty { Text(o.tip).font(.subheadline).foregroundStyle(Theme.dim).multilineTextAlignment(.center) }
+                }.frame(maxWidth: .infinity).listRowBackground(Color.clear).listRowInsets(EdgeInsets())
+                if d.o != nil { ReplySection(f: file) }
+                if !d.about.isEmpty { Section("About") { rich(d.about) } }
+                Section {
+                    if d.pics > 0 { NavigationLink { GalleryView(file: file, jump: jump) } label: { LabeledContent { Text("\(d.pics)") } label: { Label("Photos and videos", systemImage: "photo.on.rectangle") } }.accessibilityIdentifier("photos") }
+                    if d.links > 0 { NavigationLink { LinksView(file: file, jump: jump) } label: { LabeledContent { Text("\(d.links)") } label: { Label("Links", systemImage: "link") } } }
+                    NavigationLink { ActivityView(file: file) } label: { Label("Activity", systemImage: "chart.bar.xaxis") }.accessibilityIdentifier("activity")
+                }
+                Section("Details") { ForEach(d.kv, id: \.self) { x in if let u = URL(string: x.u), !x.u.isEmpty { Button { open(u) } label: { LabeledContent(x.k) { Text(x.v).foregroundStyle(Color.accentColor) } }.foregroundStyle(Theme.text) } else { LabeledContent(x.k, value: x.v) } } }
+                if !d.people.isEmpty { Section("\(d.people.count) people") { ForEach(d.people, id: \.self) { p in HStack(spacing: 12) { AvatarView(a: p.a, size: 38); VStack(alignment: .leading) { Text(p.n); if !p.was.isEmpty { Text(p.was).font(.caption).foregroundStyle(Theme.dim) } } } } } }
+                ForEach(d.notes, id: \.self) { g in Section { ForEach(Array(g.e.enumerated()), id: \.offset) { _, e in NoteRow(e: e) } } header: { Text(g.n) } footer: { if !g.d.isEmpty { Text(g.d) } } }
+                Section { Button("Add a note", systemImage: "square.and.pencil") { noting = true }.accessibilityIdentifier("add-note") }
+                if d.photos.count > 1 { Section("Pictures over time") { ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 12) { ForEach(d.photos, id: \.self) { AvatarView(a: Avatar(p: $0, t: d.a.t, h: d.a.h, g: d.a.g), size: 74) } }.padding(.vertical, 4) } } }
+                if !d.log.isEmpty { Section("Who joined and left") { ForEach(Array(d.log.enumerated()), id: \.offset) { Text($0.element).font(.subheadline) } } }
+            }
+        }
+        .overlay { if d == nil { ProgressView() } }
+        .bar("Details")
+        .task(id: Store.shared.tick(file)) { d = await Core.shared.ask("details", .str(file)) ?? d }
+        .sheet(isPresented: $noting) { NoteView(file: file, groups: d?.groups ?? []) }
+    }
+    private func rich(_ b: [Block]) -> some View { RichView(blocks: b, size: 16, color: Theme.text, shown: .constant(true)) }
+}
+struct ReplySection: View {
+    let f: String
+    @State private var items: [MenuItem] = []
+    var body: some View { Section { ForEach(items) { i in Button(i.t) { Task { await Store.shared.set("mark", f, .str(i.id)) } } } }.task(id: Store.shared.tick(f)) { items = await Core.shared.ask("replyMenu", .str(f)) ?? [] } }
+}
+struct NoteRow: View {
+    let e: NoteEntry
+    @State private var open = false
+    private var long: Bool { e.b.reduce(0) { $0 + ($1.r ?? []).reduce(0) { $0 + $1.t.count } } > 400 }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(alignment: .firstTextBaseline) { Text(e.t).font(.headline); Spacer(); if !e.d.isEmpty { Text(e.d).font(.caption).foregroundStyle(Theme.dim) } }
+            RichView(blocks: long && !open ? Array(e.b.prefix(2)) : e.b, size: 16, color: Theme.text, shown: .constant(true)).frame(maxHeight: long && !open ? 150 : nil, alignment: .top).clipped()
+            if long { Button(open ? "Show less" : "Show all") { withAnimation { open.toggle() } }.font(.footnote.weight(.semibold)).buttonStyle(.borderless) }
+        }.padding(.vertical, 3)
+    }
+}
+
+struct GalleryView: View {
+    let file: String, jump: (Int) -> Void
+    @State private var l: [Pic] = [], view: ThreadModel.Viewing?
+    var body: some View {
+        ScrollView { LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 2)], spacing: 2) { ForEach(l) { p in
+            Color.clear.aspectRatio(1, contentMode: .fit).overlay { Tile(p: p) }.clipped().contentShape(.rect).onTapGesture { let r = Array(l.reversed()); view = .init(pics: r, at: r.firstIndex(of: p) ?? 0) }.accessibilityLabel("\(p.v == 1 ? "Video" : "Photo") from \(p.who), \(p.t)").accessibilityAddTraits(.isButton).accessibilityIdentifier("tile")
+        } } }
+        .navigationTitle("Photos and videos").navigationBarTitleDisplayMode(.inline).task { l = await Core.shared.ask("pics", .str(file)) ?? [] }
+        .fullScreenCover(item: $view) { v in ViewerView(pics: v.pics, at: v.at) { i in view = nil; jump(i) } }
+    }
+}
+struct Tile: View {
+    let p: Pic; @State private var i: UIImage?
+    var body: some View { ZStack { Theme.card; if let i = i ?? Media.shared.ready(p.f, p.v == 1 ? 1 : 320) { Image(uiImage: i).resizable().scaledToFill() }; if p.v == 1 { Image(systemName: "play.fill").foregroundStyle(.white).shadow(radius: 3) } }.task { i = p.v == 1 ? await Media.shared.still(p.f) : await Media.shared.image(p.f, 320) } }
+}
+struct LinksView: View {
+    let file: String, jump: (Int) -> Void
+    @State private var l: [LinkItem] = []
+    @Environment(\.openURL) private var open
+    var body: some View {
+        List(l, id: \.self) { x in Button { if let u = URL(string: x.u) { open(u) } } label: { VStack(alignment: .leading, spacing: 3) { Text(x.h).font(.headline).foregroundStyle(Theme.text); if !x.r.isEmpty { Text(x.r).font(.subheadline).foregroundStyle(Color.accentColor).lineLimit(2) }; Text("\(x.who) · \(x.t)").font(.caption).foregroundStyle(Theme.dim) } }
+            .contextMenu { Button("Go to the message", systemImage: "arrow.right") { jump(x.i) }; Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = x.u } } }
+            .listStyle(.plain).navigationTitle("Links").navigationBarTitleDisplayMode(.inline).task { l = await Core.shared.ask("links", .str(file)) ?? [] }
+    }
+}
+
+struct ActivityView: View {
+    let file: String
+    @State private var a: Activity?, scroll = Date()
+    private struct Bar: Identifiable { var d: Date, who: String, n: Int; var id: String { who + d.description } }
+    private var bars: [Bar] { (a?.months ?? []).flatMap { m -> [Bar] in let p = m.m.split(separator: "-").compactMap { Int($0) }; guard p.count == 2, let d = Calendar.current.date(from: DateComponents(year: p[0], month: p[1])) else { return [] }; return [Bar(d: d, who: "You", n: m.me), Bar(d: d, who: a?.them_ ?? "Them", n: m.them)] } }
+    private let mine = Theme.solid, theirs = Color(light: "#0f9488", dark: "#2fb8aa")
+    var body: some View {
+        List {
+            if let a {
+                Section { HStack { big(a.me, "You", mine); Divider(); big(a.them, a.them_, theirs) }.padding(.vertical, 6) }
+                Section("Messages each month") {
+                    Chart(bars) { b in BarMark(x: .value("Month", b.d, unit: .month), y: .value("Messages", b.n)).foregroundStyle(by: .value("Who", b.who)) }
+                        .chartForegroundStyleScale(domain: ["You", a.them_], range: [mine, theirs]).chartScrollableAxes(bars.count > 24 ? .horizontal : []).chartXVisibleDomain(length: 86400 * 31 * max(6, min(12, a.months.count))).chartScrollPosition(x: $scroll).frame(height: 220).padding(.vertical, 8)
+                }
+                Section("Time of day") { Chart(Array(a.hours.enumerated()), id: \.offset) { h, n in BarMark(x: .value("Hour", h), y: .value("Messages", n), width: 8).foregroundStyle(mine) }.chartXScale(domain: -0.5...23.5).chartXAxis { AxisMarks(values: [0, 6, 12, 18]) { v in AxisGridLine(); AxisValueLabel { Text(["12 am", "6 am", "12 pm", "6 pm"][(v.as(Int.self) ?? 0) / 6]) } } }.frame(height: 150).padding(.vertical, 8) }
+                if a.plats.count > 1 { Section("Where") { ForEach(a.plats, id: \.self) { p in LabeledContent { Text(p.n.formatted()) } label: { HStack { Circle().fill(Color(hex: p.p.c)).frame(width: 9, height: 9); Text(p.p.n) } } } } }
+            }
+        }.navigationTitle("Activity").navigationBarTitleDisplayMode(.inline)
+        .task { a = await Core.shared.ask("activity", .str(file)); scroll = Calendar.current.date(byAdding: .month, value: -11, to: bars.last?.d ?? Date()) ?? Date() }
+    }
+    private func big(_ n: Int, _ t: String, _ c: Color) -> some View { VStack(spacing: 2) { Text(n.formatted()).font(.title.bold()).monospacedDigit(); HStack(spacing: 5) { Circle().fill(c).frame(width: 8, height: 8); Text(t).lineLimit(1) }.font(.subheadline).foregroundStyle(Theme.dim) }.frame(maxWidth: .infinity) }
+}

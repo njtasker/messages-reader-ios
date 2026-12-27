@@ -1,0 +1,178 @@
+import SwiftUI
+
+struct ThreadView: View {
+    let place: Place
+    @State private var m: ThreadModel
+    @Environment(\.scenePhase) private var scene
+    private let store = Store.shared, prefs = Prefs.shared
+    init(place: Place) { self.place = place; _m = State(initialValue: ThreadModel(file: place.file)) }
+
+    var body: some View {
+        GeometryReader { g in
+            ThreadList(model: m, rows: m.rows, style: RowStyle(look: store.look, size: prefs.size, width: g.size.width, group: m.info?.g == 1), insets: g.safeAreaInsets, flash: m.flash).ignoresSafeArea()
+                .overlay { if m.rows.isEmpty, m.info != nil { ContentUnavailableView("No messages yet", systemImage: "bubble.left.and.bubble.right") } }
+        }
+        .background(Color(.systemBackground))
+        .overlay(alignment: .top) { if m.dayOn, !m.day.isEmpty { Text(m.day).font(.footnote.weight(.semibold)).padding(.horizontal, 13).padding(.vertical, 6).glassEffect(.regular, in: .capsule).padding(.top, 6).transition(.opacity.combined(with: .move(edge: .top))).allowsHitTesting(false) } }
+        .safeAreaInset(edge: .bottom, spacing: 0) { Composer(m: m) }
+        .overlay(alignment: .bottomTrailing) { if m.far { Button { Buzz.tap(); m.list?.toEnd(true) } label: { Image(systemName: "chevron.down").font(.system(size: 17, weight: .semibold)).frame(width: 44, height: 44) }.glassEffect(.regular.interactive(), in: .circle).padding(.trailing, 14).padding(.bottom, 76).transition(.scale.combined(with: .opacity)).accessibilityLabel("Latest messages") } }
+        .animation(.snappy(duration: 0.2), value: m.far)
+        .overlay { if m.busy && m.rows.isEmpty { ProgressView() } }
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .principal) { Button { m.sheet = .details } label: { who }.buttonStyle(.plain).accessibilityHint("Details and notes") }
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Button("Search", systemImage: "magnifyingglass") { m.sheet = .find }
+                    Button("Go to a date", systemImage: "calendar") { m.sheet = .date }
+                    Button("Photos and videos", systemImage: "photo.on.rectangle") { Task { if let l: [Pic] = await Core.shared.ask("pics", .str(place.file)), !l.isEmpty { m.sheet = .details } else { store.say("No photos yet") } } }
+                    Button("Details and notes", systemImage: "person.text.rectangle") { m.sheet = .details }
+                } label: { Image(systemName: "ellipsis") }.accessibilityLabel("More")
+            }
+        }
+        .task { await m.start(at: place.at) }
+        .onChange(of: store.tick(place.file)) { Task { await m.refresh(); if m.atEnd, scene == .active { await store.seen(place.file) } } }
+        .onChange(of: Outbox.shared.mine(place.file)) { Task { await m.draw() } }
+        .onChange(of: store.list) { Task { await m.refresh() } }
+        .onChange(of: scene) { _, s in if s == .active { store.front(place.file); Task { await m.seen() } } else if s == .background { store.front(nil, on: false) } }
+        .onDisappear { m.stop() }
+        .sheet(item: $m.sheet) { s in
+            switch s {
+            case .details: DetailsView(file: place.file, jump: { m.sheet = nil; m.jump($0) })
+            case .draft: DraftView(m: m)
+            case .find: FindView(file: place.file) { m.sheet = nil; m.jump($0) }
+            case .date: DateView(file: place.file, first: m.info?.first ?? "") { m.sheet = nil; m.toDate($0) }
+            case .info(let i): InfoView(i: i)
+            case .comment(let i): CommentView(file: place.file, i: i)
+            case .emoji(let i): EmojiSheet(file: place.file, i: i) { e in m.sheet = nil; Task { await m.react(i, e) } }
+            case .words(let t): WordsView(text: t)
+            }
+        }
+        .sheet(item: $m.review) { ReviewView(x: $0) }
+        .fullScreenCover(item: $m.viewer) { v in ViewerView(pics: v.pics, at: v.at) { i in m.viewer = nil; m.jump(i) } }
+        .background { MenuWindow(m: m) }
+    }
+    private var who: some View {
+        HStack(spacing: 8) {
+            if let i = m.info {
+                RingAvatar(a: i.a, o: i.o, size: 34)
+                VStack(alignment: .leading, spacing: 0) { Text(i.n).font(.headline).lineLimit(1); if !i.sub.isEmpty { Text(i.sub).font(.caption2).foregroundStyle(Theme.dim).lineLimit(1) } }
+            }
+        }.padding(.horizontal, 8).padding(.vertical, 3).contentShape(.capsule)
+    }
+}
+
+/* ------------------------------------------------------------ writing */
+struct Composer: View {
+    @Bindable var m: ThreadModel
+    @FocusState private var on: Bool
+    private let box = Outbox.shared, prefs = Prefs.shared
+    private var typed: Typed { box[m.file] }
+    private var empty: Bool { typed.t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private var way: Way? { m.info?.current }
+
+    var body: some View {
+        VStack(spacing: 8) {
+            if let d = m.info?.draft { Button { m.sheet = .draft } label: { HStack(spacing: 7) { Image(systemName: "square.and.pencil").foregroundStyle(Color.accentColor); Line(runs: d.t, size: 15, lead: Text("Draft").fontWeight(.semibold).foregroundStyle(Color.accentColor)).lineLimit(1); Spacer(minLength: 0) }.padding(.horizontal, 15).padding(.vertical, 10).contentShape(.capsule) }.buttonStyle(.plain).glassEffect(.regular.interactive(), in: .capsule).accessibilityIdentifier("draft") }
+            if let i = m.info {
+                if i.way.isEmpty { Text(i.no).font(.footnote).foregroundStyle(Theme.dim).multilineTextAlignment(.center).padding(12).frame(maxWidth: .infinity).glassEffect(.regular, in: .rect(cornerRadius: 20)) } else { writer }
+            }
+        }
+        .padding(.horizontal, 10).padding(.top, 6).padding(.bottom, on ? 8 : 2)
+        .onReceive(NotificationCenter.default.publisher(for: .write)) { if $0.object as? String == m.file { on = true } }
+    }
+    private var writer: some View {
+        GlassEffectContainer(spacing: 8) {
+            HStack(alignment: .bottom, spacing: 8) {
+                Menu {
+                    Picker("Send by", selection: Binding { m.info?.way ?? "" } set: { w in box[m.file].way = w; Task { await m.refresh() } }) { ForEach((m.info?.ways ?? []).filter { $0.ok == 1 }) { w in Text(w.cost == 1 ? w.l + " (may cost you)" : w.l).tag(w.id) } }
+                    Divider()
+                    Button("Save as a draft", systemImage: "tray.and.arrow.down") { Task { await m.keepDraft() } }.disabled(empty)
+                    if m.info?.draft != nil { Button("See the draft", systemImage: "square.and.pencil") { m.sheet = .draft } }
+                } label: { Image(systemName: "plus").font(.system(size: 19, weight: .medium)).foregroundStyle(Theme.text).frame(width: 44, height: 44) }.glassEffect(.regular.interactive(), in: .circle).accessibilityLabel("More ways to send").accessibilityIdentifier("ways")
+                VStack(spacing: 0) {
+                    if let r = typed.re {
+                        HStack(spacing: 8) {
+                            Image(systemName: "arrowshape.turn.up.left.fill").font(.footnote).foregroundStyle(Color.accentColor)
+                            VStack(alignment: .leading, spacing: 1) { Text("\(Text(r.who).fontWeight(.semibold).foregroundStyle(Theme.text)) \(r.words)").lineLimit(1); if r.way != m.info?.way { Text("Quoted, as it was sent another way").font(.caption2) } }.font(.subheadline).foregroundStyle(Theme.dim)
+                            Spacer(minLength: 0)
+                            Button { withAnimation(.snappy(duration: 0.2)) { box[m.file].re = nil } } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.dim) }.buttonStyle(.plain).accessibilityLabel("Not a reply")
+                        }.padding(.leading, 15).padding(.trailing, 12).padding(.top, 10).padding(.bottom, 2)
+                    }
+                    HStack(alignment: .bottom, spacing: 4) {
+                        TextField(way?.l ?? "Message", text: Binding { typed.t } set: { box[m.file].t = $0 }, axis: .vertical).lineLimit(1...8).font(.system(size: max(16, prefs.size))).focused($on).padding(.leading, 16).padding(.vertical, 11).accessibilityIdentifier("box")
+                        Button { Task { await m.send() } } label: { Image(systemName: "arrow.up").font(.system(size: 16, weight: .bold)).foregroundStyle(empty ? Theme.dim : Color(hex: way?.p.t ?? "#ffffff")).frame(width: 34, height: 34).background(empty ? AnyShapeStyle(Theme.dim.opacity(0.18)) : AnyShapeStyle(LinearGradient(colors: [Color(hex: way?.p.c2 ?? "#4f46e5"), Color(hex: way?.p.c ?? "#4f46e5")], startPoint: .top, endPoint: .bottom)), in: .circle) }
+                            .buttonStyle(.plain).disabled(empty).padding(5).accessibilityLabel("Send by \(way?.l ?? "")").accessibilityIdentifier("send").animation(.snappy(duration: 0.18), value: empty)
+                    }
+                }.glassEffect(.regular.interactive(), in: .rect(cornerRadius: 22, style: .continuous))
+            }
+        }
+    }
+}
+
+/* ------------------------------------------------------------ holding a message */
+/// In a window of its own, so it's over the navigation bar and the keyboard too.
+struct MenuWindow: UIViewRepresentable {
+    let m: ThreadModel
+    func makeUIView(context: Context) -> UIView { UIView() }
+    func updateUIView(_ v: UIView, context: Context) {
+        let c = context.coordinator
+        if let h = m.held, c.window == nil, let s = v.window?.windowScene {
+            let w = UIWindow(windowScene: s); w.windowLevel = .alert - 1; w.backgroundColor = .clear; w.overrideUserInterfaceStyle = v.window?.overrideUserInterfaceStyle ?? .unspecified; w.tintColor = v.tintColor
+            let style = RowStyle(look: Store.shared.look, size: Prefs.shared.size, width: h.frame.width, group: m.info?.g == 1)
+            let host = UIHostingController(rootView: MessageMenu(m: m, held: h, style: style)); host.view.backgroundColor = .clear; w.rootViewController = host; w.isHidden = false; c.window = w
+        } else if m.held == nil, let w = c.window { c.window = nil; UIView.animate(withDuration: 0.16, animations: { w.alpha = 0 }) { _ in w.isHidden = true } }
+    }
+    static func dismantleUIView(_ v: UIView, coordinator: Coordinator) { coordinator.window?.isHidden = true; coordinator.window = nil }
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    final class Coordinator { var window: UIWindow? }
+}
+
+struct MessageMenu: View {
+    let m: ThreadModel, held: ThreadModel.Held, style: RowStyle
+    @State private var up = false, straight = false
+    private var x: Info { held.info ?? Info() }
+    private func close(_ then: @escaping () -> Void = {}) { withAnimation(.easeOut(duration: 0.14)) { up = false }; m.held = nil; Task { try? await Task.sleep(for: .milliseconds(180)); then() } }
+    var body: some View {
+        GeometryReader { g in
+            let safe = g.safeAreaInsets, bar: CGFloat = x.react.isEmpty ? 0 : x.hasDraft == 1 ? 86 : 60, menu = CGFloat(items.count) * 46 + 10, room = g.size.height - bar - menu - 28
+            let tall = held.frame.height, k = min(1, max(0.35, room / max(1, tall))), h = tall * k
+            let top = min(max(held.frame.minY - safe.top, bar + 10), max(bar + 10, g.size.height - menu - h - 14))
+            ZStack(alignment: .topLeading) {
+                Rectangle().fill(.ultraThinMaterial).overlay(Color.black.opacity(0.12)).ignoresSafeArea().opacity(up ? 1 : 0).contentShape(.rect).onTapGesture { close() }.accessibilityLabel("Close").accessibilityAddTraits(.isButton)
+                RowView(row: held.row, style: style, act: RowActions()).frame(width: held.frame.width).allowsHitTesting(false).scaleEffect(up ? k : 1, anchor: right ? .topTrailing : .topLeading).offset(x: held.frame.minX, y: up ? top : held.frame.minY - safe.top)
+                if !x.react.isEmpty { VStack(alignment: right ? .trailing : .leading, spacing: 4) { reactions; if x.hasDraft == 1 { Button(straight ? "Reacts straight away. Add to the draft instead" : "Goes in your draft. React now instead") { Buzz.tick(); straight.toggle() }.font(.caption.weight(.semibold)).padding(.horizontal, 12).frame(height: 24) } }.frame(width: g.size.width - 24, alignment: right ? .trailing : .leading).offset(x: 12, y: top - bar).scaleEffect(up ? 1 : 0.6, anchor: right ? .bottomTrailing : .bottomLeading).opacity(up ? 1 : 0) }
+                actions.frame(width: g.size.width - 28, alignment: right ? .trailing : .leading).offset(x: 14, y: top + h + 8).scaleEffect(up ? 1 : 0.7, anchor: right ? .topTrailing : .topLeading).opacity(up ? 1 : 0)
+            }
+        }
+        .tint(.accentColor)
+        .onAppear { withAnimation(.spring(duration: 0.34, bounce: 0.24)) { up = true } }
+        .accessibilityAction(.escape) { close() }
+    }
+    private var right: Bool { held.row.mine && !style.transcript && !style.aligned }
+    private var reactions: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 2) {
+                ForEach(x.quick) { e in
+                    let on = x.mine.contains(e.id), inDraft = x.held.contains(e.id)
+                    Button { close { Task { await m.react(x, e, straight: straight) } } } label: { EmojiView(e: e.e, img: e.img, size: 27).frame(width: 44, height: 44).background(on ? Color.accentColor.opacity(0.28) : .clear, in: .circle).overlay { if inDraft { Circle().strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 2, dash: [4, 3])) } } }.buttonStyle(.plain).accessibilityLabel("React \(e.e)").accessibilityAddTraits(on ? .isSelected : [])
+                }
+                Button { close { m.sheet = .emoji(x) } } label: { Image(systemName: "face.smiling").font(.system(size: 21)).foregroundStyle(Theme.dim).frame(width: 44, height: 44) }.buttonStyle(.plain).accessibilityLabel("Another emoji")
+            }.padding(.horizontal, 6).padding(.vertical, 4)
+        }.scrollBounceBehavior(.basedOnSize).fixedSize(horizontal: x.quick.count < 8, vertical: true).glassEffect(.regular, in: .capsule)
+    }
+    private struct Item: Identifiable { var t: String, icon: String, act: () -> Void; var id: String { t } }
+    private var items: [Item] {
+        var l: [Item] = []
+        if x.reply == 1 { l.append(Item(t: "Reply", icon: "arrowshape.turn.up.left") { m.reply(x) }) }
+        if !x.text.isEmpty { l.append(Item(t: "Copy", icon: "doc.on.doc") { UIPasteboard.general.string = x.text; Store.shared.say("Copied") }); l.append(Item(t: "Select words", icon: "selection.pin.in.out") { m.sheet = .words(x.text) }) }
+        if let u = x.links.first { l.append(Item(t: "Copy link", icon: "link") { UIPasteboard.general.string = u; Store.shared.say("Copied") }) }
+        if x.comment == 1 { l.append(Item(t: "Comment", icon: "text.bubble") { m.sheet = .comment(x) }) }
+        l.append(Item(t: "Info", icon: "info.circle") { m.sheet = .info(x) })
+        return l
+    }
+    private var actions: some View {
+        VStack(spacing: 0) { ForEach(items) { i in Button { close(i.act) } label: { HStack(spacing: 13) { Image(systemName: i.icon).frame(width: 24); Text(i.t); Spacer(minLength: 0) }.font(.body).foregroundStyle(Theme.text).padding(.horizontal, 16).frame(height: 46).contentShape(.rect) }.buttonStyle(.plain) } }
+            .padding(.vertical, 5).frame(width: 220).glassEffect(.regular, in: .rect(cornerRadius: 26, style: .continuous))
+    }
+}

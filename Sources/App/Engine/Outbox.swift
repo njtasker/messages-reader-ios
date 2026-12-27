@@ -1,0 +1,146 @@
+import SwiftUI
+
+/// Something you've sent from here that hasn't shown up in the conversation yet.
+struct Out: Codable, Identifiable, Equatable {
+    var id = Outbox.newID(), batch = "", file = "", app = "", text = "", md = false
+    var reply: Point?, replyWho = "", replyWords = "", ref: String?
+    var at = Date().timeIntervalSince1970 * 1000, since = Date().timeIntervalSince1970 * 1000, ended = 0.0, n0 = 0
+    var state = "waiting", why = "", known = false, asked = false, lost = false
+}
+
+/// The message box's words for one conversation.
+struct Typed: Codable, Equatable { var t = "", re: ReplyTo?, way: String? }
+struct ReplyTo: Codable, Equatable { var to: Point, who: String, words: String, way: String, i: Int }
+
+/// Writing. The phone never sends anything itself: it asks Messages on the computer, with an id for each message. The computer
+/// only ever acts on an id once, so when an answer gets lost (no signal, the phone locked), asking again with the same id is
+/// safe: nothing goes twice. Sending twice is worse than not sending.
+@MainActor @Observable final class Outbox {
+    static let shared = Outbox()
+    private(set) var out: [Out] = []
+    private(set) var typed: [String: Typed] = [:]
+    private var pumping = false, saving: Task<Void, Never>?
+    private let tryFor = 10 * 60_000.0
+
+    nonisolated static func newID() -> String { UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased() }
+    private var now: Double { Date().timeIntervalSince1970 * 1000 }
+
+    func start() {
+        let d = UserDefaults.standard
+        if let x = d.data(forKey: "out"), let l = try? JSONDecoder().decode([Out].self, from: x) { out = l }
+        if let x = d.data(forKey: "typed"), let l = try? JSONDecoder().decode([String: Typed].self, from: x) { typed = l }
+        takeShared(); pump()
+    }
+    func clear() { out = []; typed = [:] }
+    private func save() { UserDefaults.standard.set(try? JSONEncoder().encode(out), forKey: "out") }
+    subscript(_ f: String) -> Typed {
+        get { typed[f] ?? Typed() }
+        set { typed[f] = newValue; saving?.cancel(); saving = Task { try? await Task.sleep(for: .milliseconds(300)); if !Task.isCancelled { keepTyped() } } }
+    }
+    func keepTyped() { UserDefaults.standard.set(try? JSONEncoder().encode(typed.filter { $0.value != Typed() }), forKey: "typed") }
+    func put(_ f: String, _ text: String) { var x = self[f]; let had = x.t.trimmingCharacters(in: .whitespacesAndNewlines); x.t = had.isEmpty ? text : x.t + "\n" + text; self[f] = x }
+    /// Things shared from other apps wait in the message box: they're never sent by themselves.
+    func takeShared() {
+        guard let l = Shared.read("inbox.json", as: [ShareItem].self), !l.isEmpty else { return }
+        Shared.remove("inbox.json"); for x in l { put(x.file, x.text) }; keepTyped()
+        if let f = l.last?.file { Store.shared.open(f) }
+    }
+
+    func mine(_ f: String) -> [Out] { out.filter { $0.file == f } }
+    func failed(_ f: String) -> Bool { out.contains { $0.file == f && ($0.state == "failed" || $0.state == "unsure") } }
+
+    /* ------------------------------------------------------------ sending */
+    func add(_ f: String, _ texts: [String], way: String, md: Bool, reply: ReplyTo?, refs: [String?], count: Int) {
+        let batch = Self.newID()
+        for (i, t) in texts.enumerated() {
+            var x = Out(); x.batch = batch; x.file = f; x.app = way; x.text = t; x.md = md; x.n0 = count
+            if i == 0, let r = reply { x.reply = r.to; x.replyWho = r.who; x.replyWords = r.words }
+            x.ref = i < refs.count ? refs[i] : nil
+            out.append(x)
+        }
+        save(); pump()
+    }
+    private func change(_ id: String, _ f: (inout Out) -> Void) { if let i = out.firstIndex(where: { $0.id == id }) { f(&out[i]); save() } }
+    private func end(_ id: String, _ state: String, _ why: String) {
+        change(id) { $0.state = state; $0.why = why; $0.ended = now }
+        if state == "sent" { Buzz.good() } else { Buzz.bad() }
+    }
+    func pump() {
+        guard !pumping, Store.shared.phase == .ready else { return }
+        pumping = true
+        Task {
+            defer { pumping = false }
+            let bg = UIApplication.shared.beginBackgroundTask(withName: "sending")
+            defer { UIApplication.shared.endBackgroundTask(bg) }
+            while let k = out.firstIndex(where: { $0.state == "waiting" || $0.state == "sending" }) {
+                let x = out[k]
+                // several in a row (a draft) stop at the first that doesn't go
+                if out[..<k].contains(where: { $0.batch == x.batch && ($0.state == "failed" || $0.state == "unsure") }) { end(x.id, "failed", "The one before it didn’t go."); continue }
+                do {
+                    let r = try await Asking.once(x.known ? ["id": .str(x.id), "known": .bool(true)] : ["id": .str(x.id), "kind": .str("send"), "file": .str(x.file), "app": .str(x.app), "text": .str(x.text), "md": .bool(x.md), "reply": x.reply.map { .of($0) } ?? .null, "ref": x.ref.map { .str($0) } ?? .null])
+                    change(x.id) { $0.since = now }
+                    if r.state == "going" { change(x.id) { $0.known = true; $0.state = "sending" }; continue }
+                    if r.state == "sent", !r.why.isEmpty { Store.shared.say("Sent, but " + r.why) }
+                    end(x.id, r.state, r.why)
+                } catch {
+                    // no answer: it may or may not have reached the computer. The same id again finds out, or sends it now
+                    if case NetError.out = error { return }
+                    if now - x.since > tryFor { change(x.id) { $0.lost = true }; end(x.id, x.known ? "unsure" : "failed", x.known ? "Your computer stopped answering." : "Can’t reach your computer. Is Tailscale on?"); continue }
+                    change(x.id) { $0.asked = true }
+                    try? await Task.sleep(for: .seconds(2.5))
+                }
+            }
+        }
+    }
+    func retry(_ id: String) {
+        guard let k = out.firstIndex(where: { $0.id == id }) else { return }
+        let b = out[k].batch
+        for i in k..<out.count where out[i].batch == b && out[i].state == "failed" {
+            if !out[i].lost { out[i].id = Self.newID(); out[i].known = false; out[i].asked = false }      // (one that got lost keeps its id: it may have arrived)
+            out[i].lost = false; out[i].state = "waiting"; out[i].since = now; out[i].why = ""
+        }
+        save(); pump()
+    }
+    func sendAgain(_ id: String, count: Int) {
+        change(id) { let n = $0; var x = Out(); x.batch = n.batch; x.file = n.file; x.app = n.app; x.text = n.text; x.md = n.md; x.reply = n.reply; x.replyWho = n.replyWho; x.replyWords = n.replyWords; x.ref = n.ref; x.n0 = count; $0 = x }
+        pump()
+    }
+    func drop(_ id: String) { out.removeAll { $0.id == id }; save() }
+
+    private struct Settle: Encodable { var id, app, text, state: String, md, reply, lost: Bool, n0: Int, at, ended: Double }
+    /// The real ones have arrived: ours go.
+    func settle(_ f: String) async {
+        let l = mine(f); if l.isEmpty { return }
+        let gone: [String] = await Core.shared.ask("settle", .str(f), .of(l.map { Settle(id: $0.id, app: $0.app, text: $0.text, state: $0.state, md: $0.md, reply: $0.reply != nil, lost: $0.lost, n0: $0.n0, at: $0.at, ended: $0.ended) })) ?? []
+        if !gone.isEmpty { out.removeAll { gone.contains($0.id) }; save() }
+    }
+}
+
+/// Requests to Messages on the computer.
+enum Asking {
+    struct Answer { var state = "", why = "" }
+    static func once(_ b: [String: JSONValue], timeout: TimeInterval = 35) async throws -> Answer {
+        do {
+            let r = try await Net.shared.post("/api/ask", b, timeout: timeout)
+            var a = Answer(); if case .str(let s)? = r["state"] { a.state = s }; if case .str(let s)? = r["why"] { a.why = s }
+            if a.state.isEmpty { throw NetError.lost }
+            return a
+        } catch NetError.said(let why) { return Answer(state: "failed", why: why) }
+    }
+    /// Asks until there's an answer (the same id each time, so it's done once): notes, comments, reactions, drafts.
+    static func sure(_ kind: String, _ file: String, _ more: [String: JSONValue], giveUp: Double = 45) async -> Answer {
+        let id = Outbox.newID(), t0 = Date(); var known = false
+        while true {
+            do {
+                let r = try await once(known ? ["id": .str(id), "known": .bool(true)] : more.merging(["id": .str(id), "kind": .str(kind), "file": .str(file)]) { $1 })
+                if r.state != "going" { return r }
+                known = true
+            } catch {
+                if case NetError.out = error { return Answer(state: "failed", why: error.localizedDescription) }
+                if Date().timeIntervalSince(t0) > giveUp || Task.isCancelled { return Answer(state: known ? "unsure" : "failed", why: "Can’t reach your computer.") }
+                try? await Task.sleep(for: .seconds(2.5))
+            }
+        }
+    }
+    static func sync() async -> Answer { (try? await once(["id": .str(Outbox.newID()), "kind": .str("sync")], timeout: 40)) ?? Answer(state: "failed", why: "Can’t reach your computer.") }
+}

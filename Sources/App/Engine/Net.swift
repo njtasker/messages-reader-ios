@@ -1,0 +1,99 @@
+import Foundation
+import Security
+
+struct Server: Codable, Equatable { var url: URL, key: String }
+
+enum NetError: LocalizedError {
+    case out, lost, said(String)
+    var errorDescription: String? { switch self { case .out: "This phone isn’t connected to your computer any more."; case .lost: "Can’t reach your computer. Is Tailscale on?"; case .said(let s): s } }
+}
+
+/// Talks to Messages on your own computer, and to nothing else.
+final class Net: @unchecked Sendable {
+    static let shared = Net()
+    private(set) var server: Server?
+    private let session: URLSession
+    private init() {
+        let c = URLSessionConfiguration.default
+        c.httpShouldSetCookies = false; c.httpCookieAcceptPolicy = .never; c.httpCookieStorage = nil; c.urlCache = nil
+        c.requestCachePolicy = .reloadIgnoringLocalCacheData; c.waitsForConnectivity = false; c.httpMaximumConnectionsPerHost = 8; c.timeoutIntervalForRequest = 90
+        session = URLSession(configuration: c)
+        server = Keys.load()
+    }
+    func set(_ s: Server?) { server = s; Keys.save(s) }
+
+    private static let plain = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.!~*'()")
+    static func path(_ name: String) -> String { "/" + name.split(separator: "/", omittingEmptySubsequences: false).map { $0.addingPercentEncoding(withAllowedCharacters: plain) ?? "" }.joined(separator: "/") }
+    func url(_ path: String) -> URL? { server.flatMap { URL(string: path, relativeTo: $0.url)?.absoluteURL } }
+
+    func request(_ path: String, _ timeout: TimeInterval) throws -> URLRequest {
+        guard let s = server, let u = url(path) else { throw NetError.out }
+        var r = URLRequest(url: u, timeoutInterval: timeout)
+        r.setValue("Bearer " + s.key, forHTTPHeaderField: "Authorization"); r.setValue("1", forHTTPHeaderField: "X-Messages")
+        return r
+    }
+    private func go(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        do {
+            let (d, x) = try await session.data(for: r)
+            guard let h = x as? HTTPURLResponse else { throw NetError.lost }
+            if h.statusCode == 401 { throw NetError.out }
+            return (d, h)
+        } catch let e as NetError { throw e } catch is CancellationError { throw CancellationError() } catch let e as URLError where e.code == .cancelled { throw CancellationError() } catch { throw NetError.lost }
+    }
+    func get(_ path: String, timeout: TimeInterval = 30) async throws -> Data {
+        let (d, h) = try await go(request(path, timeout))
+        guard h.statusCode == 200 else { throw h.statusCode >= 500 ? NetError.lost : NetError.said(Self.why(d)) }
+        return d
+    }
+    /// A photo, recording or video, straight to a file.
+    func download(_ name: String) async throws -> URL {
+        do {
+            let (u, x) = try await session.download(for: request(Self.path("data/" + name), 120))
+            guard (x as? HTTPURLResponse)?.statusCode == 200 else { throw NetError.said("It isn’t on your computer yet.") }
+            return u
+        } catch let e as NetError { throw e } catch let e as URLError where e.code == .cancelled { throw CancellationError() } catch is CancellationError { throw CancellationError() } catch { throw NetError.lost }
+    }
+    @discardableResult func post(_ path: String, _ body: [String: JSONValue], timeout: TimeInterval = 35) async throws -> [String: JSONValue] {
+        var r = try request(path, timeout); r.httpMethod = "POST"; r.setValue("application/json", forHTTPHeaderField: "Content-Type"); r.httpBody = try JSONEncoder().encode(body)
+        let (d, h) = try await go(r)
+        if h.statusCode >= 500 { throw NetError.lost }
+        guard h.statusCode == 200 else { throw NetError.said(Self.why(d)) }
+        guard let o = try? JSONDecoder().decode([String: JSONValue].self, from: d) else { throw NetError.lost }
+        return o
+    }
+    private static func why(_ d: Data) -> String { if let o = try? JSONDecoder().decode([String: JSONValue].self, from: d), case .str(let s)? = o["error"] { return s }; return "Your computer said no." }
+
+    /// The code shown on the computer, for a key of this phone's own.
+    func pair(_ address: String, code: String, name: String) async throws {
+        var a = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !a.contains("://") { a = "https://" + a }
+        guard var c = URLComponents(string: a), let host = c.host, !host.isEmpty else { throw NetError.said("That address doesn’t look right.") }
+        let local = host == "localhost" || host == "127.0.0.1"
+        guard local || (c.scheme == "https" && host.hasSuffix(".ts.net")) else { throw NetError.said("It should be the private address from Messages Phone, ending in .ts.net") }
+        c.path = "/"; c.query = nil; c.fragment = nil
+        guard let base = c.url, let u = URL(string: "/api/pair", relativeTo: base) else { throw NetError.said("That address doesn’t look right.") }
+        var r = URLRequest(url: u, timeoutInterval: 20); r.httpMethod = "POST"
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type"); r.setValue("1", forHTTPHeaderField: "X-Messages")
+        r.httpBody = try JSONEncoder().encode(["code": code, "name": name])
+        let (d, h) = try await go(r)
+        guard h.statusCode == 200 else { throw h.statusCode >= 500 ? NetError.lost : NetError.said(Self.why(d)) }
+        guard let k = h.value(forHTTPHeaderField: "Set-Cookie")?.components(separatedBy: "mp_key=").dropFirst().first?.components(separatedBy: ";").first, !k.isEmpty else { throw NetError.said("Your computer answered, but not as expected. Is Messages up to date there?") }
+        set(Server(url: base, key: k))
+    }
+}
+
+/// The key that lets this phone in, kept in the Keychain on this phone only.
+enum Keys {
+    private static let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "messagesreader", kSecAttrAccount as String: "server"]
+    static func load() -> Server? {
+        var r: AnyObject?
+        guard SecItemCopyMatching(q.merging([kSecReturnData as String: true]) { $1 } as CFDictionary, &r) == errSecSuccess, let d = r as? Data else { return nil }
+        return try? JSONDecoder().decode(Server.self, from: d)
+    }
+    static func save(_ s: Server?) {
+        SecItemDelete(q as CFDictionary)
+        guard let s, let d = try? JSONEncoder().encode(s) else { return }
+        let e = SecItemAdd(q.merging([kSecValueData as String: d, kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]) { $1 } as CFDictionary, nil)
+        if e != errSecSuccess { print("Keychain:", e) }
+    }
+}

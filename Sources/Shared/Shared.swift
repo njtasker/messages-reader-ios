@@ -1,0 +1,88 @@
+import SwiftUI
+import UIKit
+
+/// What the app, its widgets and the share sheet have in common: a small folder they can all read.
+enum Shared {
+    /// AltStore renames the group when it signs the app, and says what to in ALTAppGroups.
+    static let group: String = {
+        if let l = Bundle.main.object(forInfoDictionaryKey: "ALTAppGroups") as? [String], let g = l.first { return g }
+        return Bundle.main.object(forInfoDictionaryKey: "AppGroup") as? String ?? "group.app.messagesreader"
+    }()
+    static let folder: URL? = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)
+
+    static func read<T: Decodable>(_ name: String, as: T.Type) -> T? {
+        guard let u = folder?.appendingPathComponent(name), let d = try? Data(contentsOf: u) else { return nil }
+        return try? JSONDecoder().decode(T.self, from: d)
+    }
+    @discardableResult static func write<T: Encodable>(_ name: String, _ v: T) -> Bool {
+        guard let u = folder?.appendingPathComponent(name), let d = try? JSONEncoder().encode(v) else { return false }
+        do { try d.write(to: u, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]); return true } catch { return false }
+    }
+    static func remove(_ name: String) { if let u = folder?.appendingPathComponent(name) { try? FileManager.default.removeItem(at: u) } }
+
+    /// Small copies of profile pictures, for the widgets.
+    static func picture(_ a: Avatar) -> UIImage? {
+        guard !a.p.isEmpty, let u = folder?.appendingPathComponent(pictureName(a)) else { return nil }
+        return UIImage(contentsOfFile: u.path)
+    }
+    static func pictureName(_ a: Avatar) -> String { "av-" + String(a.p.unicodeScalars.reduce(UInt64(5381)) { ($0 &* 33) ^ UInt64($1.value) }, radix: 36) + ".jpg" }
+
+    static func link(_ file: String) -> URL { URL(string: "messagesreader://c/" + (file.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""))! }
+}
+
+struct Avatar: Codable, Hashable { var p = "", t = "", h = 0, g = 0 }
+
+struct WidgetPerson: Codable, Hashable, Identifiable {
+    var f = "", n = "", a = Avatar(), p = "", t = "", at = 0.0, u = 0, k = "", since = 0.0, limit = 24.0, z = 0.0
+    var id: String { f }
+    func ratio(_ d: Date) -> Double { k.isEmpty || k == "mine" || k == "none" ? 0 : max(0, (d.timeIntervalSince1970 * 1000 - since) / (limit * 3_600_000)) }
+    func snoozed(_ d: Date) -> Bool { z > d.timeIntervalSince1970 * 1000 }
+    /// "5 h left", "Reply now", "Say hi"
+    func chip(_ d: Date) -> String {
+        if k == "mine" || k == "none" || k.isEmpty { return "" }
+        let left = limit * 3_600_000 * (1 - ratio(d))
+        return left > 0 ? Ring.long(left) + " left" : k == "theirs" ? "Reply now" : "Say hi"
+    }
+}
+struct WidgetData: Codable { var online: [WidgetPerson] = [], recent: [WidgetPerson] = [] }
+
+/// Somebody to share something with, and what was shared: it waits in their message box.
+struct SharePerson: Codable, Hashable, Identifiable { var f = "", n = "", a = Avatar(), w = 1, k = ""; var id: String { f } }
+struct ShareItem: Codable { var file: String, text: String, at: Double }
+
+extension Color {
+    init(hex: String) {
+        var n: UInt64 = 0; Scanner(string: hex.replacingOccurrences(of: "#", with: "")).scanHexInt64(&n)
+        self.init(.sRGB, red: Double((n >> 16) & 255) / 255, green: Double((n >> 8) & 255) / 255, blue: Double(n & 255) / 255)
+    }
+    init(light: String, dark: String) { self.init(uiColor: UIColor { UIColor(Color(hex: $0.userInterfaceStyle == .dark ? dark : light)) }) }
+}
+
+/// The ring round someone you only know online: green, then yellow half way to the time you aim to reply in, then red.
+enum Ring {
+    private static let light: [(Double, UInt32)] = [(0, 0x0fb850), (0.25, 0x84cc00), (0.5, 0xffb800), (0.75, 0xff7a00), (1, 0xf0281e)]
+    private static let dark: [(Double, UInt32)] = [(0, 0x22e06a), (0.25, 0xa8f01e), (0.5, 0xffd60a), (0.75, 0xff9500), (1, 0xff4136)]
+    static func color(_ r: Double) -> Color { Color(uiColor: UIColor { t in at(max(0, min(1, r)), t.userInterfaceStyle == .dark ? dark : light) }) }
+    private static func at(_ x: Double, _ stops: [(Double, UInt32)]) -> UIColor {
+        let i = max(1, stops.firstIndex { x <= $0.0 } ?? 4), a = stops[i - 1], b = stops[i], k = (x - a.0) / (b.0 - a.0)
+        func c(_ s: UInt32) -> Double { let p = Double((a.1 >> s) & 255), q = Double((b.1 >> s) & 255); return (p + (q - p) * k) / 255 }
+        return UIColor(red: c(16), green: c(8), blue: c(0), alpha: 1)
+    }
+    static func long(_ ms: Double) -> String {
+        let h = ms / 3_600_000
+        if h < 1 { return "\(max(1, Int((h * 60).rounded()))) min" }
+        if h < 36 { return "\(Int(h.rounded())) h" }
+        let d = Int((h / 24).rounded()); return "\(d) day" + (d == 1 ? "" : "s")
+    }
+}
+
+/// A picture, or somebody's initials when there isn't one.
+struct Initials: View {
+    let a: Avatar, size: CGFloat
+    var body: some View {
+        ZStack {
+            Circle().fill(Color(hue: Double(a.h) / 360, saturation: 0.55, brightness: 0.64).gradient)
+            if a.g == 1 { Image(systemName: "person.2.fill").font(.system(size: size * 0.36, weight: .medium)) } else { Text(a.t).font(.system(size: size * 0.38, weight: .semibold, design: .rounded)) }
+        }.foregroundStyle(.white).frame(width: size, height: size)
+    }
+}

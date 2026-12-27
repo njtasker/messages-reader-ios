@@ -1,0 +1,224 @@
+import SwiftUI
+import WidgetKit
+
+/// What this phone keeps, and staying up to date. The words of every conversation are kept here, so they open straight away
+/// with no connection; then the computer is asked what's changed, and tells the app about new messages while it's open.
+@MainActor @Observable final class Store {
+    static let shared = Store()
+    enum Phase { case starting, connect, ready }
+    enum Link { case checking, first, ok, offline }
+
+    var phase = Phase.starting
+    var link = Link.checking
+    var list = ListData()
+    var look = Look()
+    var last: Date?                         // when the computer last answered
+    var sync = SyncInfo()
+    var changed: [String: Int] = [:]        // conversation file → goes up when it changes (or its draft, or the settings)
+    var again = false                       // disconnected by the computer
+    var toast: Toast?
+    var path: [Place] = []                  // what's open
+    var ways: [String: Bool]?
+
+    struct SyncInfo: Equatable { var at: Date?, running = true, laptop = false }
+    struct Toast: Equatable { var text: String, id = UUID() }
+
+    private var tags: [String: String] = [:]
+    private var rev = "", loop: Task<Void, Never>?, seenLate: Set<String> = [], minute: Task<Void, Never>?
+    private let dir: URL = {
+        var u = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("messages", isDirectory: true)
+        try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
+        var v = URLResourceValues(); v.isExcludedFromBackup = true; try? u.setResourceValues(v)
+        return u
+    }()
+    private func file(_ n: String) -> URL { dir.appendingPathComponent(n.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "x") }
+    private func keep(_ d: Data, _ u: URL) { try? d.write(to: u, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) }
+
+    /* ------------------------------------------------------------ starting */
+    func start() async {
+        guard phase == .starting else { return }
+        guard Net.shared.server != nil else { phase = .connect; return }
+        // the list as it was last time, at once; then the conversations themselves
+        if let d = try? Data(contentsOf: dir.appendingPathComponent("list")), let l = try? JSONDecoder().decode(ListData.self, from: d) { list = l }
+        if let d = try? Data(contentsOf: dir.appendingPathComponent("look")), let l = try? JSONDecoder().decode(Look.self, from: d) { look = l }
+        if let d = try? Data(contentsOf: dir.appendingPathComponent("tags")), let t = try? JSONDecoder().decode([String: String].self, from: d) { tags = t }
+        let t = UserDefaults.standard.double(forKey: "last"); if t > 0 { last = Date(timeIntervalSince1970: t) }
+        phase = .ready
+        let dir = dir, names = Array(tags.keys)
+        let files: [(name: String, text: String)] = await Task.detached(priority: .userInitiated) {
+            names.compactMap { n in (try? String(contentsOf: dir.appendingPathComponent(n.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "x"), encoding: .utf8)).map { (n, $0) } }
+        }.value
+        let had = Set(files.map(\.name)); for n in names where !had.contains(n) { tags[n] = nil }      // to be fetched again
+        await Core.shared.tell("setLayout", .str(Prefs.shared.layout))
+        await Core.shared.setRead(UserDefaults.standard.string(forKey: "read") ?? "{}")
+        if !files.isEmpty { await Core.shared.load(files); await redraw(all: true) }
+        Outbox.shared.start()
+        follow()
+    }
+
+    /* ------------------------------------------------------------ staying up to date */
+    func follow() {
+        guard phase == .ready, loop == nil else { return }
+        loop = Task { await run(); loop = nil }
+        minute?.cancel(); minute = Task { while !Task.isCancelled { try? await Task.sleep(for: .seconds(60)); if !Task.isCancelled { await redraw() } } }
+    }
+    func pause() { loop?.cancel(); loop = nil; minute?.cancel(); minute = nil }
+    /// Tries again now, rather than when it next would.
+    func hurry() { guard phase == .ready, link == .offline else { return }; pause(); follow() }
+
+    private struct Entry: Decodable { var p: String, s: Int64, t: Int64; var tag: String { "\(s)-\(t)" } }
+    private struct Sync: Decodable { var at: Double?, laptop: Bool?, running: Bool?, send: [String: Bool]? }
+    private struct Listing: Decodable { var rev: String, files: [Entry]?, sync: Sync? }
+
+    private func run() async {
+        var hold = 0, tries = 0
+        while !Task.isCancelled {
+            do {
+                if link != .ok { link = tags.isEmpty ? .first : .checking }
+                let ok = try await once(hold)
+                if Task.isCancelled { return }
+                hold = ok ? 40 : 0; tries = 0
+                if !ok { try await Task.sleep(for: .seconds(4)) }
+            } catch is CancellationError { return } catch NetError.out { await forget(again: true); return } catch {
+                if Task.isCancelled { return }
+                link = .offline; hold = 0; tries += 1
+                try? await Task.sleep(for: .seconds(min(30, 3 * tries)))
+            }
+        }
+    }
+    /// Asks once. hold: how long the computer may wait for something new before it answers.
+    @discardableResult func once(_ hold: Int) async throws -> Bool {
+        let d = try await Net.shared.get("/api/list?have=\(rev)&wait=\(hold)", timeout: TimeInterval(hold + 20))
+        guard let j = try? JSONDecoder().decode(Listing.self, from: d) else { throw NetError.lost }
+        if let s = j.sync {
+            sync = SyncInfo(at: (s.at ?? 0) > 0 ? Date(timeIntervalSince1970: s.at! / 1000) : nil, running: s.running ?? true, laptop: s.laptop ?? false)
+            if s.send != ways { ways = s.send; await Core.shared.setSend((try? JSONEncoder().encode(s.send)).flatMap { String(data: $0, encoding: .utf8) } ?? "null"); bumpAll() }
+        }
+        var ok = true
+        if let l = j.files { ok = try await update(l) }
+        if Task.isCancelled { throw CancellationError() }
+        rev = ok ? j.rev : ""
+        last = Date(); UserDefaults.standard.set(last!.timeIntervalSince1970, forKey: "last")
+        if link != .ok { link = .ok; Outbox.shared.pump(); for f in seenLate { sayRead(f) } }
+        return ok
+    }
+    private func update(_ l: [Entry]) async throws -> Bool {
+        let want = Dictionary(l.map { ($0.p, $0.tag) }) { a, _ in a }
+        let todo = l.filter { tags[$0.p] != $0.tag }.sorted { ($0.p == "data/prefs.json" ? Int64.max : $0.t) > ($1.p == "data/prefs.json" ? Int64.max : $1.t) }
+        var missed = false
+        for part in stride(from: 0, to: todo.count, by: 8).map({ Array(todo[$0..<min($0 + 8, todo.count)]) }) {
+            let got: [(Entry, Data?)] = try await withThrowingTaskGroup(of: (Entry, Data?).self) { g in
+                for e in part { g.addTask { do { return (e, try await Net.shared.get(Net.path(e.p))) } catch NetError.said { return (e, nil) } } }
+                return try await g.reduce(into: []) { $0.append($1) }
+            }
+            try Task.checkCancellation()
+            var files: [(name: String, text: String)] = []
+            for (e, d) in got { guard let d, let s = String(data: d, encoding: .utf8) else { missed = true; continue }; keep(d, file(e.p)); tags[e.p] = e.tag; files.append((e.p, s)) }
+            await take(files, [])
+        }
+        let lost = tags.keys.filter { want[$0] == nil }
+        if !lost.isEmpty, !missed, l.contains(where: { $0.p.hasPrefix("data/Conversations/") }) {
+            for n in lost { try? FileManager.default.removeItem(at: file(n)); tags[n] = nil }
+            await take([], Array(lost))
+        }
+        if !todo.isEmpty || !lost.isEmpty, let d = try? JSONEncoder().encode(tags) { keep(d, dir.appendingPathComponent("tags")) }
+        return !missed
+    }
+    private func take(_ files: [(name: String, text: String)], _ lost: [String]) async {
+        guard !files.isEmpty || !lost.isEmpty else { return }
+        await Core.shared.load(files, gone: lost)
+        let prefs = files.contains { $0.name == "data/prefs.json" }
+        if prefs, let r: ReadState = await Core.shared.ask("tidyRead") { save(r) }
+        for n in files.map(\.name) + lost { if let c = Names.conv(n) { bump(c) } else if let d = Names.draft(n) { bump(d + ".md") } }
+        if prefs { bumpAll() }
+        await redraw(all: prefs)
+    }
+    func bump(_ f: String) { changed[f, default: 0] += 1 }
+    private func bumpAll() { bump("*") }
+    func tick(_ f: String) -> Int { changed[f, default: 0] + changed["*", default: 0] }
+
+    /* ------------------------------------------------------------ the list */
+    private struct ReadState: Codable { var read: [String: String] }
+    private func save(_ r: ReadState) { if let d = try? JSONEncoder().encode(r.read) { UserDefaults.standard.set(String(data: d, encoding: .utf8), forKey: "read") } }
+    func redraw(all: Bool = false) async {
+        if all, let l: Look = await Core.shared.ask("look") { if l != look { look = l; if let d = try? JSONEncoder().encode(l) { keep(d, dir.appendingPathComponent("look")) } } }
+        if let l: ListData = await Core.shared.ask("list"), l != list { withAnimation(.snappy(duration: 0.25)) { list = l }; if let d = try? JSONEncoder().encode(l) { keep(d, dir.appendingPathComponent("list")) }; Task { await Handout.shared.write() } }
+    }
+    func seen(_ f: String) async {
+        guard let r: ReadState = await Core.shared.ask("seen", .str(f)) else { return }
+        save(r); await redraw(); sayRead(f)
+    }
+    private func sayRead(_ f: String) { seenLate.remove(f); Task { do { try await Net.shared.post("/api/seen", ["file": .str(f)]) } catch { seenLate.insert(f) } } }
+    /// Tells the computer about something you've said about a conversation: whether it needs a reply, or hiding it.
+    func set(_ what: String, _ f: String, _ arg: JSONValue) async {
+        guard let b: [String: JSONValue] = await Core.shared.ask(what, .str(f), arg) else { return }
+        await redraw(); bump(f)
+        do { try await Net.shared.post("/api/set", b) } catch { say("That wasn’t saved: " + error.localizedDescription) }
+    }
+    func say(_ t: String) { withAnimation(.snappy) { toast = Toast(text: t) }; UIAccessibility.post(notification: .announcement, argument: t) }
+    /// Which conversation is on screen (nil: none; the app closed: off), so the web app doesn't notify you about it.
+    func front(_ f: String?, on: Bool = true) { Task { _ = try? await Net.shared.post("/api/front", ["on": .bool(on), "file": .str(f ?? "")]) } }
+
+    func open(_ f: String, at i: Int? = nil) { let p = Place(file: f, at: i); if path.last?.file == f, i == nil { return }; path = [p] }
+
+    /* ------------------------------------------------------------ leaving */
+    func connected() async { again = false; phase = .starting; await start() }
+    func forget(again: Bool) async {
+        pause()
+        let names = Array(tags.keys); await Core.shared.load([], gone: names)
+        try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil).forEach { try? FileManager.default.removeItem(at: $0) }
+        tags = [:]; rev = ""; list = ListData(); path = []; changed = [:]; last = nil; ways = nil; link = .checking
+        for k in ["read", "last", "typed", "out", "sizes"] { UserDefaults.standard.removeObject(forKey: k) }
+        Outbox.shared.clear(); await Media.shared.empty(); Handout.shared.clear(); Net.shared.set(nil)
+        self.again = again; phase = .connect
+    }
+    func disconnect() async { _ = try? await Net.shared.post("/api/unpair", [:], timeout: 8); await forget(again: false) }
+}
+
+struct Place: Hashable { var file: String, at: Int?; var id = UUID() }
+
+/// This phone's own choices.
+@MainActor @Observable final class Prefs {
+    static let shared = Prefs()
+    private let d = UserDefaults.standard
+    var size: Double { didSet { d.set(size, forKey: "size") } }
+    var layout: String { didSet { d.set(layout, forKey: "layout"); Task { await Core.shared.tell("setLayout", .str(layout)); await Store.shared.redraw(all: true); Store.shared.bump("*") } } }
+    var theme: String { didSet { d.set(theme, forKey: "theme") } }
+    var lock: Bool { didSet { d.set(lock, forKey: "lock") } }
+    var haptics: Bool { didSet { d.set(haptics, forKey: "haptics") } }
+    var rate: Double { didSet { d.set(rate, forKey: "rate") } }
+    private init() {
+        size = d.object(forKey: "size") as? Double ?? 17; layout = d.string(forKey: "layout") ?? ""; theme = d.string(forKey: "theme") ?? ""
+        lock = d.bool(forKey: "lock"); haptics = d.object(forKey: "haptics") as? Bool ?? true; rate = d.double(forKey: "rate")
+    }
+}
+
+@MainActor enum Buzz {
+    static func tap() { if Prefs.shared.haptics { UIImpactFeedbackGenerator(style: .light).impactOccurred() } }
+    static func thud() { if Prefs.shared.haptics { UIImpactFeedbackGenerator(style: .medium).impactOccurred() } }
+    static func tick() { if Prefs.shared.haptics { UISelectionFeedbackGenerator().selectionChanged() } }
+    static func good() { if Prefs.shared.haptics { UINotificationFeedbackGenerator().notificationOccurred(.success) } }
+    static func bad() { if Prefs.shared.haptics { UINotificationFeedbackGenerator().notificationOccurred(.warning) } }
+}
+
+/// What the widgets and the share sheet get: names, the last words, and small pictures. Nothing else leaves the app.
+@MainActor final class Handout {
+    static let shared = Handout()
+    private var busy = false, more = false
+    func write() async {
+        guard Shared.folder != nil else { return }
+        if busy { more = true; return }
+        busy = true; defer { busy = false }
+        repeat {
+            more = false
+            guard let w: WidgetData = await Core.shared.ask("widget"), let p: [SharePerson] = await Core.shared.ask("people") else { return }
+            Shared.write("widget.json", w); Shared.write("people.json", p)
+            for a in Set((w.online + w.recent).map(\.a) + p.prefix(30).map(\.a)) where !a.p.isEmpty {
+                guard let u = Shared.folder?.appendingPathComponent(Shared.pictureName(a)), !FileManager.default.fileExists(atPath: u.path), let i = await Media.shared.image(a.p, 180) else { continue }
+                try? i.jpegData(compressionQuality: 0.85)?.write(to: u, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            }
+        } while more
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+    func clear() { if let u = Shared.folder, let l = try? FileManager.default.contentsOfDirectory(at: u, includingPropertiesForKeys: nil) { for f in l where !f.hasDirectoryPath { try? FileManager.default.removeItem(at: f) } }; WidgetCenter.shared.reloadAllTimelines() }
+}

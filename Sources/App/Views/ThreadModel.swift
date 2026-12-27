@@ -1,0 +1,187 @@
+import SwiftUI
+
+/// One open conversation.
+@MainActor @Observable final class ThreadModel {
+    let file: String
+    var info: OpenInfo?
+    var rows: [Row] = []                 // oldest first
+    var far = false, atEnd = true, day = "", dayOn = false, flash: String?, busy = false
+    var held: Held?                      // the message whose menu is open
+    var sheet: Sheet?
+    var review: Reviewing?
+    var viewer: Viewing?
+    @ObservationIgnored weak var list: ThreadListView?
+    @ObservationIgnored private var from = 0, count = 0, new = -1, loading = false, again = false, started = false
+    @ObservationIgnored private var base: [Row] = []
+
+    struct Held: Equatable { var row: Row, frame: CGRect, info: Info? }
+    enum Sheet: Identifiable { case details, draft, find, date, info(Info), comment(Info), emoji(Info), words(String); var id: String { switch self { case .details: "details"; case .draft: "draft"; case .find: "find"; case .date: "date"; case .info(let i): "i" + i.id; case .comment(let i): "c" + i.id; case .emoji(let i): "e" + i.id; case .words: "words" } } }
+    struct Reviewing: Identifiable { let id = UUID(); var r: Review, only: Bool, way: String, quick: Bool, hasDraft: Bool, done: (Answer) -> Void }
+    enum Answer { case send, draft, no }
+    struct Viewing: Identifiable { let id = UUID(); var pics: [Pic], at: Int }
+
+    init(file: String) { self.file = file }
+    private let store = Store.shared, box = Outbox.shared, core = Core.shared
+    private var f: JSONValue { .str(file) }
+    var canReply: Bool { !(info?.way.isEmpty ?? true) }
+    var actions: RowActions { RowActions(jump: { [weak self] i in self?.jump(i) }, photo: { [weak self] a, r in self?.photo(a, r) }, out: { [weak self] id, a in self?.out(id, a) }, info: { [weak self] r in self?.hold(r, .zero) }) }
+
+    /* ------------------------------------------------------------ reading */
+    func start(at i: Int?) async {
+        guard !started else { return }; started = true
+        await refresh()
+        if let i { jump(i) }
+        await seen()
+        store.front(file)
+    }
+    func refresh() async {
+        if loading { again = true; return }
+        loading = true; defer { loading = false }
+        repeat {
+            again = false
+            await box.settle(file)
+            let typed = box[file]
+            guard let o: OpenInfo = await core.ask("open", f, typed.way.map { .str($0) } ?? .null) else { if store.list.total > 0 { store.path.removeAll { $0.file == file } }; return }
+            if count == 0 { from = max(0, o.count - 70); new = await core.ask("newAt", f) ?? -1; if new >= 0 { from = min(from, max(0, new - 20)) } }
+            // a long way back is open: the latest part first, the rest after it
+            let part = o.count - from > 900 && !base.isEmpty ? o.count - 300 : from
+            guard let late: [Row] = await core.ask("rows", f, .num(Double(part)), .num(Double(o.count)), .num(Double(new))) else { return }
+            if part > from { base = base.filter { ($0.i ?? -1) < part } + late; info = o; count = o.count; await draw(); if let all: [Row] = await core.ask("rows", f, .num(Double(from)), .num(Double(o.count)), .num(Double(new))) { base = all } } else { base = late }
+            info = o; count = o.count
+            await draw()
+        } while again
+    }
+    /// What's on its way goes under the last message.
+    func draw() async {
+        var l = base
+        for (k, x) in box.mine(file).enumerated() {
+            guard let p: PendingLook = await core.ask("pending", f, .str(x.text), .bool(x.md), .str(x.app)) else { continue }
+            var r = Row(); r.k = "o"; r.id = "o" + x.id; r.out = x.id; r.me = 1; r.b = p.b; r.j = p.j; r.p = p.p; r.a = p.a; r.s = p.s; r.lst = 1; r.st = x.state
+            r.fst = k == 0 && !(base.last?.k == "m" && base.last?.me == 1) ? 1 : 0
+            if x.reply != nil { r.re = Quote(i: -1, s: x.replyWho, t: [Run(t: x.replyWords)], f: "") }
+            r.t = x.state == "sent" ? "Sent by " + p.l : x.state == "failed" || x.state == "unsure" ? x.why : x.asked && store.link == .offline ? "Waiting for a connection…" : "Sending by " + p.l + "…"
+            l.append(r)
+        }
+        if l != rows { rows = l }
+    }
+    func older() {
+        guard !loading, !busy, from > 0, count > 0 else { return }
+        busy = true
+        Task {
+            let to = from, at = max(0, from - 140)
+            if let l: [Row] = await core.ask("rows", f, .num(Double(at)), .num(Double(to)), .num(Double(new))), from == to { base = l + base; from = at; await draw() }
+            busy = false
+        }
+    }
+    func jump(_ i: Int) {
+        Task {
+            let i = await core.ask("shown", f, .num(Double(i))) ?? i
+            if i < from + 15 {
+                busy = true; let at = max(0, i - 60)
+                if let l: [Row] = await core.ask("rows", f, .num(Double(at)), .num(Double(from)), .num(Double(new))) { base = l + base; from = at; await draw() }
+                busy = false
+            }
+            guard let r = base.last(where: { $0.i == i && ["m", "c", "s"].contains($0.k) }) ?? base.first(where: { ($0.i ?? -1) >= i }) else { return }
+            try? await Task.sleep(for: .milliseconds(60))      // (the list has the new rows by then)
+            list?.show(r.id); flash = r.id
+            try? await Task.sleep(for: .milliseconds(1300)); if flash == r.id { withAnimation { flash = nil } }
+        }
+    }
+    func toDate(_ d: Date) {
+        let s = d.formatted(.iso8601.year().month().day().timeZone(separator: .omitted)).prefix(10), c = Calendar.current.dateComponents([.year, .month, .day], from: d)
+        let day = c.year.map { String(format: "%04d-%02d-%02d", $0, c.month ?? 1, c.day ?? 1) } ?? String(s)
+        Task { if let r: OnDate = await core.ask("onDate", f, .str(day)) { jump(r.i); if r.exact == 0 { store.say("Nothing on that day. This is " + r.day) } } }
+    }
+    func seen() async { if atEnd || rows.isEmpty { await store.seen(file) } }
+    func reachedEnd() { Task { await store.seen(file) } }
+    func stop() { store.front(nil); Voice.shared.stop() }
+
+    private func photo(_ a: Att, _ r: Row) {
+        Task { if let l: [Pic] = await core.ask("pics", f) { let p = Array(l.reversed()); if let k = p.firstIndex(where: { $0.f == a.f && $0.i == r.i }) ?? p.firstIndex(where: { $0.f == a.f }) { viewer = Viewing(pics: p, at: k) } } }
+    }
+
+    /* ------------------------------------------------------------ one message */
+    func hold(_ r: Row, _ frame: CGRect) {
+        guard let i = r.i else { return }
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        Task { if let x: Info = await core.ask("info", f, .num(Double(i))) { if frame == .zero { sheet = .info(x) } else { withAnimation(.spring(duration: 0.32, bounce: 0.22)) { held = Held(row: r, frame: frame, info: x) } } } }
+    }
+    func reply(_ r: Row) { guard let i = r.i else { return }; Task { if let x: Info = await core.ask("info", f, .num(Double(i))), x.reply == 1 { reply(x) } } }
+    func reply(_ x: Info) {
+        var t = box[file]; t.re = ReplyTo(to: x.to, who: x.who, words: x.words, way: x.way, i: x.i)
+        if !x.way.isEmpty, x.way != "sms", info?.ways.contains(where: { $0.id == x.way && $0.ok == 1 }) == true { t.way = x.way }
+        withAnimation(.snappy(duration: 0.22)) { box[file] = t }
+        NotificationCenter.default.post(name: .write, object: file); Task { await refresh() }
+    }
+
+    /* ------------------------------------------------------------ sending */
+    private func ask(_ texts: [String], way: String, md: Bool, reacts: [(String, Int)], quick: Bool) async -> Answer {
+        guard let r: Review = await core.ask("review", f, .of(texts), .str(way), .arr(reacts.map { .obj(["emoji": .str($0.0), "i": .num(Double($0.1))]) }), .bool(md)) else { return .no }
+        if !r.long.isEmpty { store.say(r.long); return .no }
+        if r.online == 0 && r.cost == 0 { return .send }
+        return await withCheckedContinuation { c in review = Reviewing(r: r, only: texts.isEmpty, way: way, quick: quick, hasDraft: info?.draft != nil) { c.resume(returning: $0) } }
+    }
+    func send() async {
+        let t = box[file], text = t.t.trimmingCharacters(in: .whitespacesAndNewlines); guard !text.isEmpty, let way = info?.way, !way.isEmpty else { return }
+        guard await ask([text], way: way, md: false, reacts: [], quick: false) == .send else { return }
+        box.add(file, [text], way: way, md: false, reply: t.re, refs: [], count: count)
+        if box[file].t == t.t { box[file] = Typed(way: box[file].way) } else { box[file].re = nil }
+        Buzz.tap(); await draw(); list?.toEnd(true)
+    }
+    func sendDraft(_ d: Draft) async {
+        sheet = nil; try? await Task.sleep(for: .milliseconds(450))
+        let rx = d.reacts.filter { $0.can == 1 && $0.done == 0 && $0.i >= 0 }
+        guard !d.way.isEmpty || d.msgs.isEmpty, await ask(d.msgs.map(\.raw), way: d.way, md: d.md == 1, reacts: rx.map { ($0.id, $0.i) }, quick: false) == .send else { return }
+        for r in rx {      // its reactions go first
+            let a = await Asking.sure("react", file, ["app": .str(r.app), "to": r.to.map { .of($0) } ?? .null, "emoji": .str(r.id), "on": .bool(true), "inDraft": .bool(true)])
+            if a.state != "sent" { store.say("Stopped: \(r.e) didn’t go. \(a.why) The draft is as it was."); return }
+        }
+        if !d.msgs.isEmpty { box.add(file, d.msgs.map(\.raw), way: d.way, md: d.md == 1, reply: nil, refs: d.msgs.map { $0.re.isEmpty ? nil : $0.re }, count: count); await draw(); list?.toEnd(true) }
+        Buzz.tap()
+    }
+    private func out(_ id: String, _ a: String) {
+        switch a {
+        case "retry": box.retry(id)
+        case "again": box.sendAgain(id, count: count)
+        case "edit": if let x = box.out.first(where: { $0.id == id }) { box.drop(id); Task { box.put(file, x.md ? (await core.ask("review", f, .arr([.str(x.text)]), .str(x.app), .arr([]), .bool(true), as: Review.self)?.texts.first ?? x.text) : x.text); if let r = x.reply { box[file].re = ReplyTo(to: r, who: x.replyWho, words: x.replyWords, way: x.app, i: -1) }; NotificationCenter.default.post(name: .write, object: file) } }
+        default: box.drop(id)
+        }
+        Task { await draw(); await store.redraw() }
+    }
+
+    /* ------------------------------------------------------------ reactions */
+    /// straight: at once, even though there's a draft it could go in.
+    func react(_ x: Info, _ e: Emo, straight: Bool = false) async {
+        guard !x.react.isEmpty else { return }
+        let have = x.mine.contains(e.id)
+        if !straight, x.held.contains(e.id) { await hold(x, e, false); return }
+        if !straight, !have, x.hasDraft == 1 { await hold(x, e, true); return }
+        if !have { switch await ask([], way: x.react, md: false, reacts: [(e.id, x.i)], quick: true) { case .no: return; case .draft: await hold(x, e, true); return; case .send: break } }
+        // drawn at once; the computer's own copy follows
+        if let k = base.firstIndex(where: { $0.i == x.i && $0.k == "m" && $0.id == x.key }) {
+            var l = base[k].rx ?? []
+            if have { l = l.compactMap { var r = $0; if r.id == e.id { r.n -= 1; r.me = 0; return r.n > 0 ? r : nil }; return r } } else {
+                if x.react != "discord" { l = l.compactMap { var r = $0; if r.me == 1 { r.n -= 1; r.me = 0; return r.n > 0 ? r : nil }; return r } }
+                if let j = l.firstIndex(where: { $0.id == e.id }) { l[j].n += 1; l[j].me = 1; l[j].pend = 1 } else { l.append(Reaction(e: e.e, id: e.id, img: e.img, n: 1, me: 1, w: ["You"], pend: 1)) }
+            }
+            base[k].rx = l.isEmpty ? nil : l; await draw()
+        }
+        Buzz.tap()
+        let a = await Asking.sure("react", file, ["app": .str(x.react), "to": .of(x.to), "emoji": .str(e.id), "on": .bool(!have)])
+        if a.state != "sent" { Buzz.bad(); store.say((have ? "Still there. " : "Not reacted. ") + a.why); await refresh() }
+    }
+    /// Into the draft, or out of it: Messages on the computer changes it, as a new version.
+    func hold(_ x: Info, _ e: Emo, _ on: Bool) async {
+        let a = await Asking.sure("draft", file, ["messages": .arr([]), "react": .obj(["emoji": .str(e.id), "on": .bool(on), "to": .of(x.to)])])
+        store.say(a.state == "sent" ? (on ? "In the draft: it goes when you send it" : "Taken out of the draft") : "Not saved. " + a.why)
+    }
+    func keepDraft() async {
+        let t = box[file]; guard !t.t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        var ref: JSONValue = .null; if let r = t.re, r.i >= 0, let s: String = await core.ask("ref", f, .num(Double(r.i))) { ref = .str(s) }
+        store.say("Saving…")
+        let a = await Asking.sure("draft", file, ["messages": .arr([.str(t.t)]), "md": .bool(false), "replies": .arr([ref])])
+        if a.state == "sent" { if box[file].t == t.t { box[file] = Typed(way: t.way) }; Buzz.good(); store.say("Saved as a draft") } else { store.say("Not saved. " + a.why) }
+    }
+}
+
+extension Notification.Name { static let write = Notification.Name("write") }
