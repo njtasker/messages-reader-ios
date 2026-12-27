@@ -249,6 +249,13 @@ final class AppTests: XCTestCase {
         XCTAssertTrue(t.allElementsBoundByIndex.contains { $0.isHittable }, "it's behind the form")
         app.buttons["Close"].firstMatch.tap(); await rest(); shot("50-asks"); XCTAssertTrue(app.buttons["Discard"].firstMatch.waitForExistence(timeout: 5), "it doesn't ask")
     }
+    /// Several pictures in one message go together in a grid.
+    @MainActor func test34Grid() async throws {
+        start(); open("Aroha Ngata"); await rest(3); let p = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'message' AND label CONTAINS 'The walk, 4'")).firstMatch
+        for _ in 0..<5 where !(p.exists && p.isHittable) { app.collectionViews["thread"].swipeDown(); await rest(0.6) }
+        await rest(1.5); shot("52-grid"); XCTAssertTrue(p.isHittable); XCTAssertTrue(p.label.contains("The walk, 7")); XCTAssertLessThan(p.frame.height, 480, "one below the other")
+        p.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.52)).tap(); await rest(1.5); shot("52-open"); XCTAssertTrue(has("The walk, 4"))
+    }
     /// Someone's name, number, birthday and picture, in iOS's own form for a new contact.
     @MainActor func test33Contact() async throws {
         start(); open("Priya Raman"); app.navigationBars.buttons.matching(NSPredicate(format: "label CONTAINS 'Priya'")).firstMatch.tap(); await rest()

@@ -124,7 +124,16 @@ struct MessageView: View {
     }
 
     /* ------------------------------------------------------------ the same in both */
-    @ViewBuilder private var attachments: some View { if let l = row.at, !l.isEmpty { VStack(alignment: right ? .trailing : .leading, spacing: 5) { ForEach(Array(l.enumerated()), id: \.offset) { _, a in AttView(a: a, row: row, style: style, act: act) } } } }
+    /// Three pictures or more go together in a grid, rather than one below the other.
+    @ViewBuilder private var attachments: some View {
+        if let l = row.at, !l.isEmpty {
+            let pics = l.filter { $0.k == "image" || $0.k == "video" }, grid = pics.count > 2, rest = grid ? l.filter { $0.k != "image" && $0.k != "video" } : l
+            VStack(alignment: right ? .trailing : .leading, spacing: 5) {
+                if grid { PicGrid(l: pics, width: min(320, style.width * 0.76)) { act.photo($0, row) } }
+                ForEach(Array(rest.enumerated()), id: \.offset) { _, a in AttView(a: a, row: row, style: style, act: act) }
+            }
+        }
+    }
     /// Only a link: its card says it all.
     private var onlyCard: Bool { row.lo == 1 && style.links && (time == nil || !style.transcript) && !(row.b ?? []).contains { ($0.r ?? []).contains { $0.hl == 1 } } }
     @ViewBuilder private var links: some View { if style.links, let l = row.ln { ForEach(l, id: \.u) { LinkCard(l: $0, size: size) } } }
@@ -237,6 +246,36 @@ struct AttView: View {
         HStack(spacing: 10) { Image(systemName: icon).font(.title3).foregroundStyle(Theme.accent); VStack(alignment: .leading, spacing: 1) { Text(t).font(.subheadline).lineLimit(3); if !s.isEmpty { Text(s).font(.caption).foregroundStyle(Theme.dim) } } }
             .multilineTextAlignment(.leading).padding(.horizontal, 13).padding(.vertical, 10).background(Theme.card, in: .rect(cornerRadius: 14))
     }
+}
+
+struct PicGrid: View {
+    let l: [Att], width: CGFloat, open: (Att) -> Void
+    private var across: Int { l.count < 5 ? 2 : 3 }
+    private var side: CGFloat { ((width - CGFloat(across - 1) * 3) / CGFloat(across)).rounded(.down) }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            ForEach(Array(stride(from: 0, to: l.count, by: across)), id: \.self) { k in
+                HStack(spacing: 3) { ForEach(k..<min(k + across, l.count), id: \.self) { i in GridPicture(a: l[i], side: side).onTapGesture { open(l[i]) } } }
+            }
+        }.clipShape(.rect(cornerRadius: 16, style: .continuous))
+    }
+}
+struct GridPicture: View {
+    let a: Att, side: CGFloat
+    @Environment(\.displayScale) private var scale
+    @State private var i: UIImage? = nil
+    private var video: Bool { a.k == "video" }
+    private var most: CGFloat { video ? 1 : (side * scale * 1.5).rounded() }      // (filled, so the longer side is bigger)
+    var body: some View {
+        ZStack {
+            Theme.card
+            if let i = i ?? Media.shared.ready(a.f, most) { Image(uiImage: i).resizable().scaledToFill() }
+            if video { Image(systemName: "play.fill").font(.footnote).foregroundStyle(.white).padding(9).background(.black.opacity(0.45), in: .circle) }
+        }.frame(width: side, height: side).clipped().contentShape(.rect).accessibilityElement(children: .ignore).accessibilityLabel(a.ds ?? a.d).accessibilityAddTraits(.isButton)
+        .onChange(of: Store.shared.link) { _, s in if s == .ok, i == nil { Task { await load() } } }
+        .task { await load() }
+    }
+    private func load() async { i = video ? await Media.shared.still(a.f) : await Media.shared.image(a.f, most) }
 }
 
 struct FileView<C: View>: View {
