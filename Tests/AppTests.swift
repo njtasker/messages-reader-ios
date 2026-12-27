@@ -208,8 +208,11 @@ final class AppTests: XCTestCase {
         func middle() -> String { let y = l.frame.midY; return l.descendants(matching: .any).matching(identifier: "message").allElementsBoundByIndex.min { abs($0.frame.midY - y) < abs($1.frame.midY - y) }?.label ?? "" }
         let was = middle(); shot("47-before"); XCUIDevice.shared.orientation = .landscapeLeft; await rest(2.5); shot("47-sideways"); let there = l.descendants(matching: .any).matching(identifier: "message").allElementsBoundByIndex.contains { $0.label == was && $0.frame.midY > 0 && $0.frame.midY < l.frame.maxY }
         XCUIDevice.shared.orientation = .portrait; await rest(2.5); shot("47-upright"); XCTAssertTrue(there, "sideways lost the place")
-        l.pinch(withScale: 1.6, velocity: 1.5); shot("47-pinched"); await rest(1.5); shot("47-bigger")
+        func heights() -> [String: CGFloat] { Dictionary(l.descendants(matching: .any).matching(identifier: "message").allElementsBoundByIndex.map { ($0.label, $0.frame.height) }) { a, _ in a } }
+        let small = heights(); l.pinch(withScale: 1.6, velocity: 1.5); shot("47-pinched"); await rest(1.5); shot("47-bigger")
+        let large = heights(); var both = 0; for (t, h) in large { if let w = small[t] { both += 1; XCTAssertGreaterThan(h, w * 1.15, "still small: \(t)") } }; XCTAssertGreaterThan(both, 2)
         app.buttons["More"].firstMatch.tap(); app.buttons["Reading mode"].firstMatch.tap(); await rest(1.5); shot("47-reading"); XCTAssertFalse(app.buttons["send"].exists)
+        for (t, h) in heights() { if let w = small[t] { XCTAssertGreaterThan(h, w * 1.15, "still small when reading: \(t)") } }
         l.press(forDuration: 1); await rest(); XCTAssertFalse(app.buttons["Info"].exists, "holding did something"); app.buttons["leave-reading"].tap(); await rest(1.5); shot("47-left"); XCTAssertTrue(app.buttons["send"].exists)
     }
     /// Searching also looks in your own notes about people.

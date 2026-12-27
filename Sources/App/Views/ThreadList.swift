@@ -18,10 +18,12 @@ struct ThreadList: UIViewRepresentable {
 @MainActor final class ThreadListView: UIView, UICollectionViewDelegate, UIGestureRecognizerDelegate {
     let model: ThreadModel
     private var cv: UICollectionView!, data: UICollectionViewDiffableDataSource<Int, String>!
-    private var byID: [String: Row] = [:], order: [String] = [], style = RowStyle(), flash: String? = nil
+    private var byID: [String: Row] = [:], order: [String] = [], flash: String? = nil
+    private let live = RowsLook()
+    private var style: RowStyle { live.style }
     private let layout = RowLayout()
     private(set) var insets: EdgeInsets?
-    private var picked: Set<Int>?
+    private var picked: Set<Int>? { live.picked }
     private var times: [UILabel] = []
     private var swipe: (cell: UICollectionViewCell, row: Row, on: Bool)?, icon = UIImageView(image: UIImage(systemName: "arrowshape.turn.up.left.fill"))
     private var dayTask: Task<Void, Never>?, laidOut: CGFloat = 0
@@ -38,12 +40,7 @@ struct ThreadList: UIViewRepresentable {
         cv.accessibilityIdentifier = "thread"
         for e in [cv.topEdgeEffect, cv.bottomEdgeEffect] { e.isHidden = true }
         addSubview(cv)
-        let cell = UICollectionView.CellRegistration<RowCell, String> { [weak self] c, _, id in
-            guard let self, let r = byID[id] else { return }
-            let on = flash == id
-            c.contentConfiguration = UIHostingConfiguration { PickRow(on: self.picked.map { p in r.k == "m" ? p.contains(r.i ?? -1) : nil }, tap: { [weak self] in self?.model.pick(r.i) }) { RowView(row: r, style: self.style, act: self.model.actions, flash: on) }.frame(maxHeight: .infinity, alignment: .top).scaleEffect(x: 1, y: -1).ignoresSafeArea(edges: .vertical) }.margins(.all, 0).minSize(width: 0, height: 0)
-            c.backgroundConfiguration = .clear()
-        }
+        let cell = UICollectionView.CellRegistration<RowCell, String> { [weak self] c, _, id in self?.fill(c, id) }
         data = UICollectionViewDiffableDataSource(collectionView: cv) { $0.dequeueConfiguredReusableCell(using: cell, for: $1, item: $2) }
         icon.tintColor = .tintColor; icon.alpha = 0; icon.contentMode = .center; addSubview(icon)
 
@@ -52,6 +49,16 @@ struct ThreadList: UIViewRepresentable {
         let pinch = UIPinchGestureRecognizer(target: self, action: #selector(pinched)); pinch.delegate = self; cv.addGestureRecognizer(pinch)
     }
     required init?(coder: NSCoder) { fatalError() }
+
+    private func fill(_ c: UICollectionViewCell, _ id: String) {
+        guard let r = byID[id] else { return }
+        c.contentConfiguration = UIHostingConfiguration { LiveRow(row: r, live: live, act: model.actions, flash: flash == id, tap: { [weak self] in self?.model.pick(r.i) }).frame(maxHeight: .infinity, alignment: .top).scaleEffect(x: 1, y: -1).ignoresSafeArea(edges: .vertical) }.margins(.all, 0).minSize(width: 0, height: 0)
+        c.backgroundConfiguration = .clear()
+    }
+    /// iOS 27 sometimes leaves a row on the screen as it was, though asked to draw it again: so those are done here too.
+    private func refill(_ ids: Set<String>) {
+        for c in cv.visibleCells { if let p = cv.indexPath(for: c), let id = data.itemIdentifier(for: p), ids.contains(id) { fill(c, id) } }
+    }
 
     override func layoutSubviews() {
         super.layoutSubviews()
@@ -76,25 +83,25 @@ struct ThreadList: UIViewRepresentable {
         let restyled = s != style, flashed = f != flash, was = byID, before = order
         let next = Array(rows.reversed().map(\.id))
         if !restyled && !flashed && next == before && rows.allSatisfy({ was[$0.id] == $0 }) { return }
-        let end = atEnd, old = flash; style = s; flash = f
+        let end = atEnd, old = flash; flash = f; if restyled { live.style = s }
         byID = Dictionary(rows.map { ($0.id, $0) }) { a, _ in a }; order = next
         var snap = NSDiffableDataSourceSnapshot<Int, String>(); snap.appendSections([0]); snap.appendItems(next)
         let redo = restyled ? next.filter { was[$0] != nil } : next.filter { id in was[id].map { $0 != byID[id]! } ?? false || (flashed && was[id] != nil && (id == f || id == old)) }
         layout.forget(restyled ? nil : redo)
         snap.reconfigureItems(redo)
-        if before.isEmpty || restyled { UIView.performWithoutAnimation { data.apply(snap, animatingDifferences: false); cv.layoutIfNeeded() }; if end { toEnd(false) } else if let place { show(place) }; return }
-        if end { data.apply(snap, animatingDifferences: window != nil && !UIAccessibility.isReduceMotionEnabled && abs(next.count - before.count) < 12) { [weak self] in if let self, !cv.isTracking, !cv.isDecelerating { toEnd(true) } }; return }
+        if before.isEmpty || restyled { UIView.performWithoutAnimation { data.apply(snap, animatingDifferences: false); refill(Set(redo)); cv.layoutIfNeeded() }; if end { toEnd(false) } else if let place { show(place) }; return }
+        if end { data.apply(snap, animatingDifferences: window != nil && !UIAccessibility.isReduceMotionEnabled && abs(next.count - before.count) < 12) { [weak self] in if let self, !cv.isTracking, !cv.isDecelerating { toEnd(true) } }; refill(Set(redo)); return }
         // reading further up: what's on screen stays exactly where it is
         let mark = cv.indexPathsForVisibleItems.sorted().compactMap { p -> (String, CGFloat)? in guard let id = data.itemIdentifier(for: p), byID[id] != nil, let a = cv.layoutAttributesForItem(at: p) else { return nil }; return (id, a.frame.minY - cv.contentOffset.y) }.first
         UIView.performWithoutAnimation {
-            data.apply(snap, animatingDifferences: false); cv.layoutIfNeeded()
+            data.apply(snap, animatingDifferences: false); refill(Set(redo)); cv.layoutIfNeeded()
             if let mark, let p = data.indexPath(for: mark.0), let a = cv.layoutAttributesForItem(at: p) { let d = a.frame.minY - cv.contentOffset.y - mark.1; if abs(d) > 0.5 { cv.contentOffset.y += d } }
         }
     }
     func set(picked p: Set<Int>?) {
-        guard p != picked else { return }; let was = picked; picked = p
-        let l = cv.indexPathsForVisibleItems.compactMap { data.itemIdentifier(for: $0) }, all = (was == nil) != (p == nil)
-        var s = data.snapshot(); if all { layout.forget(nil) }; s.reconfigureItems(all ? s.itemIdentifiers : l.filter { id in byID[id]?.i.map { (was ?? []).contains($0) != (p ?? []).contains($0) } ?? false }); data.apply(s, animatingDifferences: false)
+        guard p != picked else { return }; let all = (picked == nil) != (p == nil); live.picked = p
+        guard all else { return }      // (the circles follow by themselves; only showing or hiding them changes how high the rows are)
+        var s = data.snapshot(); layout.forget(nil); s.reconfigureItems(s.itemIdentifiers); data.apply(s, animatingDifferences: false); refill(Set(s.itemIdentifiers))
     }
     func toEnd(_ animated: Bool) { cv.setContentOffset(CGPoint(x: 0, y: -cv.contentInset.top), animated: animated) }
     /// Brings a message to the middle. Rows above it are measured as they come into view, so it's checked again.
@@ -187,6 +194,18 @@ private extension UIEdgeInsets { var sides: UIEdgeInsets { UIEdgeInsets(top: 0, 
 final class FlatList: UICollectionView { override var safeAreaInsets: UIEdgeInsets { super.safeAreaInsets.sides } }
 
 /// Always measured at the list's own width: left to itself, a cell can answer for a wider one, and come out a line short.
+/// What every row looks at. A change here reaches all of them, wherever they are, without the list having to draw each one again.
+@MainActor @Observable final class RowsLook {
+    var style = RowStyle()
+    var picked: Set<Int>? = nil
+}
+struct LiveRow: View {
+    let row: Row, live: RowsLook, act: RowActions, flash: Bool, tap: () -> Void
+    var body: some View {
+        PickRow(on: live.picked.map { p in row.k == "m" ? p.contains(row.i ?? -1) : nil }, tap: tap) { RowView(row: row, style: live.style, act: act, flash: flash) }
+    }
+}
+
 final class RowCell: UICollectionViewCell {
     override var safeAreaInsets: UIEdgeInsets { super.safeAreaInsets.sides }
     override func preferredLayoutAttributesFitting(_ a: UICollectionViewLayoutAttributes) -> UICollectionViewLayoutAttributes {
