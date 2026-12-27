@@ -98,10 +98,21 @@ final class AppTests: XCTestCase {
         let m = app.collectionViews["thread"].descendants(matching: .any).matching(identifier: "message").allElementsBoundByIndex.last(where: { $0.isHittable })!
         m.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)).press(forDuration: 0.02, thenDragTo: m.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5)))
         XCTAssertTrue(app.buttons["Not a reply"].waitForExistence(timeout: 5)); await rest(); shot("12-reply")
+        let box = app.textFields["box"].exists ? app.textFields["box"] : app.textViews["box"]; box.typeText("Answering that"); app.buttons["send"].tap(); await rest(3); shot("12-replied")
+        let b = try await log().compactMap { $0["b"] as? [String: Any] }.last { $0["text"] as? String == "Answering that" }; XCTAssertFalse(((b?["reply"] as? [String: Any])?["date"] as? String ?? "").isEmpty, "it didn’t go as a reply")
     }
     @MainActor func test11Draft() async throws {
         start(); open("Maya Lindqvist"); app.buttons["draft"].tap(); await rest(1.5); shot("13-draft"); app.swipeUp(); await rest(0.7); shot("13-draft-down"); app.swipeDown()
         app.buttons["draft-edit"].tap(); let t = app.descendants(matching: .any)["draft-0"].firstMatch; XCTAssertTrue(t.waitForExistence(timeout: 5)); t.tap(); t.typeText(" yay"); shot("13-draft-edit"); app.swipeDown(); app.buttons["draft-save"].tap(); XCTAssertTrue(has("Version 3")); await rest(); shot("13-draft-saved")
+    }
+    /// Reacting while there's a draft goes into the draft; sending the draft sends its reaction first, then its messages, once each.
+    @MainActor func test20SendDraft() async throws {
+        start(); open("Maya Lindqvist"); await rest()
+        let m = message("soup recipe"); XCTAssertTrue(m.waitForExistence(timeout: 5)); m.press(forDuration: 0.6); await rest(); shot("22-draft-menu"); app.buttons["React ❤️"].firstMatch.tap(); XCTAssertTrue(has("In the draft")); await rest(1.5)
+        let none = try await sent("react", "❤️"); app.buttons["draft"].tap(); await rest(1.5); shot("22-draft-with-reaction"); app.buttons["draft-send"].tap()
+        let go = app.buttons["review-send"]; XCTAssertTrue(go.waitForExistence(timeout: 8)); shot("22-draft-review"); let r = expectation(for: NSPredicate(format: "enabled == true"), evaluatedWith: go); await fulfillment(of: [r], timeout: 40); go.tap(); await rest(7); shot("22-draft-sent")
+        let l = try await log().compactMap { $0["b"] as? [String: Any] }.filter { ["send", "react"].contains($0["kind"] as? String) && $0["file"] as? String == "Maya Lindqvist.md" }
+        XCTAssertEqual(l.compactMap { $0["kind"] as? String }.suffix(3), ["react", "send", "send"]); XCTAssertEqual(none, 0); XCTAssertEqual(Set(l.compactMap { $0["id"] as? String }).count, 3)
     }
     @MainActor func test12Search() async throws {
         start(); XCTAssertTrue(chat("Dad").waitForExistence(timeout: 20)); let s = app.searchFields.firstMatch; s.tap(); s.typeText("exam"); XCTAssertTrue(app.buttons["hit"].firstMatch.waitForExistence(timeout: 8)); shot("14-search"); app.buttons["hit"].firstMatch.tap(); await rest(2); shot("14-found")

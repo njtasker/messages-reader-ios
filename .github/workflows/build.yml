@@ -1,27 +1,26 @@
 name: build
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
     inputs:
-      newest: { description: "On the newest iOS", type: boolean, default: true }
+      mac: { description: "Which kind of Mac", type: choice, options: [xcode-27, macos-26, macos-15], default: xcode-27 }
+      app: { description: "Make the app file too", type: boolean, default: true }
 permissions:
   contents: read
 env:
-  DEVELOPER_DIR: ${{ inputs.newest && '/Applications/Xcode_27.3.app/Contents/Developer' || '/Applications/Xcode_26.3.app/Contents/Developer' }}
-  PHONE: ${{ inputs.newest && 'iPhone 18 Pro (' || 'iPhone 17 Pro (' }}
+  DEVELOPER_DIR: ${{ inputs.mac == 'xcode-27' && '/Applications/Xcode_27.3.app/Contents/Developer' || inputs.mac == 'macos-26' && '/Applications/Xcode_26.6.app/Contents/Developer' || '/Applications/Xcode_26.3.app/Contents/Developer' }}
+  PHONE: ${{ inputs.mac == 'xcode-27' && 'iPhone 18 Pro (' || 'iPhone 17 Pro (' }}
 jobs:
   # Macs can take a while to come free, so each one does a whole part by itself
-  build:
+  part:
     name: part ${{ matrix.part.n }}
-    runs-on: ${{ inputs.newest && 'xcode-27' || matrix.part.mac }}
+    runs-on: ${{ inputs.mac }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         part:
-          - { n: 1, mac: macos-15, tests: "test01Connect test02Read test12Search test16Find test03Bubbles test04Big test13Details test14Settings test15Voice test18Widgets" }
-          - { n: 2, mac: macos-15-intel, tests: "test05Send test06Review test07Fail test08Offline test09Menu test10Swipe test17Pick test11Draft test19Share" }
+          - { n: 1, tests: "test01Connect test02Read test12Search test16Find test03Bubbles test04Big test13Details test14Settings test15Voice test18Widgets" }
+          - { n: 2, tests: "test05Send test06Review test07Fail test08Offline test10Swipe test09Menu test17Pick test11Draft test20SendDraft test19Share" }
     steps:
       - uses: actions/checkout@v4
       - run: node core/test-core.js
@@ -34,7 +33,7 @@ jobs:
           unzip -q $RUNNER_TEMP/x.zip -d $RUNNER_TEMP && $RUNNER_TEMP/xcodegen/bin/xcodegen generate
       - name: Build
         run: |
-          xcodebuild build-for-testing -project Messages.xcodeproj -scheme Messages -destination "generic/platform=iOS Simulator" ARCHS=$(uname -m) -derivedDataPath build -quiet IDEBuildingContinueBuildingAfterErrors=YES > build.log 2>&1 && ok=1 || ok=0
+          xcodebuild build-for-testing -project Messages.xcodeproj -scheme Messages -destination "generic/platform=iOS Simulator" ARCHS=arm64 COMPILER_INDEX_STORE_ENABLE=NO -derivedDataPath build -quiet IDEBuildingContinueBuildingAfterErrors=YES > build.log 2>&1 && ok=1 || ok=0
           grep -E "^/.*(error:|warning: .*(deprecat|never|unused|unreachable))|FAILED" build.log | sed "s#$PWD/##" | sort -u | head -120 || true
           [ $ok = 1 ]
       - name: Test
@@ -57,9 +56,9 @@ jobs:
             out/*.log
           retention-days: 5
       - name: Make the app file
-        if: matrix.part.n == 1
+        if: inputs.app && matrix.part.n == 1
         run: |
-          xcodebuild build -project Messages.xcodeproj -scheme Messages -configuration Release -sdk iphoneos -destination "generic/platform=iOS" -derivedDataPath build CURRENT_PROJECT_VERSION=${{ github.run_number }} CODE_SIGNING_ALLOWED=NO -quiet > build.log 2>&1 || { grep -E "error:|FAILED" build.log | sort -u | head -20; exit 1; }
+          xcodebuild build -project Messages.xcodeproj -scheme Messages -configuration Release -sdk iphoneos -destination "generic/platform=iOS" -derivedDataPath build COMPILER_INDEX_STORE_ENABLE=NO CURRENT_PROJECT_VERSION=${{ github.run_number }} CODE_SIGNING_ALLOWED=NO -quiet > build.log 2>&1 || { grep -E "error:|FAILED" build.log | sort -u | head -20; exit 1; }
           A=build/Build/Products/Release-iphoneos/Messages.app
           # signed by nobody, but saying what the app needs: AltStore reads that when it signs it with your own account
           codesign -f -s - --entitlements Generated/Widgets.entitlements "$A/PlugIns/MessagesWidgets.appex"
@@ -68,5 +67,5 @@ jobs:
           for b in "$A" "$A"/PlugIns/*.appex; do codesign -d --entitlements - "$b" 2>/dev/null | grep -q application-groups; done
           mkdir -p out/Payload && cp -R "$A" out/Payload/ && cd out && zip -qry Messages.ipa Payload && ls -la Messages.ipa
       - uses: actions/upload-artifact@v4
-        if: matrix.part.n == 1
+        if: inputs.app && matrix.part.n == 1
         with: { name: Messages-ipa, path: out/Messages.ipa, retention-days: 30 }
