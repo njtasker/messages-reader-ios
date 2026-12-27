@@ -1,5 +1,6 @@
 import SwiftUI
 import AVFoundation
+import MediaPlayer
 
 /// One player for every recording.
 @MainActor @Observable final class Voice: NSObject, AVAudioPlayerDelegate {
@@ -34,10 +35,23 @@ import AVFoundation
     }
     private func play(_ p: AVAudioPlayer) {
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio); try? AVAudioSession.sharedInstance().setActive(true)
-        p.rate = Float(rate); p.play(); playing = true
+        p.rate = Float(rate); p.play(); playing = true; controls(); nowPlaying()
         tick?.cancel(); tick = Task { while !Task.isCancelled, let p = player, p.isPlaying { at = p.currentTime; try? await Task.sleep(for: .milliseconds(50)) } }
     }
-    func stop() { tick?.cancel(); player?.stop(); player = nil; playing = false; file = ""; busy = false }
+    /// Play, pause and skipping on the lock screen. It says only "Voice message": the lock screen can be seen by anyone.
+    @ObservationIgnored private var wired = false
+    private func controls() {
+        guard !wired else { return }; wired = true
+        let c = MPRemoteCommandCenter.shared()
+        c.playCommand.addTarget { [weak self] _ in Task { @MainActor in if let self, let p = self.player, !p.isPlaying { self.play(p) } }; return .success }
+        c.pauseCommand.addTarget { [weak self] _ in Task { @MainActor in if let self, let p = self.player, p.isPlaying { p.pause(); self.playing = false; self.nowPlaying() } }; return .success }
+        c.skipForwardCommand.preferredIntervals = [10]; c.skipBackwardCommand.preferredIntervals = [10]
+        c.skipForwardCommand.addTarget { [weak self] _ in Task { @MainActor in self?.skip(10) }; return .success }
+        c.skipBackwardCommand.addTarget { [weak self] _ in Task { @MainActor in self?.skip(-10) }; return .success }
+    }
+    private func skip(_ s: Double) { guard let p = player else { return }; p.currentTime = max(0, min(p.duration - 0.1, p.currentTime + s)); at = p.currentTime; nowPlaying() }
+    private func nowPlaying() { MPNowPlayingInfoCenter.default().nowPlayingInfo = player.map { [MPMediaItemPropertyTitle: "Voice message", MPMediaItemPropertyPlaybackDuration: $0.duration, MPNowPlayingInfoPropertyElapsedPlaybackTime: $0.currentTime, MPNowPlayingInfoPropertyPlaybackRate: $0.isPlaying ? rate : 0] } }
+    func stop() { MPNowPlayingInfoCenter.default().nowPlayingInfo = nil; tick?.cancel(); player?.stop(); player = nil; playing = false; file = ""; busy = false }
     func seek(_ f: String, _ x: Double) { if f == file, let p = player { p.currentTime = max(0, min(0.999, x)) * p.duration; at = p.currentTime } else { wants[f] = x } }
     func nextRate() { let i = Self.rates.firstIndex { $0 > rate + 0.01 }; Prefs.shared.rate = i.map { Self.rates[$0] } ?? 1; player?.rate = Float(rate) }
     nonisolated func audioPlayerDidFinishPlaying(_ p: AVAudioPlayer, successfully ok: Bool) {

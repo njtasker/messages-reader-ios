@@ -12,6 +12,8 @@ import SwiftUI
     var flash: String? = nil
     var busy = false
     var held: Held? = nil                      // the message whose menu is open
+    var finding: Finding?
+    var picked: Set<Int>?                // choosing several messages
     var sheet: Sheet? = nil
     var review: Reviewing? = nil
     var viewer: Viewing? = nil
@@ -24,6 +26,7 @@ import SwiftUI
     @ObservationIgnored private var started = false
     @ObservationIgnored private var base: [Row] = []
 
+    struct Finding: Equatable { var q: String, hits: [Hit], at: Int }
     struct Held: Equatable { var row: Row, frame: CGRect, info: Info? }
     enum Sheet: Identifiable { case details, draft, find, date, info(Info), comment(Info), emoji(Info), words(String); var id: String { switch self { case .details: "details"; case .draft: "draft"; case .find: "find"; case .date: "date"; case .info(let i): "i" + i.id; case .comment(let i): "c" + i.id; case .emoji(let i): "e" + i.id; case .words: "words" } } }
     struct Reviewing: Identifiable { let id = UUID(); var r: Review, only: Bool, way: String, quick: Bool, hasDraft: Bool, done: (Answer) -> Void }
@@ -33,6 +36,7 @@ import SwiftUI
     init(file: String) { self.file = file }
     private let store = Store.shared, box = Outbox.shared, core = Core.shared
     private var f: JSONValue { .str(file) }
+    private var mark: JSONValue { finding.map { .str($0.q) } ?? .null }
     var canReply: Bool { !(info?.way.isEmpty ?? true) }
     var actions: RowActions { RowActions(jump: { [weak self] i in self?.jump(i) }, photo: { [weak self] a, r in self?.photo(a, r) }, out: { [weak self] id, a in self?.out(id, a) }, info: { [weak self] r in self?.hold(r, .zero) }) }
 
@@ -55,8 +59,8 @@ import SwiftUI
             if count == 0 { from = max(0, o.count - 70); new = await core.ask("newAt", f) ?? -1; if new >= 0 { from = min(from, max(0, new - 20)) } }
             // a long way back is open: the latest part first, the rest after it
             let part = o.count - from > 900 && !base.isEmpty ? o.count - 300 : from
-            guard let late: [Row] = await core.ask("rows", f, .num(Double(part)), .num(Double(o.count)), .num(Double(new))) else { return }
-            if part > from { base = base.filter { ($0.i ?? -1) < part } + late; info = o; count = o.count; await draw(); if let all: [Row] = await core.ask("rows", f, .num(Double(from)), .num(Double(o.count)), .num(Double(new))) { base = all } } else { base = late }
+            guard let late: [Row] = await core.ask("rows", f, .num(Double(part)), .num(Double(o.count)), .num(Double(new)), mark) else { return }
+            if part > from { base = base.filter { ($0.i ?? -1) < part } + late; info = o; count = o.count; await draw(); if let all: [Row] = await core.ask("rows", f, .num(Double(from)), .num(Double(o.count)), .num(Double(new)), mark) { base = all } } else { base = late }
             info = o; count = o.count
             await draw()
         } while again
@@ -79,16 +83,22 @@ import SwiftUI
         busy = true
         Task {
             let to = from, at = max(0, from - 140)
-            if let l: [Row] = await core.ask("rows", f, .num(Double(at)), .num(Double(to)), .num(Double(new))), from == to { base = l + base; from = at; await draw() }
+            if let l: [Row] = await core.ask("rows", f, .num(Double(at)), .num(Double(to)), .num(Double(new)), mark), from == to { base = l + base; from = at; await draw() }
             busy = false
         }
     }
+    /* ------------------------------------------------------------ going through what was found, and choosing messages */
+    func find(_ x: Finding?) { let was = finding?.q; withAnimation(.snappy) { finding = x }; Task { if x?.q != was { await refresh() }; if let x, x.at < x.hits.count { jump(x.hits[x.at].i) } } }
+    func next(_ by: Int) { guard var x = finding, !x.hits.isEmpty else { return }; x.at = (x.at + by + x.hits.count) % x.hits.count; Buzz.tick(); find(x) }
+    func pick(_ i: Int?) { guard let i, picked != nil else { return }; Buzz.tick(); if picked!.contains(i) { picked!.remove(i) } else { picked!.insert(i) } }
+    func copyPicked() { let l = (picked ?? []).sorted(); guard !l.isEmpty else { return }; Task { if let t: String = await core.ask("copy", f, .of(l)) { UIPasteboard.general.string = t; store.say(l.count == 1 ? "Copied" : "\(l.count) messages copied") }; withAnimation(.snappy) { picked = nil } } }
+
     func jump(_ i: Int) {
         Task {
             let i = await core.ask("shown", f, .num(Double(i))) ?? i
             if i < from + 15 {
                 busy = true; let at = max(0, i - 60)
-                if let l: [Row] = await core.ask("rows", f, .num(Double(at)), .num(Double(from)), .num(Double(new))) { base = l + base; from = at; await draw() }
+                if let l: [Row] = await core.ask("rows", f, .num(Double(at)), .num(Double(from)), .num(Double(new)), mark) { base = l + base; from = at; await draw() }
                 busy = false
             }
             guard let r = base.last(where: { $0.i == i && ["m", "c", "s"].contains($0.k) }) ?? base.first(where: { ($0.i ?? -1) >= i }) else { return }

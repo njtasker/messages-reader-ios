@@ -7,9 +7,6 @@ on:
       newest: { description: "On the newest iOS", type: boolean, default: true }
 permissions:
   contents: read
-concurrency:
-  group: build-${{ github.ref }}
-  cancel-in-progress: true
 env:
   DEVELOPER_DIR: ${{ inputs.newest && '/Applications/Xcode_27.3.app/Contents/Developer' || '/Applications/Xcode_26.6.app/Contents/Developer' }}
   PHONE: ${{ inputs.newest && 'iPhone 18 Pro (' || 'iPhone 17 Pro (' }}
@@ -71,6 +68,7 @@ jobs:
             out/crash
           retention-days: 5
   app:
+    needs: build
     runs-on: ${{ inputs.newest && 'xcode-27' || 'macos-26' }}
     timeout-minutes: 30
     steps:

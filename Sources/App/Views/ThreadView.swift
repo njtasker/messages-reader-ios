@@ -9,12 +9,12 @@ struct ThreadView: View {
 
     var body: some View {
         GeometryReader { g in
-            ThreadList(model: m, rows: m.rows, style: RowStyle(look: store.look, size: prefs.size, width: g.size.width, group: m.info?.g == 1), insets: g.safeAreaInsets, flash: m.flash).ignoresSafeArea()
+            ThreadList(model: m, rows: m.rows, picked: m.picked, style: RowStyle(look: store.look, size: prefs.size, width: g.size.width, group: m.info?.g == 1), insets: g.safeAreaInsets, flash: m.flash).ignoresSafeArea()
                 .overlay { if m.rows.isEmpty, m.info != nil { ContentUnavailableView("No messages yet", systemImage: "bubble.left.and.bubble.right") } }
         }
         .background(Color(.systemBackground))
         .overlay(alignment: .top) { if m.dayOn, !m.day.isEmpty { Text(m.day).font(.footnote.weight(.semibold)).padding(.horizontal, 13).padding(.vertical, 6).glassEffect(.regular, in: .capsule).padding(.top, 6).transition(.opacity.combined(with: .move(edge: .top))).allowsHitTesting(false) } }
-        .safeAreaInset(edge: .bottom, spacing: 0) { Composer(m: m) }
+        .safeAreaInset(edge: .bottom, spacing: 0) { if m.picked != nil { PickBar(m: m) } else if m.finding != nil { FindBar(m: m) } else { Composer(m: m) } }
         .overlay(alignment: .bottomTrailing) { if m.far { Button { Buzz.tap(); m.list?.toEnd(true) } label: { Image(systemName: "chevron.down").font(.system(size: 17, weight: .semibold)).frame(width: 44, height: 44) }.glassEffect(.regular.interactive(), in: .circle).padding(.trailing, 14).padding(.bottom, 76).transition(.scale.combined(with: .opacity)).accessibilityLabel("Latest messages") } }
         .animation(.snappy(duration: 0.2), value: m.far)
         .overlay { if m.busy && m.rows.isEmpty { ProgressView() } }
@@ -40,7 +40,7 @@ struct ThreadView: View {
             switch s {
             case .details: DetailsView(file: place.file, jump: { m.sheet = nil; m.jump($0) })
             case .draft: DraftView(m: m)
-            case .find: FindView(file: place.file) { m.sheet = nil; m.jump($0) }
+            case .find: FindView(file: place.file) { m.sheet = nil; m.find($0) }
             case .date: DateView(file: place.file, first: m.info?.first ?? "") { m.sheet = nil; m.toDate($0) }
             case .info(let i): InfoView(i: i)
             case .comment(let i): CommentView(file: place.file, i: i)
@@ -59,6 +59,28 @@ struct ThreadView: View {
                 VStack(alignment: .leading, spacing: 0) { Text(i.n).font(.headline).lineLimit(1); if !i.sub.isEmpty { Text(i.sub).font(.caption2).foregroundStyle(Theme.dim).lineLimit(1) } }
             }
         }.padding(.horizontal, 8).padding(.vertical, 3).contentShape(.capsule)
+    }
+}
+
+/// Going through what was found: newest first, up for earlier.
+struct FindBar: View {
+    let m: ThreadModel
+    var body: some View {
+        if let x = m.finding {
+            HStack(spacing: 4) {
+                Text("“\(x.q)”").fontWeight(.semibold).lineLimit(1); Text("\(x.at + 1) of \(x.hits.count)").monospacedDigit().foregroundStyle(Theme.dim).lineLimit(1).layoutPriority(1); Spacer(minLength: 0)
+                b("chevron.up", "Earlier") { m.next(1) }; b("chevron.down", "Later") { m.next(-1) }; b("xmark", "Done searching") { m.find(nil) }
+            }.font(.subheadline).padding(.leading, 18).padding(.trailing, 6).frame(height: 52).glassEffect(.regular, in: .capsule).padding(.horizontal, 12).padding(.vertical, 4)
+        }
+    }
+    private func b(_ i: String, _ t: String, _ f: @escaping () -> Void) -> some View { Button(action: f) { Image(systemName: i).font(.system(size: 16, weight: .semibold)).frame(width: 42, height: 44).contentShape(.rect) }.buttonStyle(.plain).accessibilityLabel(t) }
+}
+struct PickBar: View {
+    let m: ThreadModel
+    private var n: Int { m.picked?.count ?? 0 }
+    var body: some View {
+        HStack { Button("Cancel") { withAnimation(.snappy) { m.picked = nil } }; Spacer(); Text(n == 0 ? "Choose messages" : "\(n) chosen").foregroundStyle(Theme.dim); Spacer(); Button("Copy") { m.copyPicked() }.fontWeight(.semibold).disabled(n == 0) }
+            .padding(.horizontal, 20).frame(height: 52).glassEffect(.regular, in: .capsule).padding(.horizontal, 12).padding(.vertical, 4)
     }
 }
 
@@ -169,6 +191,7 @@ struct MessageMenu: View {
         if !x.text.isEmpty { l.append(Item(t: "Copy", icon: "doc.on.doc") { UIPasteboard.general.string = x.text; Store.shared.say("Copied") }); l.append(Item(t: "Select words", icon: "selection.pin.in.out") { m.sheet = .words(x.text) }) }
         if let u = x.links.first { l.append(Item(t: "Copy link", icon: "link") { UIPasteboard.general.string = u; Store.shared.say("Copied") }) }
         if x.comment == 1 { l.append(Item(t: "Comment", icon: "text.bubble") { m.sheet = .comment(x) }) }
+        if let i = held.row.i, held.row.k == "m" { l.append(Item(t: "Select more", icon: "checkmark.circle") { withAnimation(.snappy) { m.picked = [i] } }) }
         l.append(Item(t: "Info", icon: "info.circle") { m.sheet = .info(x) })
         return l
     }

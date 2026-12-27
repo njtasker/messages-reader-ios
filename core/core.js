@@ -269,7 +269,9 @@ const Core = (function () {
     return { k: 'c', id: m.key, i: m.i, t: (x.missed ? 'Missed ' + (x.video ? 'video ' : '') + 'call' : (x.video ? 'Video call' : 'Call') + (x.ended ? ' ended' : '')) + (len ? ' · ' + dur(len) : ''), miss: x.missed ? 1 : 0, vid: x.video ? 1 : 0, tm: D.time(m.time, m.approx), sum: m.summary ? m.summary.text : '', at: m.attachments.map(att), cm: n };
   }
   /** messages[from … to), with the headings between them */
-  function rows(f, from, to, fresh) {
+  /** q: words to highlight */
+  function rows(f, from, to, fresh, q) { if (q && q.trim().length > 1) D.setMark(reOf(q)); try { return rows1(f, from, to, fresh); } finally { D.setMark(null); } }
+  function rows1(f, from, to, fresh) {
     const c = get(f); if (!c) return [];
     const ms = c.messages, out = [], skip = (m) => c._twinSkip.has(m.uid) || c._callSkip.has(m.uid);
     const near = (i, step) => { for (let j = i + step; j >= 0 && j < ms.length; j += step) if (!skip(ms[j])) return ms[j]; return null; };
@@ -365,6 +367,16 @@ const Core = (function () {
     const from = Math.max(0, x.at - 40), m = x.c.messages[x.i], s = x.t;
     return { f: x.c.file, i: x.i, n: name ? D.nameOf(x.c) : D.who(x.c, m.sender), a: avatarOf(name ? x.c : { file: x.c.file, meta: x.c.meta }), t: D.short(m), who: name && m.sender !== 'System' ? D.who(x.c, m.sender) : '', b: (from ? '…' : '') + s.slice(from, x.at), h: s.slice(x.at, x.at + x.n), z: s.slice(x.at + x.n, x.at + 140) };
   }
+  /** Several messages as plain words, to paste somewhere else. */
+  function copy(f, is) {
+    const c = get(f), out = []; let d = '', s = '';
+    for (const i of is.slice().sort((a, b) => a - b)) {
+      const m = c && c.messages[i]; if (!m) continue; const t = D.plain(c, m) || m.attachments.map((a) => '[' + a.kind + (a.desc ? ': ' + a.desc : '') + ']').join('\n'); if (!t) continue;
+      if (m.date !== d) { out.push((out.length ? '\n' : '') + D.day(m.date)); d = m.date; s = ''; }
+      const who = m.sender === 'System' ? '' : D.who(c, m.sender); out.push((who && who !== s ? who + (m.time ? ' (' + D.time(m.time, m.approx) + ')' : '') + ': ' : '') + t); s = who;
+    }
+    return is.length === 1 ? D.plain(c, c.messages[is[0]]) : out.join('\n');
+  }
   function search(q) {
     if (!q.trim()) return { people: [], hits: [], more: 0 };
     const re = reOf(q), cs = S.convs.slice().sort(newest);
@@ -433,7 +445,7 @@ const Core = (function () {
   }
   const people = () => S.convs.filter((c) => c.messages.length && !hidden(c)).sort(newest).map((c) => ({ f: c.file, n: D.nameOf(c), a: avatarOf(c), w: way(c) ? 1 : 0, k: [c.meta.nickname, c.meta.first_name, c.meta.surname].filter(Boolean).join(' ') }));
 
-  const api = { setPrefs, setLayout, look, load, drop, loadDraft, dropDraft, ready, setSend, setRead, list, seen, tidyRead, replyMenu, mark, hide, open, newAt, rows, shown, onDate, days, info, emojis, oneEmoji, review, settle, pending, search, find, details, pics, links, activity, draft, escapeMd, ref, widget, people };
+  const api = { setPrefs, setLayout, look, load, drop, loadDraft, dropDraft, ready, setSend, setRead, list, seen, tidyRead, replyMenu, mark, hide, open, newAt, rows, shown, onDate, days, info, emojis, oneEmoji, review, settle, pending, search, find, copy, details, pics, links, activity, draft, escapeMd, ref, widget, people };
   /** The one way in for Swift: a name and its arguments as JSON. → JSON */
   function call(name, args) { const r = api[name].apply(null, args ? JSON.parse(args) : []); return r === undefined ? 'null' : JSON.stringify(r); }
   return Object.assign({ call, blocksOf }, api);

@@ -4,13 +4,13 @@ import UIKit
 /// The messages of a conversation. The list is upside down (and each row turned back), so it opens at the latest message and
 /// adding earlier ones never moves what you're reading.
 struct ThreadList: UIViewRepresentable {
-    let model: ThreadModel, rows: [Row], style: RowStyle, insets: EdgeInsets, flash: String?
+    let model: ThreadModel, rows: [Row], picked: Set<Int>?, style: RowStyle, insets: EdgeInsets, flash: String?
 
     func makeUIView(context: Context) -> ThreadListView { let v = ThreadListView(model: model); model.list = v; return v }
     func updateUIView(_ v: ThreadListView, context: Context) {
         let moving = context.transaction.animation != nil
         if moving, v.insets != nil { UIView.animate(withDuration: 0.3, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction, .curveEaseOut]) { v.set(insets: insets) } } else { v.set(insets: insets) }
-        v.set(rows: rows, style: style, flash: flash)
+        v.set(picked: picked); v.set(rows: rows, style: style, flash: flash)
     }
     static func dismantleUIView(_ v: ThreadListView, coordinator: ()) { v.model.list = nil }
 }
@@ -19,7 +19,8 @@ struct ThreadList: UIViewRepresentable {
     let model: ThreadModel
     private var cv: UICollectionView!, data: UICollectionViewDiffableDataSource<Int, String>!
     private var byID: [String: Row] = [:], order: [String] = [], style = RowStyle(), flash: String? = nil
-    private(set) var insets: EdgeInsets? = nil
+    private(set) var insets: EdgeInsets?
+    private var picked: Set<Int>?, times: [UILabel] = [] = nil
     private var swipe: (cell: UICollectionViewCell, row: Row, on: Bool)?, icon = UIImageView(image: UIImage(systemName: "arrowshape.turn.up.left.fill"))
     private var dayTask: Task<Void, Never>?, laidOut: CGFloat = 0
 
@@ -37,7 +38,7 @@ struct ThreadList: UIViewRepresentable {
         let cell = UICollectionView.CellRegistration<UICollectionViewCell, String> { [weak self] c, _, id in
             guard let self, let r = byID[id] else { return }
             let on = flash == id
-            c.contentConfiguration = UIHostingConfiguration { RowView(row: r, style: self.style, act: self.model.actions, flash: on).scaleEffect(x: 1, y: -1) }.margins(.all, 0).minSize(width: 0, height: 0)
+            c.contentConfiguration = UIHostingConfiguration { PickRow(on: self.picked.map { p in r.k == "m" ? p.contains(r.i ?? -1) : nil }, tap: { [weak self] in self?.model.pick(r.i) }) { RowView(row: r, style: self.style, act: self.model.actions, flash: on) }.scaleEffect(x: 1, y: -1) }.margins(.all, 0).minSize(width: 0, height: 0)
             c.backgroundConfiguration = .clear()
         }
         data = UICollectionViewDiffableDataSource(collectionView: cv) { $0.dequeueConfiguredReusableCell(using: cell, for: $1, item: $2) }
@@ -85,6 +86,11 @@ struct ThreadList: UIViewRepresentable {
             if let mark, let p = data.indexPath(for: mark.0), let a = cv.layoutAttributesForItem(at: p) { let d = a.frame.minY - cv.contentOffset.y - mark.1; if abs(d) > 0.5 { cv.contentOffset.y += d } }
         }
     }
+    func set(picked p: Set<Int>?) {
+        guard p != picked else { return }; let was = picked; picked = p
+        let l = cv.indexPathsForVisibleItems.compactMap { data.itemIdentifier(for: $0) }, all = (was == nil) != (p == nil)
+        var s = data.snapshot(); s.reconfigureItems(all ? s.itemIdentifiers : l.filter { id in byID[id]?.i.map { (was ?? []).contains($0) != (p ?? []).contains($0) } ?? false }); data.apply(s, animatingDifferences: false)
+    }
     func toEnd(_ animated: Bool) { cv.setContentOffset(CGPoint(x: 0, y: -cv.contentInset.top), animated: animated) }
     /// Brings a message to the middle. Rows above it are measured as they come into view, so it's checked again.
     func show(_ id: String) {
@@ -117,11 +123,16 @@ struct ThreadList: UIViewRepresentable {
     }
     override func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
         guard let p = g as? UIPanGestureRecognizer else { return true }
-        let v = p.velocity(in: self); guard v.x > 0, v.x > abs(v.y) * 1.6, p.location(in: self).x > 26, let (_, r) = rowAt(p) else { return false }
+        guard picked == nil else { return false }
+        let v = p.velocity(in: self); if v.x < 0, -v.x > abs(v.y) * 1.8 { return true }
+        guard v.x > 0, v.x > abs(v.y) * 1.6, p.location(in: self).x > 26, let (_, r) = rowAt(p) else { return false }
         return r.k == "m" && r.sch != 1 && r.none == nil && model.canReply
     }
     @objc private func panned(_ g: UIPanGestureRecognizer) {
         switch g.state {
+        case .began where g.velocity(in: self).x < 0: peek()
+        case .changed where !times.isEmpty: let d = min(0, max(-78, g.translation(in: self).x * 0.8)); for c in cv.visibleCells { c.contentView.transform = CGAffineTransform(translationX: d, y: 0) }
+        case .ended where !times.isEmpty, .cancelled where !times.isEmpty: unpeek()
         case .began: if let (c, r) = rowAt(g) { swipe = (c, r, false); icon.frame = CGRect(x: 6, y: 0, width: 34, height: 34); icon.center.y = convert(c.bounds, from: c).midY }
         case .changed:
             guard var s = swipe else { return }
@@ -135,8 +146,26 @@ struct ThreadList: UIViewRepresentable {
             if s.on, g.state == .ended { model.reply(s.row) }
         }
     }
+    /// Swiping left shows when each message was sent.
+    private func peek() {
+        for p in cv.indexPathsForVisibleItems { guard let id = data.itemIdentifier(for: p), let r = byID[id], r.k == "m", let t = r.tm, !t.isEmpty, let c = cv.cellForItem(at: p) else { continue }
+            let l = UILabel(); l.text = t; l.font = .systemFont(ofSize: 12); l.textColor = .secondaryLabel; l.textAlignment = .center; l.adjustsFontSizeToFitWidth = true; l.transform = CGAffineTransform(scaleX: 1, y: -1); l.frame = CGRect(x: c.contentView.bounds.width + 4, y: c.contentView.bounds.midY - 10, width: 70, height: 20); c.contentView.addSubview(l); times.append(l) }
+        if !times.isEmpty { Buzz.tick() }
+    }
+    private func unpeek() { let l = times; times = []; UIView.animate(withDuration: 0.3, delay: 0, usingSpringWithDamping: 0.85, initialSpringVelocity: 0) { for c in self.cv.visibleCells { c.contentView.transform = .identity } } completion: { _ in l.forEach { $0.removeFromSuperview() } } }
     @objc private func held(_ g: UILongPressGestureRecognizer) {
-        guard g.state == .began, let (c, r) = rowAt(g), r.k == "m" || r.k == "c" || r.k == "s" else { return }
+        guard g.state == .began, picked == nil, let (c, r) = rowAt(g), r.k == "m" || r.k == "c" || r.k == "s" else { return }
         Buzz.thud(); model.hold(r, c.convert(c.bounds, to: nil))
+    }
+}
+
+/// A row while choosing several: a circle beside it, and a tap anywhere chooses it.
+struct PickRow<C: View>: View {
+    let on: Bool??, tap: () -> Void, row: C
+    init(on: Bool??, tap: @escaping () -> Void, @ViewBuilder row: () -> C) { self.on = on; self.tap = tap; self.row = row() }
+    var body: some View {
+        if let on {
+            HStack(spacing: 0) { Image(systemName: on == true ? "checkmark.circle.fill" : "circle").font(.title3).foregroundStyle(on == true ? Color.accentColor : Theme.dim).opacity(on == nil ? 0 : 1).frame(width: 34).padding(.leading, 8); row.allowsHitTesting(false) }.contentShape(.rect).onTapGesture { if on != nil { tap() } }.accessibilityAddTraits(on == true ? .isSelected : [])
+        } else { row }
     }
 }

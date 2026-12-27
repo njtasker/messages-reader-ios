@@ -154,14 +154,14 @@ struct DateView: View {
 struct HitText: View { let h: Hit; var body: some View { Text("\(h.who.isEmpty ? Text("") : Text(h.who + ": "))\(Text(h.b))\(Text(h.h).fontWeight(.bold).foregroundStyle(Theme.text))\(Text(h.z))").font(.subheadline).foregroundStyle(Theme.dim).lineLimit(2) } }
 
 struct FindView: View {
-    let file: String, go: (Int) -> Void
+    let file: String, go: (ThreadModel.Finding) -> Void
     @State private var q = ""
     @State private var hits: [Hit] = []
     @State private var asked = ""
     @FocusState private var on: Bool
     var body: some View {
         List {
-            if !hits.isEmpty { Section(hits.count == 200 ? "The latest 200" : "\(hits.count) found") { ForEach(hits, id: \.i) { h in Button { go(h.i) } label: { VStack(alignment: .leading, spacing: 3) { HStack { Text(h.n).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text); Spacer(); Text(h.t).font(.caption).foregroundStyle(Theme.dim) }; HitText(h: h) } } } } }
+            if !hits.isEmpty { Section(hits.count == 200 ? "The latest 200" : "\(hits.count) found") { ForEach(Array(hits.enumerated()), id: \.element.i) { k, h in Button { go(.init(q: asked, hits: hits, at: k)) } label: { VStack(alignment: .leading, spacing: 3) { HStack { Text(h.n).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text); Spacer(); Text(h.t).font(.caption).foregroundStyle(Theme.dim) }; HitText(h: h) } } } } }
         }.listStyle(.plain).overlay { if asked.count > 1, hits.isEmpty { ContentUnavailableView.search(text: asked) } }
             .searchable(text: $q, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search this conversation").searchFocused($on)
             .task(id: q) { try? await Task.sleep(for: .milliseconds(160)); if Task.isCancelled { return }; let l: [Hit] = await Core.shared.ask("find", .str(file), .str(q)) ?? []; if !Task.isCancelled { hits = l; asked = q } }
