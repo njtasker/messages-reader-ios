@@ -385,7 +385,32 @@ const Core = (function () {
     if (q.trim().length > 1) { for (const c of cs) hits = hits.concat(find1(c, re, 60)); const k = (x) => { const m = x.c.messages[x.i]; return (m.date || '') + (m.time || ''); }; hits.sort((a, b) => (k(a) < k(b) ? 1 : -1)); }
     return { people: people.slice(0, 12).map(row), hits: hits.slice(0, 100).map((x) => hit(x, true)), more: hits.length > 100 ? 1 : 0 };
   }
-  function find(f, q) { const c = get(f); return c && q.trim().length > 1 ? find1(c, reOf(q), 200).map((x) => hit(x, false)) : []; }
+  /* The PC's filters: who sent it and what's in it, with words or without. */
+  const FIND_KINDS = [['pictures', 'Pictures'], ['videos', 'Videos'], ['voice', 'Voice messages'], ['links', 'Links'], ['files', 'Files'], ['calls', 'Calls'], ['reacted', 'With a reaction'], ['replies', 'Replies'], ['comments', 'With a comment'], ['edited', 'Edited'], ['deleted', 'Deleted']];
+  function hasKind(c, m, k) {
+    const at = (x) => m.attachments.some((a) => D.kindOf(a) === x);
+    switch (k) {
+      case 'pictures': return at('image'); case 'videos': return at('video'); case 'voice': return at('audio') && m.sender !== 'System'; case 'files': return at('file'); case 'links': return /https?:\/\//i.test(m.text || '');
+      case 'calls': return m.sender === 'System' && /^📞/.test(m.text || '') && !c._callSkip.has(m.uid); case 'reacted': return m.reactions.length > 0; case 'replies': return m.replyTo != null || !!m.replyRaw; case 'comments': return (m.comments || []).length > 0;
+      case 'edited': return !!m.edited || (m.history || []).length > 0; case 'deleted': return !!m.deleted || !!m.unsent; default: return true;
+    }
+  }
+  /** What there is to choose from here: only what this conversation has. */
+  function filters(f) {
+    const c = get(f); if (!c) return null; const n = new Map();
+    for (const m of c.messages) if (m.sender !== 'System' && !c._twinSkip.has(m.uid)) n.set(m.sender, (n.get(m.sender) || 0) + 1);
+    return { who: [...n.keys()].sort((a, b) => (b === 'Me') - (a === 'Me') || n.get(b) - n.get(a)).map((id) => ({ id, t: id === 'Me' ? 'You' : D.who(c, id) })), kinds: FIND_KINDS.filter(([k]) => c.messages.some((m) => hasKind(c, m, k))).map(([id, t]) => ({ id, t })) };
+  }
+  function find(f, q, who, kind) {
+    const c = get(f), words = (q || '').trim(); if (!c || (words.length < 2 && !who && !kind)) return [];
+    const re = words.length > 1 ? reOf(words) : null, t = hay(c), out = [];
+    for (let i = t.length - 1; i >= 0 && out.length < 300; i--) {
+      const m = c.messages[i]; if (c._twinSkip.has(m.uid) || (who && m.sender !== who) || (kind && !hasKind(c, m, kind))) continue;
+      if (!re) { out.push(hit({ c, i, at: 0, n: 0, t: t[i] || (m.unsent ? 'Unsent' : 'Attachment') }, false)); continue; }
+      re.lastIndex = 0; const x = re.exec(t[i]); if (x) out.push(hit({ c, i, at: x.index, n: x[0].length, t: t[i] }, false));
+    }
+    return out;
+  }
 
   /* ------------------------------------------------------------ details */
   const text = (t) => blocksOf(D.text(String(t || '')).replace(/\n/g, '<br>'));
@@ -445,7 +470,7 @@ const Core = (function () {
   }
   const people = () => S.convs.filter((c) => c.messages.length && !hidden(c)).sort(newest).map((c) => ({ f: c.file, n: D.nameOf(c), a: avatarOf(c), w: way(c) ? 1 : 0, k: [c.meta.nickname, c.meta.first_name, c.meta.surname].filter(Boolean).join(' ') }));
 
-  const api = { setPrefs, setLayout, look, load, drop, loadDraft, dropDraft, ready, setSend, setRead, list, seen, tidyRead, replyMenu, mark, hide, open, newAt, rows, shown, onDate, days, info, emojis, oneEmoji, review, settle, pending, search, find, copy, details, pics, links, activity, draft, escapeMd, ref, widget, people };
+  const api = { setPrefs, setLayout, look, load, drop, loadDraft, dropDraft, ready, setSend, setRead, list, seen, tidyRead, replyMenu, mark, hide, open, newAt, rows, shown, onDate, days, info, emojis, oneEmoji, review, settle, pending, search, find, filters, copy, details, pics, links, activity, draft, escapeMd, ref, widget, people };
   /** The one way in for Swift: a name and its arguments as JSON. → JSON */
   function call(name, args) { const r = api[name].apply(null, args ? JSON.parse(args) : []); return r === undefined ? 'null' : JSON.stringify(r); }
   return Object.assign({ call, blocksOf }, api);

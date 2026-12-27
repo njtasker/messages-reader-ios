@@ -156,15 +156,31 @@ struct HitText: View { let h: Hit; var body: some View { Text("\(h.who.isEmpty ?
 struct FindView: View {
     let file: String, go: (ThreadModel.Finding) -> Void
     @State private var q = ""
+    @State private var who = ""
+    @State private var kind = ""
     @State private var hits: [Hit] = []
-    @State private var asked = ""
+    @State private var asked: [String]?
+    @State private var f = Filters()
     @FocusState private var on: Bool
+    private var want: [String] { [q, who, kind] }
+    private var name: String { let l = [q.trimmingCharacters(in: .whitespaces).isEmpty ? "" : "“\(q)”", f.kinds.first { $0.id == kind }?.t ?? "", f.who.first { $0.id == who }.map { "from " + ($0.t == "You" ? "you" : $0.t) } ?? ""].filter { !$0.isEmpty }; return l.joined(separator: " ") }
     var body: some View {
         List {
-            if !hits.isEmpty { Section(hits.count == 200 ? "The latest 200" : "\(hits.count) found") { ForEach(Array(hits.enumerated()), id: \.element.i) { k, h in Button { go(.init(q: asked, hits: hits, at: k)) } label: { VStack(alignment: .leading, spacing: 3) { HStack { Text(h.n).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text); Spacer(); Text(h.t).font(.caption).foregroundStyle(Theme.dim) }; HitText(h: h) } }.accessibilityIdentifier("find-hit") } } }
-        }.listStyle(.plain).overlay { if asked.count > 1, hits.isEmpty { ContentUnavailableView.search(text: asked) } }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    Menu { Picker("From", selection: $who) { Text("Anyone").tag(""); ForEach(f.who) { Text($0.t).tag($0.id) } } } label: { chip(f.who.first { $0.id == who }.map { "From " + ($0.t == "You" ? "you" : $0.t) } ?? "Anyone", !who.isEmpty, true) }
+                    ForEach(f.kinds) { k in Button { Buzz.tick(); kind = kind == k.id ? "" : k.id } label: { chip(k.t, kind == k.id, false) }.buttonStyle(.plain).accessibilityAddTraits(kind == k.id ? .isSelected : []) }
+                }.padding(.horizontal, 16)
+            }.listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 8, trailing: 0)).listRowSeparator(.hidden)
+            if !hits.isEmpty { Text(hits.count == 300 ? "The latest 300" : "\(hits.count) found").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.dim).listRowSeparator(.hidden) }
+            ForEach(Array(hits.enumerated()), id: \.element.i) { k, h in Button { go(.init(q: q.trimmingCharacters(in: .whitespaces), name: name, hits: hits, at: k)) } label: { VStack(alignment: .leading, spacing: 3) { HStack { Text(h.n).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text); Spacer(); Text(h.t).font(.caption).foregroundStyle(Theme.dim) }; HitText(h: h) } }.accessibilityIdentifier("find-hit") }
+        }.listStyle(.plain).overlay { if asked == want, hits.isEmpty, q.count > 1 || !who.isEmpty || !kind.isEmpty { ContentUnavailableView("Nothing found", systemImage: "magnifyingglass") } }
             .searchable(text: $q, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search this conversation").searchFocused($on)
-            .task(id: q) { try? await Task.sleep(for: .milliseconds(160)); if Task.isCancelled { return }; let l: [Hit] = await Core.shared.ask("find", .str(file), .str(q)) ?? []; if !Task.isCancelled { hits = l; asked = q } }
+            .task { f = await Core.shared.ask("filters", .str(file)) ?? f }
+            .task(id: want) { let w = want; try? await Task.sleep(for: .milliseconds(160)); if Task.isCancelled { return }; let l: [Hit] = await Core.shared.ask("find", .str(file), .str(q), .str(who), .str(kind)) ?? []; if !Task.isCancelled { hits = l; asked = w } }
             .bar("Search").onAppear { on = true }
+    }
+    private func chip(_ t: String, _ on: Bool, _ menu: Bool) -> some View {
+        HStack(spacing: 4) { Text(t); if menu { Image(systemName: "chevron.down").font(.caption2.weight(.bold)) } }.font(.subheadline.weight(.medium)).foregroundStyle(on ? Color.white : Theme.text).padding(.horizontal, 13).padding(.vertical, 7).background(on ? Theme.solid : Theme.card, in: .capsule)
     }
 }

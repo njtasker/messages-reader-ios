@@ -125,6 +125,7 @@ final class AppTests: XCTestCase {
     @MainActor func test16Find() async throws {
         start(); open("Maya Lindqvist"); app.buttons["More"].firstMatch.tap(); app.buttons["Search"].firstMatch.tap(); let s = app.searchFields.firstMatch; XCTAssertTrue(s.waitForExistence(timeout: 5)); s.tap(); s.typeText("exam"); await rest(1.2); shot("18-find"); app.buttons["find-hit"].firstMatch.tap(); await rest(1.8); shot("18-found")
         XCTAssertTrue(app.buttons["Earlier"].exists); app.buttons["Earlier"].tap(); await rest(1.2); shot("18-found-earlier"); app.buttons["Done searching"].tap(); await rest(0.7); XCTAssertTrue(app.buttons["send"].exists)
+        app.buttons["More"].firstMatch.tap(); app.buttons["Search"].firstMatch.tap(); let v = app.buttons["Voice messages"].firstMatch; XCTAssertTrue(v.waitForExistence(timeout: 5)); v.tap(); await rest(1.2); shot("18-find-voice"); XCTAssertTrue(app.buttons["find-hit"].firstMatch.exists)
     }
     @MainActor func test17Pick() async throws {
         start(layout: "bubbles"); open("Dad"); await rest()

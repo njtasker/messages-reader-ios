@@ -78,7 +78,7 @@ struct FindBar: View {
     var body: some View {
         if let x = m.finding {
             HStack(spacing: 4) {
-                Text("“\(x.q)”").fontWeight(.semibold).lineLimit(1); Text("\(x.at + 1) of \(x.hits.count)").monospacedDigit().foregroundStyle(Theme.dim).lineLimit(1).layoutPriority(1); Spacer(minLength: 0)
+                Text(x.name).fontWeight(.semibold).lineLimit(1); Text("\(x.at + 1) of \(x.hits.count)").monospacedDigit().foregroundStyle(Theme.dim).lineLimit(1).layoutPriority(1); Spacer(minLength: 0)
                 b("chevron.up", "Earlier") { m.next(1) }; b("chevron.down", "Later") { m.next(-1) }; b("xmark", "Done searching") { m.find(nil) }
             }.font(.subheadline).padding(.leading, 18).padding(.trailing, 6).frame(height: 52).glassEffect(.regular, in: .capsule).padding(.horizontal, 12).padding(.vertical, 4)
         }

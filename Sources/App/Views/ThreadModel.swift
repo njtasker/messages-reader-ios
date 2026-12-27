@@ -26,7 +26,7 @@ import SwiftUI
     @ObservationIgnored private var started = false
     @ObservationIgnored private var base: [Row] = []
 
-    struct Finding: Equatable { var q: String, hits: [Hit], at: Int }
+    struct Finding: Equatable { var q: String, name = "", hits: [Hit], at: Int }
     struct Held: Equatable { var row: Row, frame: CGRect, info: Info? }
     enum Sheet: Identifiable { case details, draft, find, date, info(Info), comment(Info), emoji(Info), words(String); var id: String { switch self { case .details: "details"; case .draft: "draft"; case .find: "find"; case .date: "date"; case .info(let i): "i" + i.id; case .comment(let i): "c" + i.id; case .emoji(let i): "e" + i.id; case .words: "words" } } }
     struct Reviewing: Identifiable { let id = UUID(); var r: Review, only: Bool, way: String, quick: Bool, hasDraft: Bool, done: (Answer) -> Void }
@@ -44,7 +44,7 @@ import SwiftUI
     /// q: the words searched for in every conversation, to go through them here.
     func start(at i: Int?, _ q: String?) async {
         guard !started else { return }; started = true
-        if let i, let q, let l: [Hit] = await core.ask("find", f, .str(q)), let k = l.firstIndex(where: { $0.i == i }) { finding = Finding(q: q, hits: l, at: k) }
+        if let i, let q, let l: [Hit] = await core.ask("find", f, .str(q)), let k = l.firstIndex(where: { $0.i == i }) { finding = Finding(q: q, name: "“\(q)”", hits: l, at: k) }
         await refresh()
         if let i { jump(i) }
         await seen()
