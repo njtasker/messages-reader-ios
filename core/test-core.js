@@ -37,6 +37,7 @@ if (!real) {
   const raw = fs.readFileSync(path.join(data, 'Conversations', 'Maya Lindqvist.md'), 'utf8'), ex = call('excerpt', raw, 14), all = (t) => (t.match(/^\*\*[^*\n]+\*\*/gm) || []).length;
   ok('a copy of the last days', ex.startsWith('---') && ex.includes('## Notes: My thoughts') && ex.includes('Only the messages from') && all(ex) >= 60 && all(ex) < 200 && raw.endsWith(ex.slice(-400).replace(/\r/g, '')) && call('excerpt', raw, 0).length > ex.length * 3 && call('excerpt', fs.readFileSync(path.join(data, 'Conversations', 'Dad.md'), 'utf8'), 14).startsWith('---'));
   const A = call('activity', 'Maya Lindqvist.md'); ok('activity', A.facts.length >= 6 && A.facts.every((x) => x.v && !/NaN|undefined/.test(x.v)) && A.back.length > 0 && A.back.every((b) => b.n > 0)); console.log('  ' + A.facts.map((x) => x.k + ': ' + x.v).join(' | '), A.back.map((b) => b.t + ': ' + b.n).join(', '));
+  ok('pictures by month', call('pics', 'Maya Lindqvist.md').every((p) => /^[A-Z][a-z]+ 20\d\d$/.test(p.m)) && call('pics', 'Maya Lindqvist.md').length > 0);
   ok('files', call('files', 'Maya Lindqvist.md').length === 1 && call('details', 'Maya Lindqvist.md').files === 1);
   const text = (r) => r.b.map((b) => (b.b ? b.b : [b]).map((x) => x.r.map((y) => y.t).join('')).join('|')).join('|');
   ok('online people first', list.online.length === 3 && list.online[0].n === 'Jonas Weber'); ok('hidden after 90 days', list.away.length === 1); ok('unread', list.unread === 3); ok('nudge', list.nudge && list.nudge.f === 'Jonas Weber.md');

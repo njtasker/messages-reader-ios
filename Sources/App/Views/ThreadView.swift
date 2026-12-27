@@ -3,6 +3,8 @@ import SwiftUI
 struct ThreadView: View {
     let place: Place
     @State private var m: ThreadModel
+    /// How tall the message box is, with the draft above it.
+    @State private var below: CGFloat = 60
     @Environment(\.scenePhase) private var scene
     private let store = Store.shared, prefs = Prefs.shared
     init(place: Place) { self.place = place; _m = State(initialValue: ThreadModel(file: place.file)) }
@@ -56,7 +58,7 @@ struct ThreadView: View {
         }
         .background(Color(.systemBackground))
         .overlay(alignment: .top) { pills }
-        .safeAreaInset(edge: .bottom, spacing: 0) { bottom }
+        .safeAreaInset(edge: .bottom, spacing: 0) { bottom.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { below = $0 } }
         .overlay(alignment: .bottomTrailing) { corner }
         .overlay { sizing }
         .toolbarVisibility(m.plain ? .hidden : .automatic, for: .navigationBar).statusBarHidden(m.plain).persistentSystemOverlays(m.plain ? .hidden : .automatic)
@@ -71,7 +73,7 @@ struct ThreadView: View {
     @ViewBuilder private var bottom: some View { if !m.plain { Group { if m.picked != nil { PickBar(m: m) } else if m.finding != nil { FindBar(m: m) } else { Composer(m: m) } }.background { EdgeFade(up: false).padding(.top, -22).ignoresSafeArea() } } }
     @ViewBuilder private var corner: some View {
         if m.plain { Button { m.read(false) } label: { Image(systemName: "xmark").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.dim).frame(width: 44, height: 44) }.glassEffect(.regular.interactive(), in: .circle).opacity(0.7).padding(.trailing, 14).accessibilityLabel("Leave reading mode").accessibilityIdentifier("leave-reading") }
-        if m.far && !m.plain { Button { Buzz.tap(); m.list?.toEnd(true) } label: { Image(systemName: "chevron.down").font(.system(size: 17, weight: .semibold)).frame(width: 44, height: 44) }.glassEffect(.regular.interactive(), in: .circle).padding(.trailing, 14).padding(.bottom, 76).transition(.scale.combined(with: .opacity)).accessibilityLabel("Latest messages") }
+        if m.far && !m.plain { Button { Buzz.tap(); m.list?.toEnd(true) } label: { Image(systemName: "chevron.down").font(.system(size: 17, weight: .semibold)).frame(width: 44, height: 44) }.glassEffect(.regular.interactive(), in: .circle).padding(.trailing, 14).padding(.bottom, below + 10).transition(.scale.combined(with: .opacity)).accessibilityLabel("Latest messages") }
     }
     @ViewBuilder private var sizing: some View { if let n = m.sizeNow { Text("Text size \(n)").font(.headline).padding(.horizontal, 20).padding(.vertical, 12).glassEffect(.regular, in: .capsule).allowsHitTesting(false).transition(.opacity) } }
     private var who: some View {

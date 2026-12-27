@@ -73,12 +73,26 @@ struct GalleryView: View {
     let file: String, jump: (Int) -> Void
     @State private var l: [Pic] = []
     @State private var view: ThreadModel.Viewing? = nil
+    @State private var q = ""
+    private struct Month: Identifiable { var id: String, l: [Pic] }
+    private var shown: [Pic] { q.blank ? l : l.filter { $0.d.localizedStandardContains(q) || $0.who.localizedStandardContains(q) } }
+    private var months: [Month] { shown.reduce(into: []) { a, p in let m = p.m ?? ""; if a.last?.id == m { a[a.count - 1].l.append(p) } else { a.append(Month(id: m, l: [p])) } } }
     var body: some View {
-        ScrollView { LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 2)], spacing: 2) { ForEach(l) { p in
-            Color.clear.aspectRatio(1, contentMode: .fit).overlay { Tile(p: p) }.clipped().contentShape(.rect).onTapGesture { let r = Array(l.reversed()); view = .init(pics: r, at: r.firstIndex(of: p) ?? 0) }.accessibilityLabel("\(p.v == 1 ? "Video" : "Photo") from \(p.who), \(p.t)").accessibilityAddTraits(.isButton).accessibilityIdentifier("tile")
-        } } }
+        ScrollView {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 2)], spacing: 2) {
+                ForEach(months) { m in
+                    Section { ForEach(m.l) { p in square(p) } } header: { Text(m.id).font(.headline).padding(.horizontal, 14).padding(.top, 16).padding(.bottom, 6).frame(maxWidth: .infinity, alignment: .leading).accessibilityAddTraits(.isHeader) }
+                }
+            }
+        }
+        .overlay { if !q.blank, shown.isEmpty { ContentUnavailableView.search(text: q) } }
+        .searchable(text: $q, prompt: "What’s in it, or who sent it")
         .navigationTitle("Photos and videos").navigationBarTitleDisplayMode(.inline).task { l = await Core.shared.ask("pics", .str(file)) ?? [] }
         .fullScreenCover(item: $view) { v in ViewerView(pics: v.pics, at: v.at) { i in view = nil; jump(i) } }
+    }
+    private func square(_ p: Pic) -> some View {
+        Color.clear.aspectRatio(1, contentMode: .fit).overlay { Tile(p: p) }.clipped().contentShape(.rect).onTapGesture { let r = Array(shown.reversed()); view = .init(pics: r, at: r.firstIndex(of: p) ?? 0) }
+            .accessibilityLabel("\(p.v == 1 ? "Video" : "Photo") from \(p.who), \(p.t)").accessibilityAddTraits(.isButton).accessibilityIdentifier("tile")
     }
 }
 struct Tile: View {

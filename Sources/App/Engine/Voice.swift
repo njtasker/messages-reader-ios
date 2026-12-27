@@ -44,14 +44,23 @@ import MediaPlayer
         guard !wired else { return }; wired = true
         let c = MPRemoteCommandCenter.shared()
         c.playCommand.addTarget { [weak self] _ in Task { @MainActor in if let self, let p = self.player, !p.isPlaying { self.play(p) } }; return .success }
-        c.pauseCommand.addTarget { [weak self] _ in Task { @MainActor in if let self, let p = self.player, p.isPlaying { p.pause(); self.playing = false; self.nowPlaying() } }; return .success }
+        c.pauseCommand.addTarget { [weak self] _ in Task { @MainActor in self?.pause() }; return .success }
         c.skipForwardCommand.preferredIntervals = [10]; c.skipBackwardCommand.preferredIntervals = [10]
         c.skipForwardCommand.addTarget { [weak self] _ in Task { @MainActor in self?.skip(10) }; return .success }
         c.skipBackwardCommand.addTarget { [weak self] _ in Task { @MainActor in self?.skip(-10) }; return .success }
+        // a call or an alarm stops it; so does unplugging the headphones, rather than carrying on through the speaker
+        let n = NotificationCenter.default
+        n.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] x in if x.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt == AVAudioSession.InterruptionType.began.rawValue { Task { @MainActor in self?.pause() } } }
+        n.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] x in if x.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue { Task { @MainActor in self?.pause() } } }
     }
+    private func pause() { guard let p = player, playing else { return }; p.pause(); playing = false; at = p.currentTime; nowPlaying() }
     private func skip(_ s: Double) { guard let p = player else { return }; p.currentTime = max(0, min(p.duration - 0.1, p.currentTime + s)); at = p.currentTime; nowPlaying() }
     private func nowPlaying() { MPNowPlayingInfoCenter.default().nowPlayingInfo = player.map { [MPMediaItemPropertyTitle: "Voice message", MPMediaItemPropertyPlaybackDuration: $0.duration, MPNowPlayingInfoPropertyElapsedPlaybackTime: $0.currentTime, MPNowPlayingInfoPropertyPlaybackRate: $0.isPlaying ? rate : 0] } }
-    func stop() { MPNowPlayingInfoCenter.default().nowPlayingInfo = nil; tick?.cancel(); player?.stop(); player = nil; playing = false; file = ""; busy = false }
+    func stop() {
+        // a long one carries on from there next time
+        if let p = player, p.duration > 90, p.currentTime > 10, p.currentTime < p.duration - 10 { wants[file] = p.currentTime / p.duration }
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil; tick?.cancel(); player?.stop(); player = nil; playing = false; file = ""; busy = false
+    }
     func seek(_ f: String, _ x: Double) { if f == file, let p = player { p.currentTime = max(0, min(0.999, x)) * p.duration; at = p.currentTime } else { wants[f] = x } }
     func nextRate() { let i = Self.rates.firstIndex { $0 > rate + 0.01 }; Prefs.shared.rate = i.map { Self.rates[$0] } ?? 1; player?.rate = Float(rate) }
     nonisolated func audioPlayerDidFinishPlaying(_ p: AVAudioPlayer, successfully ok: Bool) {

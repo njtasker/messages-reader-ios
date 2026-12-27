@@ -468,8 +468,8 @@ const Core = (function () {
       photos: F.photoList(m), groups: c.notes.map((n) => n.name), notes: c.notes.filter((n) => n.entries.length || n.desc).map((n) => ({ n: n.name, d: n.desc || '', e: n.entries.map((e) => ({ t: e.title || (e.date ? D.day(e.date) : 'Note'), d: e.title && e.date ? D.day(e.date) : '', b: text(e.text) })) })), pics: pics(f).length, links: links(f).length, files: files(f).length };
   }
   function pics(f) {
-    const c = get(f), out = []; if (!c) return out;
-    for (let i = c.messages.length - 1; i >= 0; i--) { const m = c.messages[i]; if (c._twinSkip.has(m.uid)) continue; for (const a of m.attachments) { const k = D.kindOf(a); if (k === 'image' || k === 'video') out.push({ f: a.file, i, v: k === 'video' ? 1 : 0, who: D.who(c, m.sender), t: [D.day(m.date), D.time(m.time, m.approx)].filter(Boolean).join(', '), d: (a.description && a.description.text) || a.desc || '' }); } }
+    const c = get(f), out = [], mo = new Map(), month = (d) => { const k = (d || '').slice(0, 7); if (!mo.has(k)) mo.set(k, k ? new Date(k + '-15T12:00').toLocaleDateString('en-NZ', { month: 'long', year: 'numeric' }) : 'No date'); return mo.get(k); }; if (!c) return out;
+    for (let i = c.messages.length - 1; i >= 0; i--) { const m = c.messages[i]; if (c._twinSkip.has(m.uid)) continue; for (const a of m.attachments) { const k = D.kindOf(a); if (k === 'image' || k === 'video') out.push({ f: a.file, i, m: month(m.date), v: k === 'video' ? 1 : 0, who: D.who(c, m.sender), t: [D.day(m.date), D.time(m.time, m.approx)].filter(Boolean).join(', '), d: (a.description && a.description.text) || a.desc || '' }); } }
     return out;
   }
   /** Voice messages, recordings of calls, and files: the newest first. */
