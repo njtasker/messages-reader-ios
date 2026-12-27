@@ -181,7 +181,7 @@ final class AppTests: XCTestCase {
         app.buttons["Latest messages"].firstMatch.tap(); XCTAssertTrue(has("hello from the top of the mountain", 10)); shot("34-end")
         app.buttons["More"].firstMatch.tap(); app.buttons["Search"].firstMatch.tap(); let q = app.searchFields.firstMatch; XCTAssertTrue(q.waitForExistence(timeout: 5)); q.tap(); q.typeText("umbrella"); let h = app.buttons["find-hit"].firstMatch
         timed("finding a word in it", 6) { h.waitForExistence(timeout: 15) }; await rest(0.5); shot("35-find"); app.swipeUp(velocity: .fast); app.swipeUp(velocity: .fast); let far = app.buttons.matching(identifier: "find-hit").allElementsBoundByIndex.last { $0.isHittable && $0.frame.maxY < 520 }; XCTAssertNotNil(far); far?.tap()      // (not one half behind the keyboard)
-       ; await rest(3); shot("36-found")
+        await rest(3); shot("36-found")
         app.buttons["Done searching"].tap(); await rest(); app.navigationBars.buttons.element(boundBy: 0).tap(); await rest(1.5); let s = app.searchFields.firstMatch; s.tap(); s.typeText("kettle"); timed("searching everything", 6) { app.buttons["hit"].firstMatch.waitForExistence(timeout: 15) }; shot("37-search")
     }
     /// Locked with a (simulated) face: the lock covers an open sheet too.
