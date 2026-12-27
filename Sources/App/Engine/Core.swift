@@ -8,6 +8,8 @@ final class Core: @unchecked Sendable {
     private var ctx: JSContext!
     private var core: JSValue!
     private(set) var problem = ""
+    /// How long the JavaScript has worked, in ms (for the tests' own log).
+    private(set) var spent = 0.0
     /// Conversations handed over but not read in yet (an iPhone takes a second or two for all of them): whoever asks for one gets it first.
     private var waiting: [String: String] = [:]
     /// What came from the computer meanwhile is newer than what was kept.
@@ -29,6 +31,7 @@ final class Core: @unchecked Sendable {
     private func on<T>(_ work: @escaping () -> T) async -> T { await withCheckedContinuation { c in queue.async { c.resume(returning: work()) } } }
     private func raw(_ name: String, _ args: [JSONValue]) -> String {
         let a = (try? JSONEncoder().encode(args)).flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
+        let t = Date(); defer { spent += Date().timeIntervalSince(t) * 1000 }
         return core.invokeMethod("call", withArguments: [name, a])?.toString() ?? "null"
     }
     /// Asks, and reads the answer as T. nil: there isn't one.

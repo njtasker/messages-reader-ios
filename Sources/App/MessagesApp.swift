@@ -57,7 +57,8 @@ extension Store {
     static let shared = Lock()
     private(set) var locked = Prefs.shared.lock
     private var left: Date? = nil
-    private var asking = false, begun = false
+    private var asking = false
+    private var begun = false
     func away() { left = Date() }
     func back() {
         let came = left != nil || !begun; begun = true      // (Face ID going away also counts as coming back: it isn't asked for again)

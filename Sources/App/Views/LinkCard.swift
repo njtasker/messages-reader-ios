@@ -1,5 +1,6 @@
 import SwiftUI
 import LinkPresentation
+import Network
 
 /// What a link's page says about itself: its title and picture, read once and kept on this phone. As on the PC, links that could sign
 /// someone in, confirm or use something up just by being visited are never opened by themselves (core.js decides: LinkRef.c).
@@ -10,23 +11,34 @@ import LinkPresentation
     private var had: [String: Look] = [:], going: [String: Task<Look?, Never>] = [:], busy = 0, line: [CheckedContinuation<Void, Never>] = []
     func ready(_ u: String) -> Look? { had[u] }
 
-    func look(_ u: String) async -> Look? {
+    private let net: NWPathMonitor = { let m = NWPathMonitor(); m.start(queue: .global()); return m }()
+    /// How many cards on screen are waiting for each.
+    private var want: [String: Int] = [:]
+
+    /// What's known already. nil: the page has to be read; empty: it couldn't be, lately.
+    func kept(_ u: String) async -> Look? {
         if let l = had[u] { return l }
-        if let t = going[u] { return await t.value }
-        let t = Task { await self.get(u) }; going[u] = t; let l = await t.value; going[u] = nil
-        if had.count > 300 { had = [:] }
-        if let l { had[u] = l }
-        return l
+        let page = await Media.shared.beside("links/" + u, "page.json"), pic = await Media.shared.beside("links/" + u, "page.jpg")
+        guard let d = try? Data(contentsOf: page), let p = try? JSONDecoder().decode(Page.self, from: d) else { return nil }
+        if p.bad { return Date().timeIntervalSince1970 - p.at < 86400 ? Look(title: "", picture: nil) : nil }
+        let i = p.pic ? await Self.small(pic) : nil, l = Look(title: p.t, picture: i); if had.count > 300 { had = [:] }; had[u] = l; return l
+    }
+    /// Reads the page, unless its card has gone off the screen before its turn.
+    func look(_ u: String) async -> Look? {
+        want[u, default: 0] += 1
+        return await withTaskCancellationHandler {
+            let t = going[u] ?? Task { await self.get(u) }; going[u] = t; let l = await t.value; going[u] = nil; want[u] = nil
+            if let l { had[u] = l }
+            return l
+        } onCancel: { Task { @MainActor in if let n = self.want[u] { self.want[u] = n - 1 } } }
     }
     private func get(_ u: String) async -> Look? {
+        guard let url = URL(string: u), !net.currentPath.isConstrained else { return nil }      // (not in Low Data Mode)
         let page = await Media.shared.beside("links/" + u, "page.json"), pic = await Media.shared.beside("links/" + u, "page.jpg")
-        if let d = try? Data(contentsOf: page), let p = try? JSONDecoder().decode(Page.self, from: d) {
-            if p.bad { if Date().timeIntervalSince1970 - p.at < 86400 { return nil } } else { return Look(title: p.t, picture: p.pic ? await Self.small(pic) : nil) }
-        }
-        guard let url = URL(string: u) else { return nil }
         // two at a time: each one opens the page
         if busy >= 2 { await withCheckedContinuation { line.append($0) } } else { busy += 1 }
         defer { if line.isEmpty { busy -= 1 } else { line.removeFirst().resume() } }
+        guard want[u, default: 0] > 0 else { return nil }
         let from = LPMetadataProvider(); from.timeout = 15
         do {
             let m = try await from.startFetchingMetadata(for: url), t = Self.title(m.title ?? "")
@@ -71,6 +83,10 @@ struct LinkCard: View {
                 Spacer(minLength: 0)
             }.frame(maxWidth: 420).frame(height: side).background(Theme.card).clipShape(.rect(cornerRadius: size * 0.85, style: .continuous)).contentShape(.rect)
         }.buttonStyle(.plain).accessibilityLabel("Link: \(t.isEmpty ? l.h + " " + l.p : t + ", " + l.h)").accessibilityIdentifier("link")
-        .task(id: l.u) { if l.c == 0, look == nil { look = await Links.shared.look(l.u) } }
+        .task(id: l.u) {
+            guard l.c == 0, look == nil else { return }
+            if let x = await Links.shared.kept(l.u) { look = x; return }
+            try? await Task.sleep(for: .milliseconds(450)); if !Task.isCancelled { look = await Links.shared.look(l.u) }      // (not for one that's only scrolled past)
+        }
     }
 }

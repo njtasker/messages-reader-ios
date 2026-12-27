@@ -1,11 +1,18 @@
 import SwiftUI
 
+/// A sheet's title and Close. written: there's something in it that would be lost, so it asks first.
 private struct Bar: ViewModifier {
-    let title: String
+    let title: String, written: Bool
     @Environment(\.dismiss) private var dismiss
-    func body(content: Content) -> some View { NavigationStack { content.navigationTitle(title).navigationBarTitleDisplayMode(.inline).toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } } } } }
+    @State private var asking = false
+    func body(content: Content) -> some View {
+        NavigationStack { content.navigationTitle(title).navigationBarTitleDisplayMode(.inline).toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { if written { asking = true } else { dismiss() } } } } }
+            .interactiveDismissDisabled(written)
+            .confirmationDialog("Discard what you’ve written?", isPresented: $asking, titleVisibility: .visible) { Button("Discard", role: .destructive) { dismiss() } }
+    }
 }
-extension View { func bar(_ title: String) -> some View { modifier(Bar(title: title)) } }
+extension View { func bar(_ title: String, written: Bool = false) -> some View { modifier(Bar(title: title, written: written)) } }
+extension String { var blank: Bool { trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } }
 
 struct BigButton: View {
     let t: String; var icon: String? = nil, busy = false, act: () -> Void
@@ -97,7 +104,7 @@ struct CommentView: View {
             Text("Never sent. It stays with the message, where you and Claude can read it.").font(.footnote).foregroundStyle(Theme.dim)
             BigButton(t: "Save comment", busy: busy) { busy = true; Task { if await Saver.go("comment", file, ["to": .of(i.to), "text": .str(text)], done: "Comment saved") { dismiss() }; busy = false } }.disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             Spacer(minLength: 0)
-        }.padding(18).bar("Comment").presentationDetents([.medium, .large]).onAppear { on = true }
+        }.padding(18).bar("Comment", written: !text.blank).presentationDetents([.medium, .large]).onAppear { on = true }
     }
 }
 
@@ -115,7 +122,7 @@ struct NoteView: View {
             Section { Picker("Group", selection: $group) { ForEach(groups.isEmpty ? ["Notes"] : groups, id: \.self) { Text($0) } }; Toggle("Has a date", isOn: $dated); if dated { DatePicker("Date", selection: $date, displayedComponents: .date) } }
             Section { TextField("Title (optional)", text: $title); TextField("What happened, or what you think", text: $text, axis: .vertical).lineLimit(6...18) }
             Section { BigButton(t: "Save note", busy: busy) { busy = true; Task { let c = Calendar.current.dateComponents([.year, .month, .day], from: date); if await Saver.go("note", file, ["group": .str(group), "date": .str(dated ? String(format: "%04d-%02d-%02d", c.year ?? 2000, c.month ?? 1, c.day ?? 1) : ""), "title": .str(title), "text": .str(text)], done: "Note saved") { dismiss() }; busy = false } }.disabled((text + title).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) }.listRowBackground(Color.clear).listRowInsets(EdgeInsets())
-        }.bar("New note").onAppear { group = groups.first { $0.localizedCaseInsensitiveContains("real") || $0.localizedCaseInsensitiveContains("interaction") } ?? groups.first ?? "Notes" }
+        }.bar("New note", written: !text.blank || !title.blank).onAppear { group = groups.first { $0.localizedCaseInsensitiveContains("real") || $0.localizedCaseInsensitiveContains("interaction") } ?? groups.first ?? "Notes" }
     }
 }
 

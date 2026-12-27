@@ -53,10 +53,10 @@ import SwiftUI
     /* ------------------------------------------------------------ reading */
     /// q: the words searched for in every conversation, to go through them here.
     func start(at i: Int?, _ q: String?) async {
-        guard !started else { return }; started = true; let t0 = Date()
+        guard !started else { return }; started = true; let t0 = Date(), was = core.spent
         await store.ready()
         if let i, let q, let l: [Hit] = await core.ask("find", f, .str(q)), let k = l.firstIndex(where: { $0.i == i }) { finding = Finding(q: q, name: "“\(q)”", hits: l, at: k) }
-        await refresh(); Testing.note("opened \(count) messages in \(Int(Date().timeIntervalSince(t0) * 1000)) ms")
+        await refresh(); Testing.note("opened \(count) messages in \(Int(Date().timeIntervalSince(t0) * 1000)) ms, \(Int(core.spent - was)) of them JavaScript")
         if let i { jump(i) } else if new < 0, let s = spots[file], s.i < count - 5, Date().timeIntervalSince1970 - s.at < 7 * 86400 {
             withAnimation(.snappy) { back = s }; Task { try? await Task.sleep(for: .seconds(9)); withAnimation { back = nil } }
         }
