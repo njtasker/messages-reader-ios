@@ -340,7 +340,7 @@ const Core = (function () {
   }
   const reactionOf = (e) => { const x = /^<(a?):(\w+):(\d+)>$/.exec(e); return { id: e, e: x ? ':' + x[2] + ':' : e, img: x ? 'Emoji/Discord/' + x[3] + (x[1] ? '.gif' : '.png') : '' }; };
   function emojis(f, i) {
-    const c = get(f), m = c.messages[i], w = canReact(c, m), own = (e) => /^<a?:\w+:\d+>$/.test(e), n = new Map(), theirs = [];
+    const c = get(f), m = c && c.messages[i]; if (!m) return { mine: [], theirs: [] }; const w = canReact(c, m), own = (e) => /^<a?:\w+:\d+>$/.test(e), n = new Map(), theirs = [];
     const lk = (x, k) => { for (const y of x.messages.slice(-1500)) for (const r of y.reactions) if (r.by === 'Me') n.set(r.emoji, (n.get(r.emoji) || 0) + k); };
     for (const x of S.convs) lk(x, x === c ? 3 : 1);
     const mine = [...n].sort((a, b) => b[1] - a[1]).map((x) => x[0]).filter((e) => w === 'discord' || !own(e));

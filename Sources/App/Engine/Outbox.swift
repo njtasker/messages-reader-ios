@@ -135,9 +135,15 @@ enum Asking {
             return a
         } catch NetError.said(let why) { return Answer(state: "failed", why: why) }
     }
+    /// Notes and comments whose answer never came: they may have arrived, so saving the same words again uses the same id, and can't save them twice.
+    @MainActor private static var lost: [String: String] = [:]
+    @MainActor private static func again(_ what: String) -> String? { lost.removeValue(forKey: what) }
+    @MainActor private static func keep(_ what: String, _ id: String) { if !what.isEmpty { lost[what] = id } }
     /// Asks until there's an answer (the same id each time, so it's done once): notes, comments, reactions, drafts.
     static func sure(_ kind: String, _ file: String, _ more: [String: JSONValue], giveUp: Double = 45) async -> Answer {
-        let id = Outbox.newID(), t0 = Date(); var known = false
+        let e = JSONEncoder(); e.outputFormatting = .sortedKeys
+        let what = kind == "note" || kind == "comment" ? kind + "|" + file + "|" + ((try? e.encode(more)).flatMap { String(data: $0, encoding: .utf8) } ?? "") : ""
+        let id = await again(what) ?? Outbox.newID(), t0 = Date(); var known = false
         while true {
             do {
                 let r = try await once(known ? ["id": .str(id), "known": .bool(true)] : more.merging(["id": .str(id), "kind": .str(kind), "file": .str(file)]) { $1 })
@@ -145,7 +151,7 @@ enum Asking {
                 known = true
             } catch {
                 if case NetError.out = error { return Answer(state: "failed", why: error.localizedDescription) }
-                if Date().timeIntervalSince(t0) > giveUp || Task.isCancelled { return Answer(state: known ? "unsure" : "failed", why: "Can’t reach your computer.") }
+                if Date().timeIntervalSince(t0) > giveUp || Task.isCancelled { await keep(what, id); return Answer(state: known ? "unsure" : "failed", why: "Can’t reach your computer.") }
                 try? await Task.sleep(for: .seconds(2.5))
             }
         }
