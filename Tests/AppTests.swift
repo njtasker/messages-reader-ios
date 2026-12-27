@@ -249,6 +249,18 @@ final class AppTests: XCTestCase {
         XCTAssertTrue(t.allElementsBoundByIndex.contains { $0.isHittable }, "it's behind the form")
         app.buttons["Close"].firstMatch.tap(); await rest(); shot("50-asks"); XCTAssertTrue(app.buttons["Discard"].firstMatch.waitForExistence(timeout: 5), "it doesn't ask")
     }
+    /// Someone's name, number, birthday and picture, in iOS's own form for a new contact.
+    @MainActor func test33Contact() async throws {
+        start(); open("Priya Raman"); app.navigationBars.buttons.matching(NSPredicate(format: "label CONTAINS 'Priya'")).firstMatch.tap(); await rest()
+        let add = app.buttons["add-contact"]; for _ in 0..<8 where !(add.exists && add.isHittable) { app.swipeUp(); await rest(0.5) }; shot("51-details"); add.tap()
+        let sb = XCUIApplication(bundleIdentifier: "com.apple.springboard"); await rest(2)
+        for n in 0..<4 {      // iOS asks, in one step or two
+            guard let b = ["Continue", "Allow Full Access", "Allow", "OK"].map({ sb.alerts.buttons[$0].exists ? sb.alerts.buttons[$0] : sb.buttons[$0] }).first(where: { $0.exists }) else { break }
+            shot("51-asks-\(n)"); b.tap(); await rest(2)
+        }
+        await rest(2); shot("51-contact"); XCTAssertTrue(app.textFields.allElementsBoundByIndex.contains { ($0.value as? String) == "Raman" } || app.staticTexts["New Contact"].exists, "no form")
+        app.buttons["Done"].firstMatch.tap(); await rest(2); shot("51-added")
+    }
     /// With iOS's own text size turned well up, everything still fits and can be tapped.
     @MainActor func test31Bigger() async throws {
         larger = "UICTContentSizeCategoryAccessibilityL"; defer { larger = nil }

@@ -34,6 +34,7 @@ if (!real) {
   ok('what was found is marked', mk('taupo').length === 1 && /Taupō/.test(mk('taupo')[0]) && mk('next taupo').length === 2);
   ok('found words in what was said', JSON.stringify(call('rows', 'Maya Lindqvist.md', 0, 9999, -1, 'straight face').flatMap((r) => (r.at || []).flatMap((a) => a.mk || []))) === '["straight face"]' && !call('rows', 'Maya Lindqvist.md', 0, 9999, -1).some((r) => (r.at || []).some((a) => a.mk)));
   { const me = call('rows', 'Maya Lindqvist.md', 0, 9999, -1).find((r) => r.me && r.a && r.a.p); ok('your picture has its version', !me || /\?v=\d+$/.test(me.a.p)); }
+  { const k = call('contact', 'Priya Raman.md') || call('contact', 'Dad.md'); ok('a contact for the iPhone', !!k && k.phones.length + k.emails.length > 0 && !('notes' in k)); ok('not for a group', call('list').rest.concat(call('list').online).filter((r) => (r.a || {}).g).every((r) => call('contact', r.f) === null)); }
   const N = call('search', 'calls run'); ok('your notes too', N.notes.length === 1 && N.notes[0].f === 'Maya Lindqvist.md' && N.notes[0].who === 'My thoughts' && /calls/i.test(N.notes[0].b + N.notes[0].h) && call('search', '555 0142').people.length === 1);
   ok('everywhere too', call('search', 'next taupo').hits.length === 1 && call('search', 'fischer lena').people.length === 1);
   const raw = fs.readFileSync(path.join(data, 'Conversations', 'Maya Lindqvist.md'), 'utf8'), ex = call('excerpt', raw, 14), all = (t) => (t.match(/^\*\*[^*\n]+\*\*/gm) || []).length;

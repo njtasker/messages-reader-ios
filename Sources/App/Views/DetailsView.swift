@@ -1,11 +1,16 @@
 import SwiftUI
 import Charts
+import Contacts
+import ContactsUI
 
 struct DetailsView: View { let file: String, jump: (Int) -> Void; var body: some View { DetailsPage(file: file, jump: jump).bar("Details") } }
 struct DetailsPage: View {
     let file: String, jump: ((Int) -> Void)?
     @State private var d: Details? = nil
     @State private var noting = false
+    @State private var canAdd = false
+    @State private var adding: Adding? = nil
+    private struct Adding: Identifiable { let id = UUID(), c: CNContact }
     @State private var look: ThreadModel.Viewing?
     @Environment(\.openURL) private var open
     var body: some View {
@@ -25,6 +30,7 @@ struct DetailsPage: View {
                     NavigationLink { ActivityView(file: file, jump: go) } label: { Label("Activity", systemImage: "chart.bar.xaxis") }.accessibilityIdentifier("activity")
                 }
                 Section("Details") { ForEach(d.kv, id: \.self) { x in if let u = URL(string: x.u), !x.u.isEmpty { Button { open(u) } label: { LabeledContent(x.k) { Text(x.v).foregroundStyle(Theme.accent) } }.foregroundStyle(Theme.text) } else { LabeledContent(x.k, value: x.v) } } }
+                if canAdd { Section { Button("Add to this iPhone’s contacts", systemImage: "person.crop.circle.badge.plus") { add() }.accessibilityIdentifier("add-contact") } }
                 if !d.people.isEmpty { Section("\(d.people.count) people") { ForEach(d.people, id: \.self) { p in Person(p: p) } } }
                 ForEach(d.notes, id: \.self) { g in Section { ForEach(Array(g.e.enumerated()), id: \.offset) { _, e in NoteRow(e: e) } } header: { Text(g.n) } footer: { if !g.d.isEmpty { Text(g.d) } } }
                 Section { Button("Add a note", systemImage: "square.and.pencil") { noting = true }.accessibilityIdentifier("add-note") }
@@ -35,8 +41,23 @@ struct DetailsPage: View {
         .overlay { if d == nil { ProgressView() } }
         .navigationTitle("Details").navigationBarTitleDisplayMode(.inline)
         .fullScreenCover(item: $look) { v in ViewerView(pics: v.pics, at: v.at, go: nil) }
-        .task(id: Store.shared.tick(file)) { d = await Core.shared.ask("details", .str(file)) ?? d }
+        .task(id: Store.shared.tick(file)) { d = await Core.shared.ask("details", .str(file)) ?? d; canAdd = await Core.shared.ask("contact", .str(file), as: ContactCard.self) != nil }
+        .sheet(item: $adding) { AddContact(c: $0.c).ignoresSafeArea() }
         .sheet(isPresented: $noting) { NoteView(file: file, groups: d?.groups ?? []) }
+    }
+    /// Opens iOS's own form, filled in: nothing is saved until you say so there.
+    private func add() {
+        Task {
+            guard let k: ContactCard = await Core.shared.ask("contact", .str(file)) else { return }
+            guard (try? await CNContactStore().requestAccess(for: .contacts)) == true else { Store.shared.say("My Messages isn’t allowed to add contacts. You can allow it in the iPhone’s Settings, under Apps."); return }
+            let c = CNMutableContact(); c.givenName = k.first; c.familyName = k.last; c.nickname = k.nick
+            c.phoneNumbers = k.phones.map { CNLabeledValue(label: CNLabelPhoneNumberMobile, value: CNPhoneNumber(stringValue: $0)) }
+            c.emailAddresses = k.emails.map { CNLabeledValue(label: CNLabelHome, value: $0 as NSString) }
+            let b = k.birthday.split(separator: "-").compactMap { Int($0) }
+            if b.count == 3 { c.birthday = DateComponents(calendar: Calendar(identifier: .gregorian), year: b[0], month: b[1], day: b[2]) }
+            if !k.photo.isEmpty, let i = await Media.shared.image(k.photo, 720) { c.imageData = i.jpegData(compressionQuality: 0.9) }
+            adding = Adding(c: c)
+        }
     }
     private var go: (Int) -> Void { jump ?? { Store.shared.open(file, at: $0) } }
     /// Their pictures over the years, the newest first. The name of each file starts with its date.
@@ -45,6 +66,19 @@ struct DetailsPage: View {
         look = .init(pics: l.enumerated().map { k, f in Pic(f: f, i: k, v: 0, who: d.n, t: ((f as NSString).lastPathComponent as NSString).deletingPathExtension, d: "") }, at: min(i, l.count - 1))
     }
     private func rich(_ b: [Block]) -> some View { RichView(blocks: b, size: Prefs.shared.size, color: Theme.text, shown: .constant(true)) }
+}
+/// iOS's own "New contact".
+struct AddContact: UIViewControllerRepresentable {
+    let c: CNContact
+    @Environment(\.dismiss) private var dismiss
+    func makeUIViewController(context: Context) -> UINavigationController { let v = CNContactViewController(forNewContact: c); v.contactStore = CNContactStore(); v.delegate = context.coordinator; return UINavigationController(rootViewController: v) }
+    func updateUIViewController(_ v: UINavigationController, context: Context) {}
+    func makeCoordinator() -> Done { let d = dismiss; return Done { d() } }
+    @MainActor final class Done: NSObject, CNContactViewControllerDelegate {
+        let over: () -> Void
+        init(_ f: @escaping () -> Void) { over = f }
+        func contactViewController(_ v: CNContactViewController, didCompleteWith c: CNContact?) { over(); if c != nil { Store.shared.say("Added to your contacts") } }
+    }
 }
 struct Person: View {
     let p: Member
