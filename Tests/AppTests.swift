@@ -249,6 +249,13 @@ final class AppTests: XCTestCase {
         XCTAssertTrue(t.allElementsBoundByIndex.contains { $0.isHittable }, "it's behind the form")
         app.buttons["Close"].firstMatch.tap(); await rest(); shot("50-asks"); XCTAssertTrue(app.buttons["Discard"].firstMatch.waitForExistence(timeout: 5), "it doesn't ask")
     }
+    /// The page scrolls when the finger starts on a voice message, and tapping it still goes to that place.
+    @MainActor func test35Waves() async throws {
+        start(); open("Maya Lindqvist"); await rest(3); let v = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'message' AND label CONTAINS 'straight face'")).firstMatch
+        XCTAssertTrue(v.waitForExistence(timeout: 10)); for _ in 0..<3 where !v.isHittable { app.collectionViews["thread"].swipeDown(velocity: .slow); await rest(0.6) }
+        let y = v.frame.minY, at = v.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 130, dy: 60)); shot("53-voice")
+        at.press(forDuration: 0.05, thenDragTo: at.withOffset(CGVector(dx: 0, dy: 160)), withVelocity: .slow, thenHoldForDuration: 0.1); await rest(0.8); shot("53-scrolled"); XCTAssertGreaterThan(v.frame.minY - y, 60, "it didn't scroll")
+    }
     /// Several pictures in one message go together in a grid.
     @MainActor func test34Grid() async throws {
         start(); open("Aroha Ngata"); await rest(3); let p = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'message' AND label CONTAINS 'The walk, 4'")).firstMatch

@@ -48,7 +48,7 @@ jobs:
           case ${{ matrix.n }} in
             1) T="test01Connect test02Read test12Search test16Find test03Bubbles test04Big test13Details test14Settings test15Voice test22Video test23Back test24Links test18Widgets" ;;
             2) T="test05Send test06Review test07Fail test08Offline test10Swipe test09Menu test17Pick test11Draft test20SendDraft test19Share" ;;
-            3) T="test25Lock test26Copy test27Once test28Notes test29Reading test30Trouble test32Notice test33Contact test34Grid test31Bigger test21Large" ;;
+            3) T="test25Lock test26Copy test27Once test28Notes test29Reading test30Trouble test32Notice test33Contact test34Grid test35Waves test31Bigger test21Large" ;;
           esac
           only=""; for t in $T; do only="$only -only-testing:MessagesUITests/AppTests/$t"; done
           TEST_RUNNER_SHOTS="$PWD/out/shots" xcodebuild test-without-building -xctestrun build/Build/Products/*.xctestrun -destination "id=$DEVICE" $only 2>&1 | tee out/test.log | grep --line-buffered -E "Test Case|TOOK|error:|core.js|Fatal|\*\*"

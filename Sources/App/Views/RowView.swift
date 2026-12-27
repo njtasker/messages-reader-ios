@@ -366,8 +366,8 @@ struct VoiceView: View {
                 .buttonStyle(.plain).accessibilityLabel(on && v.playing ? "Pause" : "Play the recording")
             GeometryReader { g in
                 HStack(alignment: .center, spacing: 2) { ForEach(0..<34, id: \.self) { i in Capsule().fill(Double(i) / 34 < part ? Theme.accent : Theme.dim.opacity(0.4)).frame(height: max(3, 26 * CGFloat(i < bars.count ? bars[i] : 0.12))) } }
-                    .frame(height: g.size.height).contentShape(.rect).gesture(DragGesture(minimumDistance: 0).onEnded { v.seek(a.f, $0.location.x / g.size.width) })
-            }.frame(height: 32).accessibilityElement().accessibilityLabel("Position").accessibilityValue("\(Int(part * 100)) percent")
+                    .frame(height: g.size.height).contentShape(.rect).gesture(SpatialTapGesture().onEnded { v.seek(a.f, $0.location.x / g.size.width) })      // (a drag here would stop the page from scrolling)
+            }.frame(height: 32).accessibilityElement().accessibilityLabel("Position").accessibilityValue("\(Int(part * 100)) percent").accessibilityAdjustableAction { v.seek(a.f, max(0, min(1, part + ($0 == .increment ? 0.1 : -0.1)))) }
             Text(time).font(.caption).monospacedDigit().foregroundStyle(Theme.dim).frame(minWidth: 30, alignment: .trailing)
             if on { Button { Buzz.tick(); v.nextRate() } label: { Text("\(v.rate.formatted())×").font(.caption.weight(.semibold)).padding(.horizontal, 7).padding(.vertical, 5).background(Theme.them, in: .capsule) }.buttonStyle(.plain).foregroundStyle(Theme.accent).accessibilityLabel("Speed") }
         }.padding(.leading, 5).padding(.trailing, 12).padding(.vertical, 5).frame(width: 285).background(Theme.card, in: .capsule)
