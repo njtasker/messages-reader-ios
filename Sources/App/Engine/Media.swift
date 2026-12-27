@@ -79,7 +79,8 @@ struct AvatarView: View {
 /// Their picture, with the ring for someone you only know online.
 struct RingAvatar: View {
     let a: Avatar, o: RingState?, size: CGFloat
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    private var still: Bool { reduce || Testing.still }
     @State private var glow = false
     var body: some View {
         if let o {

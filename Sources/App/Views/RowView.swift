@@ -272,7 +272,7 @@ struct Moved: View {
     @State private var bad = false
     @Environment(\.accessibilityReduceMotion) private var still
     var body: some View {
-        Group { if bad { Text(a.d).font(.subheadline).foregroundStyle(Theme.dim) } else if let url { LottieView(animation: .filepath(url.path)).playbackMode(still ? .paused(at: .progress(0.3)) : .playing(.fromProgress(0, toProgress: 1, loopMode: .loop))).resizable().scaledToFit() } else { Color.clear } }
+        Group { if bad { Text(a.d).font(.subheadline).foregroundStyle(Theme.dim) } else if let url { LottieView(animation: .filepath(url.path)).playbackMode(still || Testing.still ? .paused(at: .progress(0.3)) : .playing(.fromProgress(0, toProgress: 1, loopMode: .loop))).resizable().scaledToFit() } else { Color.clear } }
             .frame(width: 150, height: 150).accessibilityLabel(a.d).task { url = try? await Media.shared.file(a.f); bad = url == nil }
     }
 }

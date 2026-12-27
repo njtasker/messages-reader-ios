@@ -72,6 +72,14 @@ struct LockScreen: View {
 
 /// For the simulated iPhone's tests: starts clean, or already connected to the pretend computer.
 @MainActor enum Testing {
+    /// Nothing keeps moving by itself: the tests wait for the screen to settle.
+    static let still: Bool = {
+        #if DEBUG
+        return ProcessInfo.processInfo.environment["TEST_LAYOUT"] != nil
+        #else
+        return false
+        #endif
+    }()
     static func prepare() {
         #if DEBUG
         let e = ProcessInfo.processInfo.environment

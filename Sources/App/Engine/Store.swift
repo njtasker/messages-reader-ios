@@ -26,6 +26,7 @@ import WidgetKit
     private var tags: [String: String] = [:]
     private var rev = ""
     private var loop: Task<Void, Never>?
+    private var turn = 0
     private var seenLate: Set<String> = []
     private var minute: Task<Void, Never>?
     private let dir: URL = {
@@ -62,10 +63,11 @@ import WidgetKit
     /* ------------------------------------------------------------ staying up to date */
     func follow() {
         guard phase == .ready, loop == nil else { return }
-        loop = Task { await run(); loop = nil }
+        turn += 1; let mine = turn
+        loop = Task { await run(); if turn == mine { loop = nil } }
         minute?.cancel(); minute = Task { while !Task.isCancelled { try? await Task.sleep(for: .seconds(60)); if !Task.isCancelled { await redraw() } } }
     }
-    func pause() { loop?.cancel(); loop = nil; minute?.cancel(); minute = nil }
+    func pause() { turn += 1; loop?.cancel(); loop = nil; minute?.cancel(); minute = nil }
     /// Tries again now, rather than when it next would.
     func hurry() { guard phase == .ready, link == .offline else { return }; pause(); follow() }
 
