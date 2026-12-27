@@ -217,6 +217,7 @@ struct Place: Hashable { var file: String, at: Int? = nil; var id = UUID() }
         repeat {
             more = false
             guard let w: WidgetData = await Core.shared.ask("widget"), let p: [SharePerson] = await Core.shared.ask("people") else { return }
+            IconMenu.write(w)
             Shared.write("widget.json", w); Shared.write("people.json", p)
             let names = p.map { $0.f + $0.n }; if names != indexed { indexed = names; await Spotlight.write(p) }
             for a in Set((w.online + w.recent).map(\.a) + p.prefix(30).map(\.a)) where !a.p.isEmpty {
@@ -226,5 +227,5 @@ struct Place: Hashable { var file: String, at: Int? = nil; var id = UUID() }
         } while more
         WidgetCenter.shared.reloadAllTimelines()
     }
-    func clear() { indexed = []; Spotlight.clear(); if let u = Shared.folder, let l = try? FileManager.default.contentsOfDirectory(at: u, includingPropertiesForKeys: nil) { for f in l where !f.hasDirectoryPath { try? FileManager.default.removeItem(at: f) } }; WidgetCenter.shared.reloadAllTimelines() }
+    func clear() { UIApplication.shared.shortcutItems = []; indexed = []; Spotlight.clear(); if let u = Shared.folder, let l = try? FileManager.default.contentsOfDirectory(at: u, includingPropertiesForKeys: nil) { for f in l where !f.hasDirectoryPath { try? FileManager.default.removeItem(at: f) } }; WidgetCenter.shared.reloadAllTimelines() }
 }

@@ -71,8 +71,11 @@ struct ReplyTo: Codable, Equatable { var to: Point, who: String, words: String, 
         pumping = true
         Task {
             defer { pumping = false }
-            let bg = UIApplication.shared.beginBackgroundTask(withName: "sending")
-            defer { UIApplication.shared.endBackgroundTask(bg) }
+            // a little longer to finish, if you leave the app while it's sending
+            var bg = UIBackgroundTaskIdentifier.invalid
+            let over = { if bg != .invalid { UIApplication.shared.endBackgroundTask(bg); bg = .invalid } }
+            bg = UIApplication.shared.beginBackgroundTask(withName: "sending") { over() }
+            defer { over() }
             while let k = out.firstIndex(where: { $0.state == "waiting" || $0.state == "sending" }) {
                 let x = out[k]
                 // several in a row (a draft) stop at the first that doesn't go

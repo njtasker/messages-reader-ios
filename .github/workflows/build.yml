@@ -11,14 +11,24 @@ env:
   DEVELOPER_DIR: ${{ inputs.newest && '/Applications/Xcode_27.3.app/Contents/Developer' || '/Applications/Xcode_26.3.app/Contents/Developer' }}
   PHONE: ${{ inputs.newest && 'iPhone 18 Pro (' || 'iPhone 17 Pro (' }}
 jobs:
+  # Macs can take a while to come free, so each one does a whole part by itself
   build:
+    name: part ${{ matrix.part.n }}
     runs-on: ${{ inputs.newest && 'xcode-27' || 'macos-15' }}
-    timeout-minutes: 30
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - { n: 1, tests: "test01Connect test02Read test12Search test16Find test03Bubbles test04Big test13Details test14Settings test15Voice test18Widgets" }
+          - { n: 2, tests: "test05Send test06Review test07Fail test08Offline test09Menu test10Swipe test17Pick test11Draft test19Share" }
     steps:
       - uses: actions/checkout@v4
       - run: node core/test-core.js
       - name: Make the project
         run: |
+          D=$(xcrun simctl list devices available | grep "$PHONE" | tail -1 | grep -oE "[0-9A-F-]{36}"); echo "DEVICE=$D" >> $GITHUB_ENV
+          (xcrun simctl boot "$D" &) > /dev/null 2>&1
           which xcodegen || brew install --quiet xcodegen
           xcodegen generate
       - name: Build
@@ -26,34 +36,13 @@ jobs:
           xcodebuild build-for-testing -project Messages.xcodeproj -scheme Messages -destination "generic/platform=iOS Simulator" ARCHS=arm64 -derivedDataPath build -quiet IDEBuildingContinueBuildingAfterErrors=YES > build.log 2>&1 && ok=1 || ok=0
           grep -E "^/.*(error:|warning: .*(deprecat|never|unused|unreachable))|FAILED" build.log | sed "s#$PWD/##" | sort -u | head -120 || true
           [ $ok = 1 ]
-          ls build/Build/Products/*.xctestrun
-          tar -czf products.tgz -C build/Build Products
-      - uses: actions/upload-artifact@v4
-        with: { name: products, path: products.tgz, retention-days: 1, compression-level: 0 }
-  test:
-    needs: build
-    runs-on: ${{ inputs.newest && 'xcode-27' || 'macos-15' }}
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        part:
-          - { n: 1, tests: "test01Connect test02Read test12Search test16Find test03Bubbles test04Big test13Details test14Settings test15Voice test18Widgets" }
-          - { n: 2, tests: "test05Send test06Review test07Fail test08Offline test09Menu test10Swipe test17Pick test11Draft test19Share" }
-    name: test ${{ matrix.part.n }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with: { name: products }
       - name: Test
         run: |
           set -o pipefail
-          mkdir -p build out/shots && tar -xzf products.tgz -C build
-          (node mock/server.js 8799 > mock.log 2>&1 &)
-          D=$(xcrun simctl list devices available | grep "$PHONE" | tail -1 | grep -oE "[0-9A-F-]{36}")
-          xcrun simctl bootstatus "$D" -b > /dev/null
+          mkdir -p out/shots; (node mock/server.js 8799 > out/mock.log 2>&1 &)
+          xcrun simctl bootstatus "$DEVICE" -b > /dev/null
           only=""; for t in ${{ matrix.part.tests }}; do only="$only -only-testing:MessagesUITests/AppTests/$t"; done
-          TEST_RUNNER_SHOTS="$PWD/out/shots" xcodebuild test-without-building -xctestrun build/Products/*.xctestrun -destination "id=$D" $only 2>&1 | grep -E "Test Case|error:|core.js|Fatal|\*\*"
+          TEST_RUNNER_SHOTS="$PWD/out/shots" xcodebuild test-without-building -xctestrun build/Build/Products/*.xctestrun -destination "id=$DEVICE" $only 2>&1 | tee out/test.log | grep --line-buffered -E "Test Case|error:|core.js|Fatal|\*\*"
       - name: Crashes
         if: failure()
         run: mkdir -p out/crash; cp ~/Library/Logs/DiagnosticReports/Messages* out/crash/ 2>/dev/null || true
@@ -64,17 +53,11 @@ jobs:
           path: |
             out/shots
             out/crash
+            out/*.log
           retention-days: 5
-  app:
-    needs: build
-    runs-on: ${{ inputs.newest && 'xcode-27' || 'macos-15' }}
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
       - name: Make the app file
+        if: matrix.part.n == 1
         run: |
-          which xcodegen || brew install --quiet xcodegen
-          xcodegen generate
           xcodebuild build -project Messages.xcodeproj -scheme Messages -configuration Release -sdk iphoneos -destination "generic/platform=iOS" -derivedDataPath build CURRENT_PROJECT_VERSION=${{ github.run_number }} CODE_SIGNING_ALLOWED=NO -quiet > build.log 2>&1 || { grep -E "error:|FAILED" build.log | sort -u | head -20; exit 1; }
           A=build/Build/Products/Release-iphoneos/Messages.app
           # signed by nobody, but saying what the app needs: AltStore reads that when it signs it with your own account
@@ -84,4 +67,5 @@ jobs:
           for b in "$A" "$A"/PlugIns/*.appex; do codesign -d --entitlements - "$b" 2>/dev/null | grep -q application-groups; done
           mkdir -p out/Payload && cp -R "$A" out/Payload/ && cd out && zip -qry Messages.ipa Payload && ls -la Messages.ipa
       - uses: actions/upload-artifact@v4
+        if: matrix.part.n == 1
         with: { name: Messages-ipa, path: out/Messages.ipa, retention-days: 30 }

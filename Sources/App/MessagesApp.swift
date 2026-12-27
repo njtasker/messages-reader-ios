@@ -3,6 +3,7 @@ import BackgroundTasks
 import LocalAuthentication
 
 @main struct MessagesApp: App {
+    @UIApplicationDelegateAdaptor private var icon: IconMenu
     @Environment(\.scenePhase) private var scene
     @State private var lock = Lock.shared
     private let store = Store.shared, prefs = Prefs.shared
@@ -26,6 +27,21 @@ import LocalAuthentication
     private var scheme: ColorScheme? { let t = prefs.theme.isEmpty ? store.look.theme : prefs.theme; return t == "dark" ? .dark : t == "light" ? .light : nil }
     /// Now and then iOS gives the app a moment to catch up, so it (and its widgets) are up to date when you look.
     @MainActor static func later() { let r = BGAppRefreshTaskRequest(identifier: "app.messagesreader.refresh"); r.earliestBeginDate = Date(timeIntervalSinceNow: 20 * 60); try? BGTaskScheduler.shared.submit(r) }
+}
+
+/// Holding the app's icon: the people you'd most likely want next.
+final class IconMenu: NSObject, UIApplicationDelegate {
+    func application(_ a: UIApplication, configurationForConnecting s: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        if let i = options.shortcutItem { Self.go(i) }
+        let c = UISceneConfiguration(name: nil, sessionRole: s.role); c.delegateClass = Taps.self; return c
+    }
+    final class Taps: NSObject, UIWindowSceneDelegate { func windowScene(_ w: UIWindowScene, performActionFor i: UIApplicationShortcutItem, completionHandler done: @escaping (Bool) -> Void) { IconMenu.go(i); done(true) } }
+    static func go(_ i: UIApplicationShortcutItem) { if let f = i.userInfo?["f"] as? String { Task { @MainActor in Store.shared.open(f) } } }
+    @MainActor static func write(_ w: WidgetData) {
+        var had: Set<String> = [], l: [UIApplicationShortcutItem] = []
+        for p in w.online.filter({ $0.k == "theirs" }).prefix(3) + w.recent where l.count < 4 && had.insert(p.f).inserted { let c = p.chip(Date()); l.append(UIApplicationShortcutItem(type: "chat", localizedTitle: p.n, localizedSubtitle: c.isEmpty ? nil : c, icon: UIApplicationShortcutIcon(systemImageName: "bubble.left"), userInfo: ["f": p.f as NSString])) }
+        UIApplication.shared.shortcutItems = l
+    }
 }
 
 extension Store {
