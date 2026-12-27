@@ -7,7 +7,7 @@ struct ConnectView: View {
     @State private var why = ""
     @State private var busy = false
     @State private var scan = false
-    @FocusState private var on: Int? = nil
+    @FocusState private var on: Int?
     private var digits: String { String(code.filter(\.isNumber).prefix(8)) }
     private var name: String { UIDevice.current.model + " app" }
     var body: some View {
