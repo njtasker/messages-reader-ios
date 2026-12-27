@@ -107,12 +107,12 @@ final class AppTests: XCTestCase {
     }
     /// Reacting while there's a draft goes into the draft; sending the draft sends its reaction first, then its messages, once each.
     @MainActor func test20SendDraft() async throws {
-        start(); open("Maya Lindqvist"); await rest()
+        let before = try await sent("react", "❤️"); start(); open("Maya Lindqvist"); await rest(1.5); shot("22-before")
         let m = message("soup recipe"); XCTAssertTrue(m.waitForExistence(timeout: 5)); m.press(forDuration: 0.6); await rest(); shot("22-draft-menu"); app.buttons["React ❤️"].firstMatch.tap(); XCTAssertTrue(has("In the draft")); await rest(1.5)
-        let none = try await sent("react", "❤️"); app.buttons["draft"].tap(); await rest(1.5); shot("22-draft-with-reaction"); app.buttons["draft-send"].tap()
+        let none = try await sent("react", "❤️"); XCTAssertEqual(none, before, "it went at once"); app.buttons["draft"].tap(); await rest(1.5); shot("22-draft-with-reaction"); app.buttons["draft-send"].tap()
         let go = app.buttons["review-send"]; XCTAssertTrue(go.waitForExistence(timeout: 8)); shot("22-draft-review"); let r = expectation(for: NSPredicate(format: "enabled == true"), evaluatedWith: go); await fulfillment(of: [r], timeout: 40); go.tap(); await rest(7); shot("22-draft-sent")
         let l = try await log().compactMap { $0["b"] as? [String: Any] }.filter { ["send", "react"].contains($0["kind"] as? String) && $0["file"] as? String == "Maya Lindqvist.md" }
-        XCTAssertEqual(l.compactMap { $0["kind"] as? String }.suffix(3), ["react", "send", "send"]); XCTAssertEqual(none, 0); XCTAssertEqual(Set(l.compactMap { $0["id"] as? String }).count, 3)
+        XCTAssertEqual(l.compactMap { $0["kind"] as? String }.suffix(3), ["react", "send", "send"]); XCTAssertEqual(Set(l.compactMap { $0["id"] as? String }).count, 3)
     }
     @MainActor func test12Search() async throws {
         start(); XCTAssertTrue(chat("Dad").waitForExistence(timeout: 20)); let s = app.searchFields.firstMatch; s.tap(); s.typeText("exam"); XCTAssertTrue(app.buttons["hit"].firstMatch.waitForExistence(timeout: 8)); shot("14-search"); app.buttons["hit"].firstMatch.tap(); await rest(2); shot("14-found")
@@ -153,7 +153,10 @@ final class AppTests: XCTestCase {
         start(); XCTAssertTrue(chat("Dad").waitForExistence(timeout: 20)); await rest(3)
         XCUIDevice.shared.system.open(URL(string: server + "/test/page")!); let sf = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari"); XCTAssertTrue(sf.wait(for: .runningForeground, timeout: 15)); await rest(3); shot("21-safari")
         if !sf.buttons["Share"].exists, sf.buttons["More"].exists { sf.buttons["More"].firstMatch.tap(); await rest() }
-        guard sf.buttons["Share"].firstMatch.waitForExistence(timeout: 5) else { shot("21-noshare"); throw XCTSkip("no Share button") }
+        if !sf.buttons["Share"].firstMatch.waitForExistence(timeout: 4) {
+            for n in ["PageFormatMenuButton", "Page Menu", "MoreMenuButton", "More"] where sf.buttons[n].firstMatch.exists { sf.buttons[n].firstMatch.tap(); break }
+        }
+        guard sf.buttons["Share"].firstMatch.waitForExistence(timeout: 5) else { shot("21-noshare"); add(XCTAttachment(string: sf.debugDescription)); print("SAFARI", sf.buttons.allElementsBoundByIndex.map(\.label)); throw XCTSkip("no Share button") }
         sf.buttons["Share"].firstMatch.tap(); await rest(2); shot("21-sheet")
         let a = sf.cells["My Messages"].firstMatch; if !a.waitForExistence(timeout: 4) { sf.cells["More"].firstMatch.tap(); await rest(); shot("21-more"); throw XCTSkip("not in the first row") }
         a.tap(); await rest(2.5); shot("21-share"); let d = sf.buttons.matching(NSPredicate(format: "label CONTAINS 'Dad'")).firstMatch; XCTAssertTrue(d.waitForExistence(timeout: 5)); d.tap(); await rest(1.5)

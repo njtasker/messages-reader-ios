@@ -42,6 +42,7 @@ struct RowView: View {
         }
         .padding(.horizontal, 14)
         .background { if flash { Theme.accent.opacity(0.16).transition(.opacity) } }
+        .fixedSize(horizontal: false, vertical: true)
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }
 }

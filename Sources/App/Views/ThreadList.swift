@@ -36,7 +36,7 @@ struct ThreadList: UIViewRepresentable {
         cv.accessibilityIdentifier = "thread"
         for e in [cv.topEdgeEffect, cv.bottomEdgeEffect] { e.isHidden = true }
         addSubview(cv)
-        let cell = UICollectionView.CellRegistration<UICollectionViewCell, String> { [weak self] c, _, id in
+        let cell = UICollectionView.CellRegistration<RowCell, String> { [weak self] c, _, id in
             guard let self, let r = byID[id] else { return }
             let on = flash == id
             c.contentConfiguration = UIHostingConfiguration { PickRow(on: self.picked.map { p in r.k == "m" ? p.contains(r.i ?? -1) : nil }, tap: { [weak self] in self?.model.pick(r.i) }) { RowView(row: r, style: self.style, act: self.model.actions, flash: on) }.scaleEffect(x: 1, y: -1) }.margins(.all, 0).minSize(width: 0, height: 0)
@@ -158,6 +158,15 @@ struct ThreadList: UIViewRepresentable {
     @objc private func held(_ g: UILongPressGestureRecognizer) {
         guard g.state == .began, picked == nil, let (c, r) = rowAt(g), r.k == "m" || r.k == "c" || r.k == "s" else { return }
         Buzz.thud(); model.hold(r, c.convert(c.bounds, to: nil))
+    }
+}
+
+/// Always measured at the list's own width: left to itself, a cell can answer for a wider one, and come out a line short.
+final class RowCell: UICollectionViewCell {
+    override func preferredLayoutAttributesFitting(_ a: UICollectionViewLayoutAttributes) -> UICollectionViewLayoutAttributes {
+        let p = a.copy() as! UICollectionViewLayoutAttributes
+        p.frame.size.height = contentView.systemLayoutSizeFitting(CGSize(width: a.size.width, height: UIView.layoutFittingCompressedSize.height), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height
+        return p
     }
 }
 
