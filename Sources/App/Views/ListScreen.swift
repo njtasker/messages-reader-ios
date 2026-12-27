@@ -22,7 +22,7 @@ struct ListScreen: View {
                     DefaultToolbarItem(kind: .search, placement: .bottomBar)
                 }
                 .searchable(text: $q, prompt: "People and messages")
-                .task(id: q) { try? await Task.sleep(for: .milliseconds(140)); if Task.isCancelled || !searching { return }; let r: Found = await Core.shared.ask("search", .str(q)) ?? Found(); if !Task.isCancelled { found = r; asked = q } }
+                .task(id: q) { try? await Task.sleep(for: .milliseconds(140)); if Task.isCancelled || !searching { return }; await Core.shared.all(); let r: Found = await Core.shared.ask("search", .str(q)) ?? Found(); if !Task.isCancelled { found = r; asked = q } }
                 .refreshable { let a = await Asking.sync(); if a.state != "sent" { store.say(a.why.isEmpty ? "Couldn’t check for new messages." : a.why) }; _ = try? await store.once(0) }
                 .navigationDestination(for: Place.self) { ThreadView(place: $0).id($0.id) }
         }

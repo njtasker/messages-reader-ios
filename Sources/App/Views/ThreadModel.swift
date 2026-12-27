@@ -43,9 +43,10 @@ import SwiftUI
     /* ------------------------------------------------------------ reading */
     /// q: the words searched for in every conversation, to go through them here.
     func start(at i: Int?, _ q: String?) async {
-        guard !started else { return }; started = true
+        guard !started else { return }; started = true; let t0 = Date()
+        await store.ready()
         if let i, let q, let l: [Hit] = await core.ask("find", f, .str(q)), let k = l.firstIndex(where: { $0.i == i }) { finding = Finding(q: q, name: "“\(q)”", hits: l, at: k) }
-        await refresh()
+        await refresh(); Testing.note("opened \(count) messages in \(Int(Date().timeIntervalSince(t0) * 1000)) ms")
         if let i { jump(i) }
         await seen()
         store.front(file)

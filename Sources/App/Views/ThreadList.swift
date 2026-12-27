@@ -206,13 +206,19 @@ final class RowLayout: UICollectionViewLayout {
         let k = id(p.indexPath.item), h = p.frame.height.rounded(.up)
         if abs(o.frame.height - h) < 1 { known[k] = h; return false }
         let n = tries[k, default: 0]; guard n < 8 else { return false }
-        tries[k] = n + 1; known[k] = h; stale = true; return true
+        tries[k] = n + 1; known[k] = h; return true
     }
     override func invalidationContext(forPreferredLayoutAttributes p: UICollectionViewLayoutAttributes, withOriginalAttributes o: UICollectionViewLayoutAttributes) -> UICollectionViewLayoutInvalidationContext {
         let c = super.invalidationContext(forPreferredLayoutAttributes: p, withOriginalAttributes: o), d = p.frame.height.rounded(.up) - o.frame.height
-        stale = true; c.contentSizeAdjustment = CGSize(width: 0, height: d)
+        shift(p.indexPath.item, d); c.contentSizeAdjustment = CGSize(width: 0, height: d)
         if let cv = collectionView, o.frame.minY < cv.contentOffset.y, cv.contentOffset.y > -cv.contentInset.top + 1 { c.contentOffsetAdjustment = CGPoint(x: 0, y: d) }
         return c
+    }
+    /// One row came out taller or shorter than thought: only what's after it moves (working out the whole list again for each row that comes into view is slow in a long conversation).
+    private func shift(_ i: Int, _ d: CGFloat) {
+        guard !stale, i < tops.count - 1 else { stale = true; return }
+        for k in (i + 1)..<tops.count { tops[k] += d }
+        attrs = attrs.filter { $0.key < i }
     }
     override func invalidateLayout(with c: UICollectionViewLayoutInvalidationContext) { if c.invalidateEverything || c.invalidateDataSourceCounts { stale = true }; super.invalidateLayout(with: c) }
 }

@@ -91,9 +91,6 @@ const Core = (function () {
     const c = { file, meta: r.meta, messages: r.messages, notes: r.notes || [] };
     D.prepare(c);
     c.byUid = new Map(c.messages.map((m) => [m.uid, m]));
-    // what a message is called from one reading of the file to the next (uids are new each time)
-    const n = new Map();
-    for (const m of c.messages) { const k = (m.date || '') + ' ' + (m.time || '') + ' ' + m.sender + ' ' + hash(m.text + '|' + m.attachments.map((a) => a.file || a.desc).join('|')).toString(36), x = n.get(k) || 0; n.set(k, x + 1); m.key = k + (x ? ' ' + x : ''); }
     const z = c.messages[c.messages.length - 1] || null;
     c.last = z; c.key = z ? (z.date || '0000-00-00') + ' ' + (z.time || '') : '';
     convs.set(file, c);
@@ -144,7 +141,13 @@ const Core = (function () {
     online.sort(onlineCompare);
     return { nudge: nudge(), online: online.map(row), rest: rest.map(row), away: away.map(row), unread: all.filter(unread).length, total: convs.size };
   }
-  const get = (f) => convs.get(f);
+  /** What a message is called from one reading of the file to the next (uids are new each time). Worked out when it's first asked for: it takes a while. */
+  function keyed(c) {
+    const n = new Map(), short = (t) => (t.length > 160 ? t.length + t.slice(0, 120) + t.slice(-40) : t);
+    for (const m of c.messages) { const k = (m.date || '') + ' ' + (m.time || '') + ' ' + m.sender + ' ' + hash(short(m.text) + '|' + m.attachments.map((a) => a.file || a.desc).join('|')).toString(36), x = n.get(k) || 0; n.set(k, x + 1); m.key = k + (x ? ' ' + x : ''); }
+    c._keyed = true; return c;
+  }
+  const get = (f) => convs.get(f), named = (f) => { const c = get(f); return c && !c._keyed ? keyed(c) : c; };
   function seen(f) { const c = get(f), u = c && unread(c); if (!u) return null; read[f] = JSON.stringify(u); return { read }; }
   /** Forgets what was read here once the computers know too. → read, if it changed */
   function tidyRead() { let n = 0; for (const f of Object.keys(read)) if (!(prefs.unread || {})[f]) { delete read[f]; n++; } return n ? { read } : null; }
@@ -272,7 +275,7 @@ const Core = (function () {
   /** q: words to highlight */
   function rows(f, from, to, fresh, q) { if (q && q.trim().length > 1) D.setMark(reOf(q)); try { return rows1(f, from, to, fresh); } finally { D.setMark(null); } }
   function rows1(f, from, to, fresh) {
-    const c = get(f); if (!c) return [];
+    const c = named(f); if (!c) return [];
     const ms = c.messages, out = [], skip = (m) => c._twinSkip.has(m.uid) || c._callSkip.has(m.uid);
     const near = (i, step) => { for (let j = i + step; j >= 0 && j < ms.length; j += step) if (!skip(ms[j])) return ms[j]; return null; };
     from = Math.max(0, from); to = Math.min(ms.length, to);
@@ -312,7 +315,7 @@ const Core = (function () {
   const held = (c) => { const x = draftOf(c); return x ? (x.v.reacts || []).map((r) => ({ emoji: F.canonEmoji(r.emoji), ref: r.ref, m: Drafts.findRef(c.messages, r.ref, plainRef(c), true) })) : []; };
   /** Everything about one message: what can be done with it, and what's known about it. */
   function info(f, i) {
-    const c = get(f), m = c && c.messages[i]; if (!m) return null;
+    const c = named(f), m = c && c.messages[i]; if (!m) return null;
     const w = canReact(c, m), mine = m.reactions.filter((r) => r.by === 'Me').map((r) => r.emoji), inDraft = held(c).filter((x) => x.m === m).map((x) => x.emoji), any = !!way(c);
     return { i, key: m.key, who: D.who(c, m.sender), me: m.sender === 'Me' ? 1 : 0, when: [m.date ? D.day(m.date) : '', D.time(m.time, m.approx)].filter(Boolean).join(', '), plat: D.platOf(c, m), status: m.status || '', ai: m.ai ? 1 : 0, text: D.plain(c, m), words: quote(c, m), to: point(c, m), way: wayOf(c, m) || '',
       react: w || '', quick: w ? [...new Set(QUICK[w].concat(mine, inDraft))].map((e) => reactionOf(e)) : [], mine, held: inDraft, hasDraft: draftOf(c) ? 1 : 0, reply: m.sender !== 'System' && !m.unsent && !m.scheduled && any ? 1 : 0, comment: m.date ? 1 : 0,

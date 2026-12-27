@@ -4,6 +4,7 @@ import XCTest
 final class AppTests: XCTestCase {
     private var app: XCUIApplication!
     private let server = "http://localhost:8799"
+    private var big: Bool { name.contains("Large") }
     private let env = ProcessInfo.processInfo.environment
 
     override func setUp() async throws { continueAfterFailure = false; _ = try? await post("/test/set", ["answer": "sent", "replies": false, "down": false, "send": ["imessage": true, "sms": true, "discord": true, "instagram": true]]) }
@@ -12,6 +13,7 @@ final class AppTests: XCTestCase {
         app = XCUIApplication()
         app.launchEnvironment = ["TEST_LAYOUT": layout, "TEST_SIZE": size, "TEST_THEME": dark ? "dark" : "light"]
         if reset { app.launchEnvironment["TEST_RESET"] = "1" }
+        if big { app.launchEnvironment["JSC_useJIT"] = "0"; app.launchEnvironment["JSC_useRegExpJIT"] = "0" }
         if connected { app.launchEnvironment["TEST_SERVER"] = server }
         app.launch()
     }
@@ -162,6 +164,19 @@ final class AppTests: XCTestCase {
         let a = sf.cells["My Messages"].firstMatch; if !a.waitForExistence(timeout: 4) { sf.cells["More"].firstMatch.tap(); await rest(); shot("21-more"); throw XCTSkip("not in the first row") }
         await rest(1.5); a.tap(); await rest(2.5); if a.exists, a.isHittable { a.tap(); await rest(2.5) }; shot("21-share"); let d = sf.buttons.matching(NSPredicate(format: "label CONTAINS 'Dad'")).firstMatch; XCTAssertTrue(d.waitForExistence(timeout: 5)); d.tap(); await rest(1.5)
         app.activate(); await rest(2); shot("21-shared"); let box = app.textFields["box"].exists ? app.textFields["box"] : app.textViews["box"]; XCTAssertTrue((box.value as? String ?? "").contains("/test/page")); let n = try await log().filter { ($0["b"] as? [String: Any])?["kind"] as? String == "send" && (($0["b"] as? [String: Any])?["text"] as? String ?? "").contains("/test/page") }.count; XCTAssertEqual(n, 0)
+    }
+    /// An archive as big as a real one: opening straight after a start, going a long way back, searching, and a message coming in meanwhile. No JIT, as on a real iPhone.
+    @MainActor func test21Large() async throws {
+        try await post("/test/big", [:]); start(); let c = chat("Ada Alder"); XCTAssertTrue(c.waitForExistence(timeout: 60)); await rest(4); shot("30-list")
+        func timed(_ what: String, _ most: Double, _ done: () -> Bool) { let t = Date(); XCTAssertTrue(done(), what); let s = Date().timeIntervalSince(t); print("TOOK", what, String(format: "%.1f s", s)); XCTAssertLessThan(s, most, what + " took too long") }
+        app.terminate(); start(reset: false); XCTAssertTrue(c.waitForExistence(timeout: 20)); c.tap()
+        let list = app.collectionViews["thread"]; timed("opening the longest at once", 8) { list.descendants(matching: .any).matching(identifier: "message").firstMatch.waitForExistence(timeout: 20) }; await rest(2); shot("31-open")
+        for _ in 0..<14 { list.swipeDown(velocity: .fast) }; await rest(1.5); shot("32-far")
+        try await post("/test/incoming", ["file": "Ada Alder.md", "text": "hello from the top of the mountain"]); await rest(4); shot("33-came-in")
+        app.buttons["Latest messages"].firstMatch.tap(); XCTAssertTrue(has("hello from the top of the mountain", 10)); shot("34-end")
+        app.buttons["More"].firstMatch.tap(); app.buttons["Search"].firstMatch.tap(); let q = app.searchFields.firstMatch; XCTAssertTrue(q.waitForExistence(timeout: 5)); q.tap(); q.typeText("umbrella"); let h = app.buttons["find-hit"].firstMatch
+        timed("finding a word in it", 6) { h.waitForExistence(timeout: 15) }; await rest(0.5); shot("35-find"); app.swipeUp(velocity: .fast); app.swipeUp(velocity: .fast); let far = app.buttons.matching(identifier: "find-hit").allElementsBoundByIndex.last { $0.isHittable }; far?.tap(); await rest(3); shot("36-found")
+        app.buttons["Done searching"].tap(); await rest(); app.navigationBars.buttons.element(boundBy: 0).tap(); await rest(1.5); let s = app.searchFields.firstMatch; s.tap(); s.typeText("kettle"); timed("searching everything", 6) { app.buttons["hit"].firstMatch.waitForExistence(timeout: 15) }; shot("37-search")
     }
     @MainActor func test14Settings() async throws { start(); XCTAssertTrue(chat("Dad").waitForExistence(timeout: 20)); app.buttons["settings"].tap(); await rest(); shot("16-settings") }
     @MainActor func test15Voice() async throws {

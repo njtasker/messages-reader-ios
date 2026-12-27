@@ -63,6 +63,7 @@ http.createServer((q, r) => {
     let b = {}; try { b = JSON.parse(body || '{}'); } catch (_) { /* not JSON */ }
     if (p === '/test/set') { if (b.answer) answer = b.answer; if ('replies' in b) replies = b.replies; if (b.send) { send = b.send; changed(); } if ('down' in b) { down = b.down; changed(); } return json({ ok: true }); }
     if (p === '/test/incoming') { incoming(b.file, b.text); return json({ ok: true }); }
+    if (p === '/test/big') { require('./big.js')(ROOT); changed(); return json({ ok: true }); }
     if (p === '/test/page') { r.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return r.end('<title>A page to share</title><h1>A page to share</h1>'); }
     if (p === '/test/note') { console.log('NOTE', b.t); return json({}); }
     if (p === '/test/log') return json(log);

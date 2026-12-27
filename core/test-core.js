@@ -20,6 +20,7 @@ let msgs = 0, slow = 0; const kinds = {};
 for (const f of files) {
   const o = call('open', f, null); t = performance.now(); const rows = call('rows', f, 0, o.count, -1); const e = performance.now() - t; if (o.count) slow = Math.max(slow, e / o.count);
   const ids = new Set(); for (const r of rows) { kinds[r.k] = (kinds[r.k] || 0) + 1; if (r.k === 'm') msgs++; ok('unique id', !ids.has(r.id)); ids.add(r.id); if (r.k === 'm') ok('has something to show', (r.b && r.b.length) || r.at || r.none); }
+  ok('names', rows.every((r) => r.id && !/undefined/.test(r.id)));
   for (const w of ['details', 'pics', 'links', 'activity', 'days', 'draft', 'replyMenu']) call(w, f);
   if (o.count) { call('info', f, o.count - 1); call('onDate', f, '2026-01-01'); }
 }

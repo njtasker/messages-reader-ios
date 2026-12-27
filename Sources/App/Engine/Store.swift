@@ -27,6 +27,9 @@ import WidgetKit
     private var rev = ""
     private var loop: Task<Void, Never>?
     private var turn = 0
+    /// The conversations are there to be asked for.
+    @ObservationIgnored private var handed = false
+    func ready() async { while !handed, phase != .connect { try? await Task.sleep(for: .milliseconds(15)) } }
     private var seenLate: Set<String> = []
     private var minute: Task<Void, Never>?
     private let dir: URL = {
@@ -55,7 +58,15 @@ import WidgetKit
         let had = Set(files.map(\.name)); for n in names where !had.contains(n) { tags[n] = nil }      // to be fetched again
         await Core.shared.tell("setLayout", .str(Prefs.shared.layout))
         await Core.shared.setRead(UserDefaults.standard.string(forKey: "read") ?? "{}")
-        if !files.isEmpty { await Core.shared.load(files); await redraw(all: true) }
+        if !files.isEmpty {
+            // what's about to be looked at first: the conversation being opened, then the list from the top
+            let l = list.online + list.rest + list.away
+            let t0 = Date()
+            await Core.shared.begin(files, order: path.map(\.file) + l.map(\.f)); handed = true
+            await Core.shared.all(); Testing.note("read \(files.count) files in \(Int(Date().timeIntervalSince(t0) * 1000)) ms"); await redraw(all: true)
+            if !path.isEmpty { bumpAll() }      // (names in a group come from other people's files)
+        }
+        handed = true
         Outbox.shared.start()
         follow()
     }
@@ -151,6 +162,7 @@ import WidgetKit
     private struct ReadState: Codable { var read: [String: String] }
     private func save(_ r: ReadState) { if let d = try? JSONEncoder().encode(r.read) { UserDefaults.standard.set(String(data: d, encoding: .utf8), forKey: "read") } }
     func redraw(all: Bool = false) async {
+        await Core.shared.all()
         if all, let l: Look = await Core.shared.ask("look") { if l != look { look = l; if let d = try? JSONEncoder().encode(l) { keep(d, dir.appendingPathComponent("look")) } } }
         if let l: ListData = await Core.shared.ask("list"), l != list { withAnimation(.snappy(duration: 0.25)) { list = l }; if let d = try? JSONEncoder().encode(l) { keep(d, dir.appendingPathComponent("list")) }; Task { await Handout.shared.write() } }
     }
@@ -177,7 +189,7 @@ import WidgetKit
         pause()
         let names = Array(tags.keys); await Core.shared.load([], gone: names)
         try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil).forEach { try? FileManager.default.removeItem(at: $0) }
-        tags = [:]; rev = ""; list = ListData(); path = []; changed = [:]; last = nil; ways = nil; link = .checking
+        tags = [:]; rev = ""; handed = false; list = ListData(); path = []; changed = [:]; last = nil; ways = nil; link = .checking
         for k in ["read", "last", "typed", "out", "sizes"] { UserDefaults.standard.removeObject(forKey: k) }
         Outbox.shared.clear(); await Media.shared.empty(); Handout.shared.clear(); Net.shared.set(nil)
         self.again = again; phase = .connect
