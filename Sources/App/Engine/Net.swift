@@ -23,6 +23,8 @@ final class Net: @unchecked Sendable {
     func set(_ s: Server?) { server = s; Keys.save(s) }
 
     private static let plain = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.!~*'()")
+    /// A value in an address: "+" would arrive as a space.
+    static func value(_ v: String) -> String { v.addingPercentEncoding(withAllowedCharacters: plain) ?? "" }
     static func path(_ name: String) -> String { "/" + name.split(separator: "/", omittingEmptySubsequences: false).map { $0.addingPercentEncoding(withAllowedCharacters: plain) ?? "" }.joined(separator: "/") }
     func url(_ path: String) -> URL? { server.flatMap { URL(string: path, relativeTo: $0.url)?.absoluteURL } }
 

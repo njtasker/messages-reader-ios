@@ -20,8 +20,9 @@ function list() {
   walk(path.join(ROOT, 'data'), 'data/');
   const pr = fs.readFileSync(path.join(ROOT, 'prefs.json')); out.push({ p: 'data/prefs.json', s: pr.length, t: parseInt(crypto.createHash('md5').update(pr).digest('hex').slice(0, 7), 16) });
   out.sort((a, b) => (a.p < b.p ? -1 : 1));
-  return { rev: crypto.createHash('md5').update(out.map((e) => e.p + e.s + e.t).join('\n')).digest('hex').slice(0, 16), files: out };
+  return { rev: crypto.createHash('md5').update(out.map((e) => e.p + e.s + e.t).join('\n')).digest('base64').slice(0, 14) + '+/', files: out };      // (the real one's can have these in them)
 }
+let polls = 0;
 const convPath = (f) => path.join(ROOT, 'data', 'Conversations', path.basename(f));
 function change(file, fn) { const p = convPath(file), c = F.parse(fs.readFileSync(p, 'utf8'), { myName: 'Sam' }); fn(c); fs.writeFileSync(p, F.serialize(c, { myName: 'Sam' })); changed(); }
 const nowMsg = (o) => { const d = new Date(); return F.newMessage(Object.assign({ date: iso(d), time: pad(d.getHours()) + ':' + pad(d.getMinutes()) }, o)); };
@@ -66,6 +67,7 @@ http.createServer((q, r) => {
     if (p === '/test/big') { require('./big.js')(ROOT); changed(); return json({ ok: true }); }
     if (p === '/test/page') { r.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return r.end('<title>A page to share</title><h1>A page to share</h1>'); }
     if (p === '/test/note') { console.log('NOTE', b.t); return json({}); }
+    if (p === '/test/polls') return json({ n: polls });
     if (p === '/test/log') return json(log);
     if (down) { q.socket.destroy(); return; }
     if (q.method === 'POST' && (!/^application\/json/.test(q.headers['content-type'] || '') || (!q.headers.origin && q.headers['x-messages'] !== '1'))) return json({ error: 'Not allowed' }, 403);
@@ -75,6 +77,7 @@ http.createServer((q, r) => {
     if (p === '/api/unpair') return json({ ok: true });
     if (p === '/api/me') return json({ push: null, key: '', endpoint: '', problem: '' });
     if (p === '/api/list') {
+      polls++;
       const have = u.searchParams.get('have'), wait = Math.min(50, +(u.searchParams.get('wait') || 0)), t0 = Date.now(); let l = list(), w = JSON.stringify(send);
       while (have && l.rev === have && Date.now() - t0 < wait * 1000 && !r.destroyed && w === JSON.stringify(send)) { await new Promise((f) => { waiters.push(f); setTimeout(f, 1000); }); l = list(); }
       const text = l.files.filter((e) => u.searchParams.get('all') === '1' || /^data\/(Conversations|Drafts)\/|^data\/(Me\.md|prefs\.json)$/.test(e.p));

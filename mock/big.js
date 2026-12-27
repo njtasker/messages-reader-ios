@@ -12,9 +12,10 @@ module.exports = function big(root) {
   sizes.forEach((n, k) => {
     const first = FIRST[k % FIRST.length], name = first + ' ' + LAST[k % LAST.length] + (k >= 130 ? k : ''), disc = k % 3 !== 2, meta = { first_name: first, surname: LAST[k % LAST.length], default_service: disc ? 'Discord' : 'iMessage', online_only: k % 7 === 1, notes: 'Made up.' };
     if (disc) meta.accounts = 'Discord: ' + first.toLowerCase() + k + ' · ' + (700000000000000000n + BigInt(k)); else meta.phone = '+64 21 555 ' + String(1000 + k);
-    const c = F.emptyConversation('contact', meta), end = Date.now() - (2 + k * 9) * 3600000; let t = end - n * 2 * 3600000, last = null;
+    const c = F.emptyConversation('contact', meta), end = Date.now() - (2 + k * 9) * 3600000; let last = null;
+    const gaps = []; for (let i = 0; i < n; i++) gaps.push((rnd() < 0.7 ? rnd() * 600 : rnd() * 23000) * 1000); let t = end - gaps.reduce((a, b) => a + b, 0);      // (so the last one is recent)
     for (let i = 0; i < n; i++) {
-      t += (rnd() < 0.7 ? rnd() * 600 : rnd() * 23000) * 1000; if (t > end) t = end; const d = new Date(t), me = rnd() < 0.5;
+      t += gaps[i]; const d = new Date(t), me = rnd() < 0.5;
       const m = F.newMessage({ date: iso(d), time: pad(d.getHours()) + ':' + pad(d.getMinutes()), sender: me ? 'Me' : first, text: say() });
       if (rnd() < 0.08) m.reactions = [{ emoji: pick(['❤️', '😂', '👍', '🔥']), by: me ? first : 'Me' }];
       if (last && rnd() < 0.06) m.replyTo = last.uid; if (rnd() < 0.02) m.edited = true;

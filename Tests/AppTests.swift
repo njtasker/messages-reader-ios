@@ -121,7 +121,8 @@ final class AppTests: XCTestCase {
     }
     @MainActor func test13Details() async throws {
         start(); open("Maya Lindqvist"); app.navigationBars.buttons.matching(NSPredicate(format: "label CONTAINS 'Maya'")).firstMatch.tap(); await rest(1.5); shot("15-details"); app.swipeUp(); await rest(0.7); shot("15-details-down"); app.swipeDown()
-        app.descendants(matching: .any)["activity"].firstMatch.tap(); await rest(1.5); shot("15-activity"); app.navigationBars.buttons.element(boundBy: 0).tap(); await rest(0.7)
+        app.descendants(matching: .any)["activity"].firstMatch.tap(); await rest(1.5); shot("15-activity"); app.swipeUp(); await rest(0.7); shot("15-activity-down"); app.navigationBars.buttons.element(boundBy: 0).tap(); await rest(0.7)
+        app.descendants(matching: .any)["files"].firstMatch.tap(); await rest(1.5); shot("15-files"); app.navigationBars.buttons.element(boundBy: 0).tap(); await rest(0.7)
         app.descendants(matching: .any)["photos"].firstMatch.tap(); await rest(2); shot("15-photos"); app.descendants(matching: .any)["tile"].firstMatch.tap(); await rest(2); shot("15-viewer")
     }
     @MainActor func test16Find() async throws {
@@ -178,6 +179,11 @@ final class AppTests: XCTestCase {
         timed("finding a word in it", 6) { h.waitForExistence(timeout: 15) }; await rest(0.5); shot("35-find"); app.swipeUp(velocity: .fast); app.swipeUp(velocity: .fast); let far = app.buttons.matching(identifier: "find-hit").allElementsBoundByIndex.last { $0.isHittable }; far?.tap(); await rest(3); shot("36-found")
         app.buttons["Done searching"].tap(); await rest(); app.navigationBars.buttons.element(boundBy: 0).tap(); await rest(1.5); let s = app.searchFields.firstMatch; s.tap(); s.typeText("kettle"); timed("searching everything", 6) { app.buttons["hit"].firstMatch.waitForExistence(timeout: 15) }; shot("37-search")
     }
+    /// Links show their page's title and picture. One that could reset a password is never opened by itself.
+    @MainActor func test24Links() async throws {
+        start(); open("Lena Fischer"); XCTAssertTrue(has("Example Domain", 40)); await rest(6); shot("42-links")
+        app.navigationBars.buttons.element(boundBy: 0).tap(); await rest(); let s = app.searchFields.firstMatch; s.tap(); s.typeText("next taupo"); XCTAssertTrue(app.buttons["hit"].firstMatch.waitForExistence(timeout: 10)); shot("42-accents"); app.buttons["hit"].firstMatch.tap(); await rest(2); shot("42-marked")
+    }
     /// Left while reading further up: coming back offers to go there again.
     @MainActor func test23Back() async throws {
         start(); open("Maya Lindqvist"); await rest(2); let l = app.collectionViews["thread"]; for _ in 0..<5 { l.swipeDown(velocity: .fast) }; await rest(1.5); shot("41-left"); app.navigationBars.buttons.element(boundBy: 0).tap(); await rest(1.5)
@@ -187,7 +193,11 @@ final class AppTests: XCTestCase {
     @MainActor func test22Video() async throws {
         start(); open("Priya Raman"); await rest(3); shot("40-video-row"); let v = app.buttons["The dog and the sprinkler"].firstMatch; XCTAssertTrue(v.waitForExistence(timeout: 10)); v.tap(); await rest(3.5); shot("40-video"); XCTAssertFalse(has("can’t", 1))
     }
-    @MainActor func test14Settings() async throws { start(); XCTAssertTrue(chat("Dad").waitForExistence(timeout: 20)); app.buttons["settings"].tap(); await rest(); shot("16-settings") }
+    @MainActor func test14Settings() async throws { start(); XCTAssertTrue(chat("Dad").waitForExistence(timeout: 20)); app.buttons["settings"].tap(); await rest(); shot("16-settings")
+        // with nothing new, it waits: it doesn't keep asking
+        func polls() async throws -> Int { ((try JSONSerialization.jsonObject(with: await post("/test/polls", [:]))) as? [String: Any])?["n"] as? Int ?? 999 }
+        await rest(3); let n = try await polls(); await rest(8); let m = try await polls(); XCTAssertLessThan(m - n, 3, "it keeps asking")
+    }
     @MainActor func test15Voice() async throws {
         start(); XCTAssertTrue(chat("Dad").waitForExistence(timeout: 20))
         for n in ["Maya Lindqvist", "Theo Okafor", "Jonas Weber", "Dad", "Lena Fischer", "Priya Raman", "Aroha Ngata"] { open(n); await rest(); let p = app.buttons["Play the recording"]; if p.firstMatch.exists { p.firstMatch.tap(); XCTAssertTrue(app.buttons["Pause"].firstMatch.waitForExistence(timeout: 6), "\(n)’s recording didn’t play"); shot("17-voice-" + n) }; app.navigationBars.buttons.element(boundBy: 0).tap(); await rest(0.6) }

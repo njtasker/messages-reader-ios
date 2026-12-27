@@ -21,12 +21,20 @@ for (const f of files) {
   const o = call('open', f, null); t = performance.now(); const rows = call('rows', f, 0, o.count, -1); const e = performance.now() - t; if (o.count) slow = Math.max(slow, e / o.count);
   const ids = new Set(); for (const r of rows) { kinds[r.k] = (kinds[r.k] || 0) + 1; if (r.k === 'm') msgs++; ok('unique id', !ids.has(r.id)); ids.add(r.id); if (r.k === 'm') ok('has something to show', (r.b && r.b.length) || r.at || r.none); }
   ok('names', rows.every((r) => r.id && !/undefined/.test(r.id)));
-  for (const w of ['details', 'pics', 'links', 'activity', 'days', 'draft', 'replyMenu']) call(w, f);
+  for (const w of ['details', 'pics', 'links', 'files', 'activity', 'days', 'draft', 'replyMenu']) call(w, f);
   if (o.count) { call('info', f, o.count - 1); call('onDate', f, '2026-01-01'); }
 }
 t = performance.now(); const s = call('search', 'the'); const tFind = performance.now() - t;
 console.log(JSON.stringify({ conversations: files.length, messages: msgs, kinds, loadMs: Math.round(tLoad), listMs: Math.round(tList), searchMs: Math.round(tFind), slowestPerMessageMs: +slow.toFixed(3), hits: s.hits.length }));
 if (!real) {
+  const L = call('rows', 'Lena Fischer.md', 0, 99, -1).filter((r) => r.ln);
+  ok('link cards', L.length === 3 && L[0].lo === 1 && L[0].ln[0].h === 'example.com' && !L[1].lo && L[1].ln[0].p === 'wiki/Kea' && L[1].ln[0].c === 0 && L[2].ln[0].c === 1);
+  const F = (q) => call('find', 'Lena Fischer.md', q, '', '').length, mk = (q) => JSON.stringify(call('rows', 'Lena Fischer.md', 0, 99, -1, q)).match(/"t":"[^"]*","hl":1|"hl":1[^}]*"t":"[^"]*"/g) || [];
+  ok('found whatever the accents, quotes, order and capitals', F('taupo') === 1 && F('TAUPŌ') === 1 && F("can't open") === 1 && F('next taupo') === 1 && F('"next taupo"') === 0 && F('taupo zebra') === 0 && F('"taupo next"') === 1 && F('taupo, next') === 1);
+  ok('what was found is marked', mk('taupo').length === 1 && /Taupō/.test(mk('taupo')[0]) && mk('next taupo').length === 2);
+  ok('everywhere too', call('search', 'next taupo').hits.length === 1 && call('search', 'fischer lena').people.length === 1);
+  const A = call('activity', 'Maya Lindqvist.md'); ok('activity', A.facts.length >= 6 && A.facts.every((x) => x.v && !/NaN|undefined/.test(x.v)) && A.back.length > 0 && A.back.every((b) => b.n > 0)); console.log('  ' + A.facts.map((x) => x.k + ': ' + x.v).join(' | '), A.back.map((b) => b.t + ': ' + b.n).join(', '));
+  ok('files', call('files', 'Maya Lindqvist.md').length === 1 && call('details', 'Maya Lindqvist.md').files === 1);
   const text = (r) => r.b.map((b) => (b.b ? b.b : [b]).map((x) => x.r.map((y) => y.t).join('')).join('|')).join('|');
   ok('online people first', list.online.length === 3 && list.online[0].n === 'Jonas Weber'); ok('hidden after 90 days', list.away.length === 1); ok('unread', list.unread === 3); ok('nudge', list.nudge && list.nudge.f === 'Jonas Weber.md');
   const j = call('rows', 'Jonas Weber.md', 0, 99, -1).filter((r) => r.k === 'm');

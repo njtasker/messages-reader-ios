@@ -6,6 +6,8 @@ struct Plat: Codable, Hashable { var n = "iMessage", c = "#0A7CFF", c2 = "#0A7CF
 /// A few words drawn alike. b i u s: bold, italic, underlined, struck; sp spoiler; c code; m mention; hl found; a link; e emoji picture
 struct Run: Codable, Hashable { var t = "", b: Int? = nil, i: Int? = nil, u: Int? = nil, s: Int? = nil, sp: Int? = nil, c: Int? = nil, m: Int? = nil, hl: Int? = nil, a: String? = nil, e: String? = nil }
 struct Block: Codable, Hashable { var k = "p", r: [Run]? = nil, b: [Block]? = nil, lang: String? = nil, n: String? = nil, d: Int? = nil }
+/// A link's card. h its site, p its address, c not to be opened by itself
+struct LinkRef: Codable, Hashable { var u = "", h = "", p = "", c = 0 }
 struct Att: Codable, Hashable { var k = "", f = "", d = "", len: String? = nil, tr: String? = nil, ds: String? = nil, url: String? = nil }
 struct Quote: Codable, Hashable { var i = -1, s = "", t: [Run] = [], f = "" }
 struct Reaction: Codable, Hashable, Identifiable { var e = "", id = "", img = "", n = 1, me = 0, w: [String] = [], pend: Int? = nil }
@@ -16,7 +18,7 @@ struct PlatCount: Codable, Hashable { var p = Plat(), n = "" }
 struct Row: Codable, Hashable, Identifiable {
     var k = "m", id = "", i: Int? = nil
     var me: Int? = nil, s: String? = nil, fst: Int? = nil, lst: Int? = nil, a: Avatar? = nil, hue: Int? = nil, p: Plat? = nil, aw: Int? = nil, tm: String? = nil, day: String? = nil
-    var b: [Block]? = nil, j: Int? = nil, none: String? = nil, at: [Att]? = nil, re: Quote? = nil, rx: [Reaction]? = nil, sub: String? = nil, bad: Int? = nil, gone: Int? = nil, sch: Int? = nil, cm: [SideNote]? = nil
+    var b: [Block]? = nil, j: Int? = nil, none: String? = nil, at: [Att]? = nil, re: Quote? = nil, rx: [Reaction]? = nil, sub: String? = nil, bad: Int? = nil, gone: Int? = nil, sch: Int? = nil, cm: [SideNote]? = nil, ln: [LinkRef]? = nil, lo: Int? = nil /* the message is only a link */
     var t: String? = nil, sum: String? = nil, miss: Int? = nil, vid: Int? = nil, n: String? = nil, ps: [PlatCount]? = nil
     var out: String? = nil, st: String? = nil
     var mine: Bool { me == 1 }
@@ -62,12 +64,14 @@ struct KV: Codable, Hashable { var k = "", v = "", u = "" }
 struct NoteEntry: Codable, Hashable { var t = "", d = "", b: [Block] = [] }
 struct NoteGroup: Codable, Hashable { var n = "", d = "", e: [NoteEntry] = [] }
 struct Member: Codable, Hashable { var n = "", was = "", a = Avatar(), f = "" }
-struct Details: Codable, Hashable { var f = "", n = "", a = Avatar(), o: RingState? = nil, g = 0, kv: [KV] = [], about: [Block] = [], people: [Member] = [], log: [String] = [], photos: [String] = [], groups: [String] = [], notes: [NoteGroup] = [], pics = 0, links = 0 }
+struct Details: Codable, Hashable { var f = "", n = "", a = Avatar(), o: RingState? = nil, g = 0, kv: [KV] = [], about: [Block] = [], people: [Member] = [], log: [String] = [], photos: [String] = [], groups: [String] = [], notes: [NoteGroup] = [], pics = 0, links = 0, files = 0 }
 struct Pic: Codable, Hashable, Identifiable { var f = "", i = 0, v = 0, who = "", t = "", d = ""; var id: String { "\(i)|\(f)" } }
+struct FileItem: Codable, Hashable { var i = 0, a = Att(), who = "", t = "" }
 struct LinkItem: Codable, Hashable { var u = "", i = 0, h = "", r = "", who = "", t = "" }
 struct MonthCount: Codable, Hashable { var m = "", me = 0, them = 0 }
 struct PlatN: Codable, Hashable { var p = Plat(), n = 0 }
-struct Activity: Codable, Hashable { var me = 0, them = 0, them_ = "", months: [MonthCount] = [], hours: [Int] = [], plats: [PlatN] = [] }
+struct Before: Codable, Hashable { var i = 0, t = "", d = "", n = 0, who = "", w = "" }
+struct Activity: Codable, Hashable { var me = 0, them = 0, them_ = "", months: [MonthCount] = [], hours: [Int] = [], plats: [PlatN] = [], facts: [KV] = [], back: [Before] = [] }
 
 struct DraftMsg: Codable, Hashable { var raw = "", t = "", edit = "", free = 1, b: [Block] = [], re = "", reQ = "" }
 struct DraftReact: Codable, Hashable { var id = "", e = "", img = "", ref = "", i = -1, who = "", words = "", done = 0, can = 0, app = "", to: Point? = nil }

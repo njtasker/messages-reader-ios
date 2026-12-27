@@ -87,15 +87,18 @@ import WidgetKit
     private struct Listing: Decodable { var rev: String, files: [Entry]?, sync: Sync? }
 
     private func run() async {
-        var hold = 0, tries = 0, refused = 0
+        var hold = 0, tries = 0, refused = 0, quick = 0
         await ready()      // (what was kept is read in first)
         while !Task.isCancelled {
             do {
                 if link != .ok { link = tags.isEmpty ? .first : .checking }
-                let ok = try await once(hold)
+                let asked = Date(), ok = try await once(hold)
                 if Task.isCancelled { return }
                 hold = ok ? 40 : 0; tries = 0; refused = 0
                 if !ok { try await Task.sleep(for: .seconds(4)) }
+                // whatever happens, never question after question without a pause
+                quick = Date().timeIntervalSince(asked) < 1 ? quick + 1 : 0
+                if quick > 3 { try await Task.sleep(for: .seconds(min(20, quick))) }
             } catch is CancellationError { return } catch NetError.out {
                 // said once, it could be a computer that's just starting: being forgotten takes everything here with it
                 refused += 1; hold = 0; if refused >= 4 { await forget(again: true); return }
@@ -109,7 +112,7 @@ import WidgetKit
     }
     /// Asks once. hold: how long the computer may wait for something new before it answers.
     @discardableResult func once(_ hold: Int) async throws -> Bool {
-        let d = try await Net.shared.get("/api/list?have=\(rev)&wait=\(hold)", timeout: TimeInterval(hold + 20))
+        let d = try await Net.shared.get("/api/list?have=\(Net.value(rev))&wait=\(hold)", timeout: TimeInterval(hold + 20))
         guard let j = try? JSONDecoder().decode(Listing.self, from: d) else { throw NetError.lost }
         if let s = j.sync {
             sync = SyncInfo(at: (s.at ?? 0) > 0 ? Date(timeIntervalSince1970: s.at! / 1000) : nil, running: s.running ?? true, laptop: s.laptop ?? false)
@@ -209,12 +212,14 @@ struct Place: Hashable { var file: String, at: Int? = nil, q: String? = nil; var
     var theme: String { didSet { d.set(theme, forKey: "theme") } }
     var lock: Bool { didSet { d.set(lock, forKey: "lock") } }
     var haptics: Bool { didSet { d.set(haptics, forKey: "haptics") } }
+    /// Links show their page's title and picture.
+    var links: Bool { didSet { d.set(links, forKey: "links"); Store.shared.bump("*") } }
     /// Quiet voice messages louder, loud ones quieter.
     var even: Bool { didSet { d.set(even, forKey: "even") } }
     var rate: Double { didSet { d.set(rate, forKey: "rate") } }
     private init() {
         size = d.object(forKey: "size") as? Double ?? 17; layout = d.string(forKey: "layout") ?? ""; theme = d.string(forKey: "theme") ?? ""
-        lock = d.bool(forKey: "lock"); haptics = d.object(forKey: "haptics") as? Bool ?? true; rate = d.double(forKey: "rate"); even = d.object(forKey: "even") as? Bool ?? true
+        lock = d.bool(forKey: "lock"); haptics = d.object(forKey: "haptics") as? Bool ?? true; rate = d.double(forKey: "rate"); even = d.object(forKey: "even") as? Bool ?? true; links = d.object(forKey: "links") as? Bool ?? true
     }
 }
 

@@ -226,6 +226,20 @@ const Core = (function () {
     if (k === 'none' && a.kind === 'link') { const m = /(https?:\/\/[^\s)]+)/.exec(a.desc || ''); o.k = 'link'; o.url = m ? m[1] : ''; }
     return o;
   }
+  /* A card for each link (up to 3): its site and address, until the phone has the page's own title and picture. c: careful, never opened
+   * by itself, as it could sign someone in, confirm, cancel or use something up just by being visited. */
+  const CAREFUL = /(^|[\/?&=._-])(log-?in|sign-?(in|on|out|up)|sso|logout|verif(y|ication)|validate|reset|password|passwd|pwd|token|oauth2?|auth|authori[sz]e|magic|confirm(ation)?|unsubscribe|activat(e|ion)|otp|2fa|mfa|one-?time|recover(y)?|invite|approve|redeem|claim|pay|checkout|cancel)([\/?&=._-]|$)/i;
+  const CARESITE = /(^|\.)(setup\.icloud\.com|appleid\.apple\.com|idmsa\.apple\.com|accounts\.google\.com|(login|account)\.live\.com|auth0\.com|okta\.com|(login|auth|sso|account|accounts)\.[a-z0-9.-]+)$/i, HERE = /^(localhost|[\d.]+|\[.*\]|[^.]+|.*\.(local|internal|ts\.net))$/i;
+  const undo = (t) => { try { return decodeURIComponent(t); } catch (_) { return t; } };
+  function card(u) {
+    const x = /^https?:\/\/([^\/?#]*@)?(\[[^\]]*\]|[^\/?#:]+)(?::\d+)?([^?#]*)(\?[^#]*)?/i.exec(u); if (!x) return null;
+    const p = undo(x[3] || ''), h = x[2].toLowerCase();
+    return { u, h: h.replace(/^www\./, ''), p: p.replace(/^\/|\/$/g, '').slice(0, 160), c: x[1] || CARESITE.test(h) || HERE.test(h) || CAREFUL.test(p + undo(x[4] || '')) ? 1 : 0 };
+  }
+  function cards(blocks) {
+    const l = []; const go = (bs) => { for (const b of bs) { for (const r of b.r || []) if (r.a && !r.sp && /^https?:/i.test(r.a) && !l.includes(r.a)) l.push(r.a); if (b.b) go(b.b); } }; go(blocks);
+    return l.slice(0, 3).map(card).filter(Boolean);
+  }
   const by = (s) => (/claude/i.test(s || '') ? 'Claude' : 'You');
   const notesOf = (m) => (m.note ? [{ by: 'Note', t: m.note, at: '' }] : []).concat((m.comments || []).map((x) => ({ by: by(x.by), t: x.text, at: x.at || '' })));
   const quote = (c, m) => (D.plain(c, m) || (m.attachments[0] ? m.attachments[0].kind : '')).replace(/\s+/g, ' ').slice(0, 120);
@@ -249,7 +263,7 @@ const Core = (function () {
     if (orig) o.re = { i: orig.i, s: D.label(c, orig.sender), t: line(D.emoji(D.esc(quote(c, orig)))), f: orig.attachments[0] && D.kindOf(orig.attachments[0]) === 'image' ? orig.attachments[0].file : '' };
     else if (m.replyRaw) o.re = { i: -1, s: '', t: line(D.emoji(D.esc(String(m.replyRaw).slice(0, 120)))), f: '' };
     if (m.attachments.length) o.at = m.attachments.map(att);
-    if (m.text) { o.b = blocksOf(D.rich(c, m.text, p)); if (jumbo(m.text)) o.j = 1; } else if (!m.attachments.length) o.none = m.unsent ? 'Unsent message' : '(empty)';
+    if (m.text) { o.b = blocksOf(D.rich(c, m.text, p)); if (jumbo(m.text)) o.j = 1; const ln = m.deleted || m.unsent ? [] : cards(o.b); if (ln.length) { o.ln = ln; if (o.b.length === 1 && o.b[0].k === 'p' && o.b[0].r.length === 1) o.lo = 1; } } else if (!m.attachments.length) o.none = m.unsent ? 'Unsent message' : '(empty)';
     if (m.reactions.length) o.rx = reactions(c, m);
     if (m.scheduled && !m.deleted) sub.push('Not sent yet' + (m.scheduledFor ? ' · for ' + D.day(m.scheduledFor.slice(0, 10)) + ' ' + D.time(m.scheduledFor.slice(11, 16)) : ''));
     if (m.deleted) sub.push(m.scheduled ? 'Deleted before it was sent' : 'Deleted');
@@ -273,7 +287,9 @@ const Core = (function () {
   }
   /** messages[from … to), with the headings between them */
   /** q: words to highlight */
-  function rows(f, from, to, fresh, q) { if (q && q.trim().length > 1) D.setMark(reOf(q)); try { return rows1(f, from, to, fresh); } finally { D.setMark(null); } }
+  let marked = { k: '', re: null };
+  function markOf(f, q) { const c = get(f), k = f + '\n' + q + '\n' + (c ? c.messages.length : 0); if (marked.k !== k) { const a = asked(q); marked = { k, re: a.mark(!c || together(c, a)) }; } return marked.re; }
+  function rows(f, from, to, fresh, q) { if (q && bare(q).length > 1) D.setMark(markOf(f, q)); try { return rows1(f, from, to, fresh); } finally { D.setMark(null); } }
   function rows1(f, from, to, fresh) {
     const c = named(f); if (!c) return [];
     const ms = c.messages, out = [], skip = (m) => c._twinSkip.has(m.uid) || c._callSkip.has(m.uid);
@@ -359,11 +375,23 @@ const Core = (function () {
   function pending(f, text, md, app) { const c = get(f); if (!c) return null; const p = WAYS[app].plat; return { b: blocksOf(D.rich(c, md ? Markup.toDiscord(text) : text, md || app === 'discord' ? 'Discord' : '')), j: jumbo(text) ? 1 : 0, p: platOf(p), l: WAYS[app].label, a: avatarIn(c, 'Me'), s: D.label(c, 'Me') }; }
 
   /* ------------------------------------------------------------ search */
-  const hay = (c) => c._hay || (c._hay = c.messages.map((m) => [D.plain(c, m), ...m.attachments.map((a) => [/^[\d:.]+$/.test(a.desc || '') ? '' : a.desc, said(a.transcript).replace(/[\[\]{}]/g, ''), a.description && a.description.text].filter(Boolean).join(' ')), m.summary ? m.summary.text : ''].filter(Boolean).join(' · ').replace(/\s+/g, ' ')));
-  const reOf = (q) => new RegExp(q.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/['’‘]/g, '[\'’‘]').replace(/\s+/g, '\\s+'), 'gi');
-  function find1(c, re, most) {
+  const hay = (c) => c._hay || (c._hay = c.messages.map((m) => [D.plain(c, m), ...m.attachments.map((a) => [/^[\d:.]+$/.test(a.desc || '') ? '' : a.desc, said(a.transcript).replace(/[\[\]{}]/g, ''), a.description && a.description.text].filter(Boolean).join(' ')), m.summary ? m.summary.text : ''].filter(Boolean).join(' · ').replace(/\s+/g, ' ').normalize('NFC')));
+  /* Small differences don't matter: capitals, accents and macrons, curly or straight quotes, kinds of dash. Several words are
+   * looked for together first; if they're nowhere like that, all of them in any order. In "double quotes" only together. */
+  const LIKE = { a: 'àáâãäåāăą', c: 'çćč', d: 'ďđ', e: 'èéêëēėęě', g: 'ğģ', i: 'ìíîïīįı', l: 'ľł', n: 'ñńň', o: 'òóôõöøōő', r: 'ř', s: 'śšş', t: 'ťţ', u: 'ùúûüūůűų', y: 'ýÿ', z: 'źżž', "'": '‘’‛ʼ´`′', '"': '“”„‟″', '-': '‐‑‒–—−' };
+  const bare = (q) => String(q || '').normalize('NFKD').replace(/[\u0300-\u036f\ufe0f]/g, '').replace(/[‘’‛ʼ´`′]/g, "'").replace(/[“”„‟″]/g, '"').replace(/[‐‑‒–—−]/g, '-').toLowerCase().replace(/\s+/g, ' ').trim();
+  const pattern = (w) => Array.from(w).map((ch) => (ch === ' ' ? '\\s+' : LIKE[ch] ? '[' + ch + LIKE[ch] + ']' : ch.replace(/[.*+?^${}()|[\]\\\/]/g, '\\$&'))).join(''), reOf = (w) => new RegExp(pattern(w), 'gi');
+  /** What was typed → { one: [together], all: [each word] or null, mark(together): what to highlight } */
+  function asked(q) {
+    const f = bare(q), quoted = /^"(.+)"$/.exec(f), p = quoted ? quoted[1].trim() : f, w = quoted ? [] : [...new Set(p.split(' ').map((x) => x.replace(/^[.,;:!?]+|[.,;:!?]+$/g, '')).filter(Boolean))];
+    return { one: [reOf(p)], all: w.length > 1 ? w.map(reOf) : null, mark: (together) => (together || w.length < 2 ? reOf(p) : new RegExp(w.slice().sort((a, b) => b.length - a.length).map(pattern).join('|'), 'gi')) };
+  }
+  /** Where all of these are in a text, or null. */
+  function spot(l, t) { let first = null; for (const re of l) { re.lastIndex = 0; const m = re.exec(t); if (!m) return null; if (!first) first = m; } return first; }
+  const together = (c, a) => !a.all || hay(c).some((t, i) => !c._twinSkip.has(c.messages[i].uid) && spot(a.one, t));
+  function find1(c, l, most) {
     const out = [], t = hay(c);
-    for (let i = t.length - 1; i >= 0 && out.length < most; i--) { if (c._twinSkip.has(c.messages[i].uid)) continue; re.lastIndex = 0; const m = re.exec(t[i]); if (m) out.push({ c, i, at: m.index, n: m[0].length, t: t[i] }); }
+    for (let i = t.length - 1; i >= 0 && out.length < most; i--) { if (c._twinSkip.has(c.messages[i].uid)) continue; const m = spot(l, t[i]); if (m) out.push({ c, i, at: m.index, n: m[0].length, t: t[i] }); }
     return out;
   }
   function hit(x, name) {
@@ -382,10 +410,10 @@ const Core = (function () {
   }
   function search(q) {
     if (!q.trim()) return { people: [], hits: [], more: 0 };
-    const re = reOf(q), cs = S.convs.slice().sort(newest);
-    const people = cs.filter((c) => [D.nameOf(c), c.meta.nickname, c.meta.first_name, c.meta.surname, c.meta.participants].some((n) => { re.lastIndex = 0; return n && re.test(n); }));
+    const w = asked(q), cs = S.convs.slice().sort(newest);
+    const people = cs.filter((c) => [D.nameOf(c), c.meta.nickname, c.meta.first_name, c.meta.surname, c.meta.participants].some((n) => n && spot(w.all || w.one, n)));
     let hits = [];
-    if (q.trim().length > 1) { for (const c of cs) hits = hits.concat(find1(c, re, 60)); const k = (x) => { const m = x.c.messages[x.i]; return (m.date || '') + (m.time || ''); }; hits.sort((a, b) => (k(a) < k(b) ? 1 : -1)); }
+    if (bare(q).length > 1) { for (const l of [w.one, w.all]) if (l && !hits.length) for (const c of cs) hits = hits.concat(find1(c, l, 60)); const k = (x) => { const m = x.c.messages[x.i]; return (m.date || '') + (m.time || ''); }; hits.sort((a, b) => (k(a) < k(b) ? 1 : -1)); }
     return { people: people.slice(0, 12).map(row), hits: hits.slice(0, 100).map((x) => hit(x, true)), more: hits.length > 100 ? 1 : 0 };
   }
   /* The PC's filters: who sent it and what's in it, with words or without. */
@@ -405,12 +433,12 @@ const Core = (function () {
     return { who: [...n.keys()].sort((a, b) => (b === 'Me') - (a === 'Me') || n.get(b) - n.get(a)).map((id) => ({ id, t: id === 'Me' ? 'You' : D.who(c, id) })), kinds: FIND_KINDS.filter(([k]) => c.messages.some((m) => hasKind(c, m, k))).map(([id, t]) => ({ id, t })) };
   }
   function find(f, q, who, kind) {
-    const c = get(f), words = (q || '').trim(); if (!c || (words.length < 2 && !who && !kind)) return [];
-    const re = words.length > 1 ? reOf(words) : null, t = hay(c), out = [];
+    const c = get(f), words = bare(q); if (!c || (words.length < 2 && !who && !kind)) return [];
+    const a = words.length > 1 ? asked(q) : null, l = a && (together(c, a) ? a.one : a.all), t = hay(c), out = [];
     for (let i = t.length - 1; i >= 0 && out.length < 300; i--) {
       const m = c.messages[i]; if (c._twinSkip.has(m.uid) || (who && m.sender !== who) || (kind && !hasKind(c, m, kind))) continue;
-      if (!re) { out.push(hit({ c, i, at: 0, n: 0, t: t[i] || (m.unsent ? 'Unsent' : 'Attachment') }, false)); continue; }
-      re.lastIndex = 0; const x = re.exec(t[i]); if (x) out.push(hit({ c, i, at: x.index, n: x[0].length, t: t[i] }, false));
+      if (!l) { out.push(hit({ c, i, at: 0, n: 0, t: t[i] || (m.unsent ? 'Unsent' : 'Attachment') }, false)); continue; }
+      const x = spot(l, t[i]); if (x) out.push(hit({ c, i, at: x.index, n: x[0].length, t: t[i] }, false));
     }
     return out;
   }
@@ -428,11 +456,17 @@ const Core = (function () {
     if (g) { add('Made', m.created && when(m.created)); add('Owner', m.owner); add('Admins', m.admins); }
     const f1 = c.messages.find((x) => x.date); add('Messages', c.messages.length.toLocaleString('en-NZ') + (f1 ? ' since ' + new Date(f1.date + 'T12:00').toLocaleDateString('en-NZ', { month: 'long', year: 'numeric' }) : ''));
     return { f, n: D.nameOf(c), a: avatarOf(c), o: ring(c), g: g ? 1 : 0, kv, about: m.notes ? text(m.notes) : [], people: g ? F.participants(m).map((n) => { const p = D.member(c, n); return { n: D.who(c, n), was: p && D.nameOf(p) !== n ? n : '', a: avatarIn(c, n), f: p ? p.file : '' }; }) : [], log: String(m.member_log || '').split('\n').filter((x) => x.trim()).reverse().map(when),
-      photos: F.photoList(m), groups: c.notes.map((n) => n.name), notes: c.notes.filter((n) => n.entries.length || n.desc).map((n) => ({ n: n.name, d: n.desc || '', e: n.entries.map((e) => ({ t: e.title || (e.date ? D.day(e.date) : 'Note'), d: e.title && e.date ? D.day(e.date) : '', b: text(e.text) })) })), pics: pics(f).length, links: links(f).length };
+      photos: F.photoList(m), groups: c.notes.map((n) => n.name), notes: c.notes.filter((n) => n.entries.length || n.desc).map((n) => ({ n: n.name, d: n.desc || '', e: n.entries.map((e) => ({ t: e.title || (e.date ? D.day(e.date) : 'Note'), d: e.title && e.date ? D.day(e.date) : '', b: text(e.text) })) })), pics: pics(f).length, links: links(f).length, files: files(f).length };
   }
   function pics(f) {
     const c = get(f), out = []; if (!c) return out;
     for (let i = c.messages.length - 1; i >= 0; i--) { const m = c.messages[i]; if (c._twinSkip.has(m.uid)) continue; for (const a of m.attachments) { const k = D.kindOf(a); if (k === 'image' || k === 'video') out.push({ f: a.file, i, v: k === 'video' ? 1 : 0, who: D.who(c, m.sender), t: [D.day(m.date), D.time(m.time, m.approx)].filter(Boolean).join(', '), d: (a.description && a.description.text) || a.desc || '' }); } }
+    return out;
+  }
+  /** Voice messages, recordings of calls, and files: the newest first. */
+  function files(f) {
+    const c = get(f), out = []; if (!c) return out;
+    for (let i = c.messages.length - 1; i >= 0; i--) { const m = c.messages[i]; if (c._twinSkip.has(m.uid)) continue; for (const a of m.attachments) { const k = D.kindOf(a); if ((k === 'audio' || k === 'file') && a.file) out.push({ i, a: att(a), who: m.sender === 'System' ? 'A call' : D.who(c, m.sender), t: [D.day(m.date), D.time(m.time, m.approx)].filter(Boolean).join(', ') }); } }
     return out;
   }
   function links(f) {
@@ -440,11 +474,34 @@ const Core = (function () {
     for (let i = c.messages.length - 1; i >= 0; i--) { const m = c.messages[i]; if (m.unsent || m.deleted) continue; for (let u of String(m.text || '').match(/https?:\/\/[^\s<>"]+/g) || []) { u = u.replace(/[)\].,!?;:'*_|]+$/, ''); const x = /^https?:\/\/([^/?#]+)([^#]*)/.exec(u); if (!x || had.has(u)) continue; had.add(u); out.push({ u, i, h: x[1].replace(/^www\./, ''), r: dec(x[2]).replace(/^\/$/, ''), who: D.who(c, m.sender), t: D.day(m.date) }); } }
     return out;
   }
-  /** How much you've talked, by month and by app, and when in the day. */
+  /** How much you've talked, by month and by app, when in the day, who starts, how soon each of you usually replies, and this day in earlier months and years. */
+  const DAYMS = 86400000, middle = (l) => { const a = l.slice().sort((x, y) => x - y), h = a.length >> 1; return a.length % 2 ? a[h] : (a[h - 1] + a[h]) / 2; };
+  const long = (n) => (n < 1 ? 'under a minute' : n < 60 ? Math.round(n) + ' min' : n < 600 ? dur(Math.round(n)) : n < 2880 ? Math.round(n / 60) + ' h' : Math.round(n / 1440) + ' days');
+  function ago(t, n) { const y = +t.slice(0, 4), m = +t.slice(5, 7) - 1 - n, last = new Date(y, m + 1, 0), d = new Date(last.getFullYear(), last.getMonth(), Math.min(+t.slice(8, 10), last.getDate())); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
   function activity(f) {
-    const c = get(f); if (!c) return null; const mo = new Map(), pl = new Map(), hr = new Array(24).fill(0); let me = 0, them = 0;
-    for (const m of c.messages) { if (m.sender === 'System' || !m.date) continue; const k = m.date.slice(0, 7), o = mo.get(k) || [0, 0]; if (m.sender === 'Me') { o[0]++; me++; } else { o[1]++; them++; } mo.set(k, o); const p = D.platOf(c, m); pl.set(p, (pl.get(p) || 0) + 1); if (m.time) hr[+m.time.slice(0, 2)]++; }
-    return { me, them, them_: D.isGroup(c) ? 'Everyone else' : convShort(c), months: [...mo].map(([k, v]) => ({ m: k, me: v[0], them: v[1] })), hours: hr, plats: [...pl].sort((a, b) => b[1] - a[1]).map(([p, n]) => ({ p: platOf(p), n })) };
+    const c = get(f); if (!c) return null; const mo = new Map(), pl = new Map(), hr = new Array(24).fill(0), g = D.isGroup(c); let me = 0, them = 0, last = null, calls = 0, callMins = 0;
+    const starts = [0, 0], gaps = [[], []], days = new Map(), now = new Date(), today = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
+    const back = new Map(); for (const k of [1, 3, 6]) back.set(ago(today, k), { k }); for (let k = 12; k <= 240; k += 12) back.set(ago(today, k), { k });
+    for (const m of c.messages) {
+      if (!m.date || m.scheduled || c._twinSkip.has(m.uid)) continue;
+      if (m.sender === 'System') { const x = D.call(m); if (x && !c._callSkip.has(m.uid)) { calls++; callMins += x.mins || c._callLen.get(m.uid) || 0; last = null; } continue; }      // what's said after a call isn't a reply to what came before it
+      const w = m.sender === 'Me' ? 0 : 1, k = m.date.slice(0, 7), o = mo.get(k) || [0, 0]; o[w]++; if (w) them++; else me++; mo.set(k, o);
+      days.set(m.date, (days.get(m.date) || 0) + 1); const p = D.platOf(c, m); pl.set(p, (pl.get(p) || 0) + 1);
+      const b = back.get(m.date); if (b && !m.deleted && !m.unsent) { if (b.i == null) Object.assign(b, { i: m.i, d: m.date, n: 0, t: '', s: '' }); b.n++; const t = D.plain(c, m).replace(/\s+/g, ' '); if (t.length <= 160 && t.length > b.t.length && !/^https?:\S+$/.test(t)) { b.t = t; b.s = D.who(c, m.sender); } }
+      if (!m.time) continue; hr[+m.time.slice(0, 2)]++;
+      const at = Date.parse(m.date + 'T' + m.time + ':00Z'); if (!last || at - last.at >= 6 * 3600000) starts[w]++;
+      if (last && last.who !== m.sender && at >= last.at && at - last.at < 3 * DAYMS) gaps[w].push((at - last.at) / 60000);
+      last = { at, who: m.sender };
+    }
+    let run = 0, best = 0, prev = 0, top = null; for (const d of [...days.keys()].sort()) { const t = Date.parse(d + 'T00:00:00Z'), n = days.get(d); run = t - prev === DAYMS ? run + 1 : 1; prev = t; best = Math.max(best, run); if (!top || n > top.n) top = { d, n }; }
+    const other = g ? 'Everyone else' : convShort(c), facts = [], fact = (k, v) => facts.push({ k, v, u: '' });
+    const reply = (l) => (l.length >= 5 ? long(middle(l)) : '–');
+    if (starts[0] + starts[1] > 3) fact('Who starts', 'You ' + Math.round(100 * starts[0] / (starts[0] + starts[1])) + '% · ' + other + ' ' + Math.round(100 * starts[1] / (starts[0] + starts[1])) + '%');
+    if (!g && (gaps[0].length >= 5 || gaps[1].length >= 5)) { fact('You usually reply in', reply(gaps[0])); fact(other + ' usually replies in', reply(gaps[1])); }
+    if (days.size > 1) fact('Days with messages', days.size.toLocaleString('en-NZ')); if (best > 2) fact('Most days in a row', best.toLocaleString('en-NZ')); if (top && days.size > 1) fact('Busiest day', dateLong(top.d) + ' · ' + top.n.toLocaleString('en-NZ'));
+    if (calls) fact('Calls', calls.toLocaleString('en-NZ') + (callMins ? ' · ' + dur(callMins) : ''));
+    return { me, them, them_: other, months: [...mo].map(([k, v]) => ({ m: k, me: v[0], them: v[1] })), hours: hr, plats: [...pl].sort((a, b) => b[1] - a[1]).map(([p, n]) => ({ p: platOf(p), n })), facts,
+      back: [...back.values()].filter((b) => b.i != null).map((b) => ({ i: b.i, t: b.k < 12 ? b.k + ' month' + (b.k > 1 ? 's' : '') + ' ago' : b.k / 12 + ' year' + (b.k > 12 ? 's' : '') + ' ago', d: dateLong(b.d), n: b.n, who: b.s, w: b.t })) };
   }
 
   /* ------------------------------------------------------------ drafts */
@@ -473,7 +530,7 @@ const Core = (function () {
   }
   const people = () => S.convs.filter((c) => c.messages.length && !hidden(c)).sort(newest).map((c) => ({ f: c.file, n: D.nameOf(c), a: avatarOf(c), w: way(c) ? 1 : 0, k: [c.meta.nickname, c.meta.first_name, c.meta.surname].filter(Boolean).join(' ') }));
 
-  const api = { setPrefs, setLayout, look, load, drop, loadDraft, dropDraft, ready, setSend, setRead, list, seen, tidyRead, replyMenu, mark, hide, open, newAt, rows, shown, onDate, days, info, emojis, oneEmoji, review, settle, pending, search, find, filters, copy, details, pics, links, activity, draft, escapeMd, ref, widget, people };
+  const api = { setPrefs, setLayout, look, load, drop, loadDraft, dropDraft, ready, setSend, setRead, list, seen, tidyRead, replyMenu, mark, hide, open, newAt, rows, shown, onDate, days, info, emojis, oneEmoji, review, settle, pending, search, find, filters, copy, details, pics, links, files, activity, draft, escapeMd, ref, widget, people };
   /** The one way in for Swift: a name and its arguments as JSON. → JSON */
   function call(name, args) { const r = api[name].apply(null, args ? JSON.parse(args) : []); return r === undefined ? 'null' : JSON.stringify(r); }
   return Object.assign({ call, blocksOf }, api);

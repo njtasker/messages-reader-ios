@@ -130,6 +130,7 @@ struct SettingsView: View {
                     HStack { Text("A").font(.footnote); Slider(value: $prefs.size, in: 14...26, step: 1).accessibilityLabel("Text size"); Text("A").font(.title2) }
                 }
                 Picker("Layout", selection: $prefs.layout) { Text("Same as the computer").tag(""); Text("Bubbles").tag("bubbles"); Text("One column with names").tag("transcript") }
+                Toggle("Show previews of links", isOn: $prefs.links)
                 Picker("Appearance", selection: $prefs.theme) { Text("Same as the computer").tag(""); Text("Same as this phone").tag("system"); Text("Light").tag("light"); Text("Dark").tag("dark") }
             }
             Section {

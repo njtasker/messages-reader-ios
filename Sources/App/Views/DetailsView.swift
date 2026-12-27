@@ -21,7 +21,8 @@ struct DetailsPage: View {
                 Section {
                     if d.pics > 0 { NavigationLink { GalleryView(file: file, jump: go) } label: { LabeledContent { Text("\(d.pics)") } label: { Label("Photos and videos", systemImage: "photo.on.rectangle") } }.accessibilityIdentifier("photos") }
                     if d.links > 0 { NavigationLink { LinksView(file: file, jump: go) } label: { LabeledContent { Text("\(d.links)") } label: { Label("Links", systemImage: "link") } } }
-                    NavigationLink { ActivityView(file: file) } label: { Label("Activity", systemImage: "chart.bar.xaxis") }.accessibilityIdentifier("activity")
+                    if d.files > 0 { NavigationLink { FilesView(file: file, jump: go) } label: { LabeledContent { Text("\(d.files)") } label: { Label("Voice messages and files", systemImage: "waveform") } }.accessibilityIdentifier("files") }
+                    NavigationLink { ActivityView(file: file, jump: go) } label: { Label("Activity", systemImage: "chart.bar.xaxis") }.accessibilityIdentifier("activity")
                 }
                 Section("Details") { ForEach(d.kv, id: \.self) { x in if let u = URL(string: x.u), !x.u.isEmpty { Button { open(u) } label: { LabeledContent(x.k) { Text(x.v).foregroundStyle(Theme.accent) } }.foregroundStyle(Theme.text) } else { LabeledContent(x.k, value: x.v) } } }
                 if !d.people.isEmpty { Section("\(d.people.count) people") { ForEach(d.people, id: \.self) { p in Person(p: p) } } }
@@ -95,8 +96,22 @@ struct LinksView: View {
     }
 }
 
+/// Everything to listen to or open, the newest first.
+struct FilesView: View {
+    let file: String, jump: (Int) -> Void
+    @State private var l: [FileItem]? = nil
+    var body: some View {
+        List(l ?? [], id: \.self) { x in
+            VStack(alignment: .leading, spacing: 6) {
+                HStack { Text("\(x.who) · \(x.t)").font(.footnote).foregroundStyle(Theme.dim).lineLimit(1); Spacer(); Button("Go to it") { jump(x.i) }.font(.footnote.weight(.semibold)).buttonStyle(.borderless) }
+                AttView(a: x.a, row: Row(), style: RowStyle(look: Store.shared.look, size: 16), act: RowActions())
+            }.padding(.vertical, 3).listRowSeparator(.hidden)
+        }.listStyle(.plain).navigationTitle("Voice messages and files").navigationBarTitleDisplayMode(.inline).task { l = await Core.shared.ask("files", .str(file)) ?? [] }
+    }
+}
+
 struct ActivityView: View {
-    let file: String
+    let file: String, jump: (Int) -> Void
     @State private var a: Activity? = nil
     @State private var scroll = Date()
     private struct Bar: Identifiable { var d: Date, who: String, n: Int; var id: String { who + d.description } }
@@ -106,6 +121,8 @@ struct ActivityView: View {
         List {
             if let a {
                 Section { HStack { big(a.me, "You", mine); Divider(); big(a.them, a.them_, theirs) }.padding(.vertical, 6) }
+                if !a.facts.isEmpty { Section { ForEach(a.facts, id: \.self) { LabeledContent($0.k, value: $0.v) } } }
+                if !a.back.isEmpty { Section("This day before") { ForEach(a.back, id: \.self) { b in Button { jump(b.i) } label: { VStack(alignment: .leading, spacing: 3) { HStack { Text(b.t).font(.headline).foregroundStyle(Theme.text); Spacer(); Text("\(b.d) · \(b.n) message\(b.n == 1 ? "" : "s")").font(.caption).foregroundStyle(Theme.dim) }; if !b.w.isEmpty { Text("\(Text(b.who).fontWeight(.semibold)) \(b.w)").font(.subheadline).foregroundStyle(Theme.dim).lineLimit(2) } } } } } }
                 Section("Messages each month") {
                     Chart(bars) { b in BarMark(x: .value("Month", b.d, unit: .month), y: .value("Messages", b.n)).foregroundStyle(by: .value("Who", b.who)) }
                         .chartForegroundStyleScale(domain: ["You", a.them_], range: [mine, theirs]).chartScrollableAxes(bars.count > 24 ? .horizontal : []).chartXVisibleDomain(length: 86400 * 31 * max(6, min(12, a.months.count))).chartScrollPosition(x: $scroll).frame(height: 220).padding(.vertical, 8)

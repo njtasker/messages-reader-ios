@@ -72,7 +72,8 @@ struct MessageView: View {
                 VStack(alignment: .leading, spacing: size * 0.25) {
                     if let q = row.re { QuoteView(q: q, size: size * 0.82, act: act) }
                     attachments
-                    if let b = row.b { RichView(blocks: b, size: row.j == 1 ? size * 1.9 : size, color: Theme.text, spacing: 0.42, tail: time, shown: $shown) } else if let n = row.none { Text(n).italic().font(.system(size: size)).foregroundStyle(Theme.dim) }
+                    if let b = row.b { if !onlyCard { RichView(blocks: b, size: row.j == 1 ? size * 1.9 : size, color: Theme.text, spacing: 0.42, tail: time, shown: $shown) } } else if let n = row.none { Text(n).italic().font(.system(size: size)).foregroundStyle(Theme.dim) }
+                    links
                     if row.rx != nil { reactions }
                 }
             }.fixedSize(horizontal: false, vertical: true).opacity(faded)
@@ -97,7 +98,7 @@ struct MessageView: View {
                 VStack(alignment: right ? .trailing : .leading, spacing: 3) {
                     attachments
                     if let b = row.b {
-                        if row.j == 1 { RichView(blocks: b, size: size * 2.6, color: Theme.text, shown: $shown) } else {
+                        if onlyCard { EmptyView() } else if row.j == 1 { RichView(blocks: b, size: size * 2.6, color: Theme.text, shown: $shown) } else {
                             let c = row.mine ? Color(hex: row.p?.t ?? "#ffffff") : Theme.text
                             RichView(blocks: b, size: size, color: c, link: row.mine ? c : Theme.accent, shown: $shown)
                                 .padding(.horizontal, size * 0.75).padding(.vertical, size * 0.46).frame(minWidth: size * 2.2)
@@ -105,6 +106,7 @@ struct MessageView: View {
                                 .overlay { if row.sch == 1 { shape.stroke(Theme.dim, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4])) } }
                         }
                     } else if let n = row.none { Text(n).italic().font(.system(size: size)).foregroundStyle(Theme.dim).padding(.horizontal, size * 0.75).padding(.vertical, size * 0.46).background(Theme.them, in: shape) }
+                    links
                 }.opacity(faded)
                 if row.rx != nil { reactions.padding(.top, -9).padding(.horizontal, 6).zIndex(1) }
                 under.padding(.horizontal, 6)
@@ -122,6 +124,9 @@ struct MessageView: View {
 
     /* ------------------------------------------------------------ the same in both */
     @ViewBuilder private var attachments: some View { if let l = row.at, !l.isEmpty { VStack(alignment: right ? .trailing : .leading, spacing: 5) { ForEach(Array(l.enumerated()), id: \.offset) { _, a in AttView(a: a, row: row, style: style, act: act) } } } }
+    /// Only a link: its card says it all.
+    private var onlyCard: Bool { row.lo == 1 && Prefs.shared.links && (time == nil || !style.transcript) && !(row.b ?? []).contains { ($0.r ?? []).contains { $0.hl == 1 } } }
+    @ViewBuilder private var links: some View { if Prefs.shared.links, let l = row.ln { ForEach(l, id: \.u) { LinkCard(l: $0, size: size) } } }
     private var reactions: some View {
         HStack(spacing: 4) {
             ForEach(row.rx ?? []) { r in
