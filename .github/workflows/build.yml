@@ -33,9 +33,10 @@ jobs:
           unzip -q $RUNNER_TEMP/x.zip -d $RUNNER_TEMP && $RUNNER_TEMP/xcodegen/bin/xcodegen generate
       - name: Build
         run: |
+          for i in 1 2 3; do xcodebuild -resolvePackageDependencies -project Messages.xcodeproj -scheme Messages -derivedDataPath build > pkg.log 2>&1 && break; tail -5 pkg.log; sleep 10; done
           xcodebuild build-for-testing -project Messages.xcodeproj -scheme Messages -destination "generic/platform=iOS Simulator" ARCHS=arm64 COMPILER_INDEX_STORE_ENABLE=NO -derivedDataPath build -quiet IDEBuildingContinueBuildingAfterErrors=YES > build.log 2>&1 && ok=1 || ok=0
           grep -E "^/.*(error:|warning: .*(deprecat|never|unused|unreachable))|FAILED" build.log | sed "s#$PWD/##" | sort -u | head -120 || true
-          [ $ok = 1 ]
+          [ $ok = 1 ] || { grep -iE "error:|failed" build.log | sort -u | head -40; tail -15 build.log; exit 1; }
       - name: Test
         run: |
           set -o pipefail

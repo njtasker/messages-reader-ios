@@ -9,4 +9,4 @@ network. This project has the app's code and made-up conversations for testing; 
 - `Tests/`: drives the app on a simulated iPhone
 
 `node core/test-core.js` checks the core. `node mock/server.js` starts the pretend computer (the code is 1234 5678).
-GitHub's Macs build the app and run the tests on every push; the unsigned app file is in the build's artifacts.
+GitHub's Macs build the app and run the tests (started by hand); the app file is under Releases.
