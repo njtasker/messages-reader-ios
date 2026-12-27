@@ -3,7 +3,8 @@ import Charts
 
 struct DetailsView: View {
     let file: String, jump: (Int) -> Void
-    @State private var d: Details?, noting = false
+    @State private var d: Details?
+    @State private var noting = false
     @Environment(\.openURL) private var open
     var body: some View {
         List {
@@ -55,7 +56,8 @@ struct NoteRow: View {
 
 struct GalleryView: View {
     let file: String, jump: (Int) -> Void
-    @State private var l: [Pic] = [], view: ThreadModel.Viewing?
+    @State private var l: [Pic] = []
+    @State private var view: ThreadModel.Viewing?
     var body: some View {
         ScrollView { LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 2)], spacing: 2) { ForEach(l) { p in
             Color.clear.aspectRatio(1, contentMode: .fit).overlay { Tile(p: p) }.clipped().contentShape(.rect).onTapGesture { let r = Array(l.reversed()); view = .init(pics: r, at: r.firstIndex(of: p) ?? 0) }.accessibilityLabel("\(p.v == 1 ? "Video" : "Photo") from \(p.who), \(p.t)").accessibilityAddTraits(.isButton).accessibilityIdentifier("tile")
@@ -81,7 +83,8 @@ struct LinksView: View {
 
 struct ActivityView: View {
     let file: String
-    @State private var a: Activity?, scroll = Date()
+    @State private var a: Activity?
+    @State private var scroll = Date()
     private struct Bar: Identifiable { var d: Date, who: String, n: Int; var id: String { who + d.description } }
     private var bars: [Bar] { (a?.months ?? []).flatMap { m -> [Bar] in let p = m.m.split(separator: "-").compactMap { Int($0) }; guard p.count == 2, let d = Calendar.current.date(from: DateComponents(year: p[0], month: p[1])) else { return [] }; return [Bar(d: d, who: "You", n: m.me), Bar(d: d, who: a?.them_ ?? "Them", n: m.them)] } }
     private let mine = Theme.solid, theirs = Color(light: "#0f9488", dark: "#2fb8aa")

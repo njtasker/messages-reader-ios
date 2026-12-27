@@ -2,7 +2,12 @@ import SwiftUI
 
 struct ListScreen: View {
     @Bindable private var store = Store.shared
-    @State private var q = "", found = Found(), asked = "", settings = false, hiddenOpen = false, details: ConvRow?
+    @State private var q = ""
+    @State private var found = Found()
+    @State private var asked = ""
+    @State private var settings = false
+    @State private var hiddenOpen = false
+    @State private var details: ConvRow?
     private var searching: Bool { !q.trimmingCharacters(in: .whitespaces).isEmpty }
 
     var body: some View {
@@ -112,7 +117,9 @@ struct ConvLine: View {
 
 struct SettingsView: View {
     @Bindable private var prefs = Prefs.shared
-    @State private var kept: Int64 = 0, ask = false, syncing = false
+    @State private var kept: Int64 = 0
+    @State private var ask = false
+    @State private var syncing = false
     private let store = Store.shared
     var body: some View {
         List {

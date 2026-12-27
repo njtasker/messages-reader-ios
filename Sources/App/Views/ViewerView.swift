@@ -4,7 +4,10 @@ import Photos
 
 struct ViewerView: View {
     let pics: [Pic], go: (Int) -> Void
-    @State private var at: Int, bars = true, share: URL?, drag: CGFloat = 0
+    @State private var at: Int
+    @State private var bars = true
+    @State private var share: URL?
+    @State private var drag: CGFloat = 0
     @Environment(\.dismiss) private var dismiss
     init(pics: [Pic], at: Int, go: @escaping (Int) -> Void) { self.pics = pics; self.go = go; _at = State(initialValue: at) }
     private var p: Pic { pics[min(at, pics.count - 1)] }
@@ -36,7 +39,8 @@ struct ShareSheet: UIViewControllerRepresentable { let items: [Any]; func makeUI
 
 struct VideoPage: View {
     let name: String, on: Bool
-    @State private var player: AVPlayer?, why = ""
+    @State private var player: AVPlayer?
+    @State private var why = ""
     var body: some View {
         ZStack { if let player { VideoPlayer(player: player) } else if !why.isEmpty { Text(why).foregroundStyle(.white) } else { ProgressView().tint(.white) } }
             .task { do { let u = try await Media.shared.file(name); try? AVAudioSession.sharedInstance().setCategory(.playback); let p = AVPlayer(url: u); player = p; if on { p.play() } } catch { why = error.localizedDescription } }

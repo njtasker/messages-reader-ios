@@ -16,7 +16,8 @@ struct BigButton: View {
 struct ReviewView: View {
     let x: ThreadModel.Reviewing
     @Environment(\.dismiss) private var dismiss
-    @State private var left = 0, answered = false
+    @State private var left = 0
+    @State private var answered = false
     private var go: String { x.only ? "React" : "Send" }
     private func answer(_ a: ThreadModel.Answer) { guard !answered else { return }; answered = true; x.done(a); dismiss() }
     var body: some View {
@@ -85,7 +86,8 @@ struct Saver {
 struct CommentView: View {
     let file: String, i: Info
     @Environment(\.dismiss) private var dismiss
-    @State private var text = "", busy = false
+    @State private var text = ""
+    @State private var busy = false
     @FocusState private var on: Bool
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -101,7 +103,12 @@ struct CommentView: View {
 struct NoteView: View {
     let file: String, groups: [String]
     @Environment(\.dismiss) private var dismiss
-    @State private var group = "", date = Date(), dated = true, title = "", text = "", busy = false
+    @State private var group = ""
+    @State private var date = Date()
+    @State private var dated = true
+    @State private var title = ""
+    @State private var text = ""
+    @State private var busy = false
     var body: some View {
         Form {
             Section { Picker("Group", selection: $group) { ForEach(groups.isEmpty ? ["Notes"] : groups, id: \.self) { Text($0) } }; Toggle("Has a date", isOn: $dated); if dated { DatePicker("Date", selection: $date, displayedComponents: .date) } }
@@ -113,7 +120,8 @@ struct NoteView: View {
 
 struct EmojiSheet: View {
     let file: String, i: Info, pick: (Emo) -> Void
-    @State private var l = EmojiChoices(), typed = ""
+    @State private var l = EmojiChoices()
+    @State private var typed = ""
     @FocusState private var on: Bool
     var body: some View {
         ScrollView {
@@ -131,7 +139,8 @@ struct EmojiSheet: View {
 
 struct DateView: View {
     let file: String, first: String, go: (Date) -> Void
-    @State private var d = Date(), days: [String: Int] = [:]
+    @State private var d = Date()
+    @State private var days: [String: Int] = [:]
     private var from: Date { let p = first.split(separator: "-").compactMap { Int($0) }; return p.count == 3 ? Calendar.current.date(from: DateComponents(year: p[0], month: p[1], day: p[2])) ?? .distantPast : .distantPast }
     private var n: Int { let c = Calendar.current.dateComponents([.year, .month, .day], from: d); return days[String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)] ?? 0 }
     var body: some View {
@@ -146,7 +155,9 @@ struct HitText: View { let h: Hit; var body: some View { Text("\(h.who.isEmpty ?
 
 struct FindView: View {
     let file: String, go: (Int) -> Void
-    @State private var q = "", hits: [Hit] = [], asked = ""
+    @State private var q = ""
+    @State private var hits: [Hit] = []
+    @State private var asked = ""
     @FocusState private var on: Bool
     var body: some View {
         List {

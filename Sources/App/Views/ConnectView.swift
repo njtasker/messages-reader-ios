@@ -2,7 +2,11 @@ import SwiftUI
 import VisionKit
 
 struct ConnectView: View {
-    @State private var address = "", code = "", why = "", busy = false, scan = false
+    @State private var address = ""
+    @State private var code = ""
+    @State private var why = ""
+    @State private var busy = false
+    @State private var scan = false
     @FocusState private var on: Int?
     private var digits: String { String(code.filter(\.isNumber).prefix(8)) }
     private var name: String { UIDevice.current.model + " app" }

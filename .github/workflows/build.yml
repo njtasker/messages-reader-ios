@@ -23,8 +23,9 @@ jobs:
           xcodegen generate
       - name: Build
         run: |
-          xcodebuild build-for-testing -project Messages.xcodeproj -scheme Messages -destination "generic/platform=iOS Simulator" ARCHS=arm64 -derivedDataPath build -quiet > build.log 2>&1 || true
-          grep -E "error:|warning: .*(deprecat|never|unused)|FAILED" build.log | sort -u | head -80 || true
+          xcodebuild build-for-testing -project Messages.xcodeproj -scheme Messages -destination "generic/platform=iOS Simulator" ARCHS=arm64 -derivedDataPath build -quiet IDEBuildingContinueBuildingAfterErrors=YES > build.log 2>&1 && ok=1 || ok=0
+          grep -E "^/.*(error:|warning: .*(deprecat|never|unused|unreachable))|FAILED" build.log | sed "s#$PWD/##" | sort -u | head -120 || true
+          [ $ok = 1 ]
           ls build/Build/Products/*.xctestrun
           tar -czf products.tgz -C build/Build Products
       - uses: actions/upload-artifact@v4
@@ -75,9 +76,7 @@ jobs:
         run: |
           which xcodegen || brew install --quiet xcodegen
           xcodegen generate
-          xcodebuild build -project Messages.xcodeproj -scheme Messages -configuration Release -sdk iphoneos -destination "generic/platform=iOS" -derivedDataPath build CURRENT_PROJECT_VERSION=${{ github.run_number }} CODE_SIGNING_ALLOWED=NO -quiet > build.log 2>&1 || true
-          grep -E "error:|FAILED" build.log | sort -u | head -60 || true
-          test -d build/Build/Products/Release-iphoneos/Messages.app
+          xcodebuild build -project Messages.xcodeproj -scheme Messages -configuration Release -sdk iphoneos -destination "generic/platform=iOS" -derivedDataPath build CURRENT_PROJECT_VERSION=${{ github.run_number }} CODE_SIGNING_ALLOWED=NO -quiet > build.log 2>&1 || { grep -E "error:|FAILED" build.log | sort -u | head -20; exit 1; }
           mkdir -p out/Payload && cp -R build/Build/Products/Release-iphoneos/Messages.app out/Payload/ && cd out && zip -qry Messages.ipa Payload && ls -la Messages.ipa
       - uses: actions/upload-artifact@v4
         with: { name: Messages-ipa, path: out/Messages.ipa, retention-days: 30 }

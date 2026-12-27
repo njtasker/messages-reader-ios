@@ -230,7 +230,8 @@ struct AttView: View {
 
 struct FileView<C: View>: View {
     let a: Att, chip: C
-    @State private var url: URL?, busy = false
+    @State private var url: URL?
+    @State private var busy = false
     var body: some View {
         Button { busy = true; Task { do { let u = try await Media.shared.file(a.f), n = FileManager.default.temporaryDirectory.appendingPathComponent((a.f as NSString).lastPathComponent); try? FileManager.default.removeItem(at: n); try FileManager.default.copyItem(at: u, to: n); url = n } catch { Store.shared.say(error.localizedDescription) }; busy = false } } label: { chip.overlay(alignment: .trailing) { if busy { ProgressView().padding(.trailing, 10) } } }
             .buttonStyle(.plain).quickLookPreview($url)
@@ -240,7 +241,9 @@ struct FileView<C: View>: View {
 struct PhotoView: View {
     let a: Att, video: Bool, most: CGSize
     @Environment(\.displayScale) private var scale
-    @State private var image: UIImage?, gone = false, tries = 0
+    @State private var image: UIImage?
+    @State private var gone = false
+    @State private var tries = 0
     private var side: CGFloat { max(most.width, most.height) * scale }
     private var ready: UIImage? { image ?? Media.shared.ready(a.f, video ? 1 : side) }
     private var box: CGSize {

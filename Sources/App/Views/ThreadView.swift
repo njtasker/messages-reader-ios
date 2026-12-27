@@ -130,7 +130,8 @@ struct MenuWindow: UIViewRepresentable {
 
 struct MessageMenu: View {
     let m: ThreadModel, held: ThreadModel.Held, style: RowStyle
-    @State private var up = false, straight = false
+    @State private var up = false
+    @State private var straight = false
     private var x: Info { held.info ?? Info() }
     private func close(_ then: @escaping () -> Void = {}) { withAnimation(.easeOut(duration: 0.14)) { up = false }; m.held = nil; Task { try? await Task.sleep(for: .milliseconds(180)); then() } }
     var body: some View {

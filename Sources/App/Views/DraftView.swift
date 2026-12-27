@@ -3,7 +3,12 @@ import SwiftUI
 /// The draft for a conversation: written with Claude or on the computer. Every change is a new version; none is ever lost.
 struct DraftView: View {
     let m: ThreadModel
-    @State private var d: Draft?, edit: [String]?, older = false, say = "", to: Int?, busy = false
+    @State private var d: Draft?
+    @State private var edit: [String]?
+    @State private var older = false
+    @State private var say = ""
+    @State private var to: Int?
+    @State private var busy = false
     @FocusState private var on: Bool
     var body: some View {
         ScrollView {

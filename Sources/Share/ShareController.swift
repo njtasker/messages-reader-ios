@@ -18,7 +18,10 @@ final class ShareController: UIViewController {
 }
 struct ShareView: View {
     let load: () async -> String, done: () -> Void
-    @State private var text = "", q = "", people: [SharePerson] = [], put = ""
+    @State private var text = ""
+    @State private var q = ""
+    @State private var people: [SharePerson] = []
+    @State private var put = ""
     var body: some View {
         NavigationStack {
             List {
