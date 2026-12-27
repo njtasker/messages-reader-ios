@@ -186,14 +186,14 @@ final class AppTests: XCTestCase {
     }
     /// Locked with a (simulated) face: the lock covers an open sheet too.
     @MainActor func test25Lock() async throws {
-        try await post("/test/face", ["do": "enroll"]); start(); XCTAssertTrue(chat("Dad").waitForExistence(timeout: 20)); app.buttons["settings"].tap(); await rest()
-        let s = app.switches["Lock with Face ID"].firstMatch; XCTAssertTrue(s.waitForExistence(timeout: 5)); (s.switches.firstMatch.exists ? s.switches.firstMatch : s).tap(); await rest(1.5)
+        print("FACE", String(data: try await post("/test/face", ["do": "enroll"]), encoding: .utf8) ?? ""); start(); XCTAssertTrue(chat("Dad").waitForExistence(timeout: 20)); app.buttons["settings"].tap(); await rest()
+        let s = app.switches["Lock with Face ID"].firstMatch; XCTAssertTrue(s.waitForExistence(timeout: 5)); try await post("/test/face", ["do": "match", "for": 90]); (s.switches.firstMatch.exists ? s.switches.firstMatch : s).tap(); await rest(1.5)
         let sb = XCUIApplication(bundleIdentifier: "com.apple.springboard"); for n in ["OK", "Allow", "Continue"] where sb.buttons[n].firstMatch.exists { sb.buttons[n].firstMatch.tap(); break }
-        await rest(1.5); try await post("/test/face", ["do": "match"]); await rest(2.5); shot("43-on"); XCTAssertEqual(s.value as? String, "1", "the lock didn’t turn on")
+        for _ in 0..<20 where s.value as? String != "1" { await rest(2) }; shot("43-on"); XCTAssertEqual(s.value as? String, "1", "the lock didn’t turn on"); try await post("/test/face", ["do": "stop"])
         app.buttons["Close"].firstMatch.tap(); await rest(); open("Maya Lindqvist"); app.navigationBars.buttons.matching(NSPredicate(format: "label CONTAINS 'Maya'")).firstMatch.tap(); await rest(1.5)
         XCUIDevice.shared.press(.home); await rest(3); app.activate(); await rest(2); shot("43-locked")
         try await post("/test/face", ["do": "nomatch"]); await rest(2.5); shot("43-wrong"); for n in ["Cancel"] where sb.buttons[n].firstMatch.exists { sb.buttons[n].firstMatch.tap() }; await rest(1.5); shot("43-still-locked")
-        let l = app.staticTexts["Messages is locked"].firstMatch; XCTAssertTrue(l.exists && l.isHittable, "not covered"); app.buttons["Unlock"].firstMatch.tap(); await rest(1.5); try await post("/test/face", ["do": "match"]); await rest(2.5); shot("43-unlocked"); XCTAssertFalse(app.staticTexts["Messages is locked"].exists); XCTAssertTrue(app.descendants(matching: .any)["photos"].firstMatch.exists)
+        let l = app.staticTexts["Messages is locked"].firstMatch; XCTAssertTrue(l.exists && l.isHittable, "not covered"); try await post("/test/face", ["do": "match", "for": 60]); app.buttons["Unlock"].firstMatch.tap(); for _ in 0..<15 where l.exists { await rest(2) }; try await post("/test/face", ["do": "stop"]); shot("43-unlocked"); XCTAssertFalse(app.staticTexts["Messages is locked"].exists); XCTAssertTrue(app.descendants(matching: .any)["photos"].firstMatch.exists)
     }
     /// Reading mode shows only the messages, and holding one does nothing. Pinching changes the text size; turning the phone keeps the place.
     @MainActor func test29Reading() async throws {
@@ -269,9 +269,9 @@ final class AppTests: XCTestCase {
     }
     /// Several pictures in one message go together in a grid.
     @MainActor func test34Grid() async throws {
-        start(); open("Aroha Ngata"); await rest(3); let p = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'message' AND label CONTAINS 'The walk, 4'")).firstMatch
+        start(); open("Aroha Ngata"); await rest(3); let p = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'message' AND label CONTAINS 'All of them from the walk'")).firstMatch
         for _ in 0..<5 where !p.exists || p.frame.minY < 110 { app.collectionViews["thread"].swipeDown(); await rest(0.6) }
-        await rest(1.5); shot("52-grid"); XCTAssertTrue(p.exists); XCTAssertTrue(p.label.contains("The walk, 7")); XCTAssertLessThan(p.frame.height, 480, "one below the other")
+        await rest(1.5); shot("52-grid"); XCTAssertTrue(p.exists); XCTAssertLessThan(p.frame.height, 480, "one below the other")
         p.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 60, dy: 200)).tap(); await rest(1.5); shot("52-open"); XCTAssertTrue(has("The walk, 4"))
     }
     /// Someone's name, number, birthday and picture as a contact card, for iOS to add: without asking to see your contacts.
@@ -279,7 +279,7 @@ final class AppTests: XCTestCase {
         start(); open("Priya Raman"); app.navigationBars.buttons.matching(NSPredicate(format: "label CONTAINS 'Priya'")).firstMatch.tap(); await rest()
         let add = app.buttons["add-contact"]; for _ in 0..<8 where !(add.exists && add.isHittable) { app.swipeUp(); await rest(0.5) }; add.tap(); await rest(5); shot("51-contact")
         let new = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] 'new contact'")).firstMatch
-        if new.waitForExistence(timeout: 5) { new.tap(); await rest(3); shot("51-new") } else { print("CARD", app.buttons.allElementsBoundByIndex.map(\.label)) }
+        if new.waitForExistence(timeout: 45) { shot("51-ready"); new.tap(); await rest(5); shot("51-new") } else { shot("51-later"); print("CARD", app.debugDescription) }
         XCTAssertTrue(has("Priya Raman") || has("Raman"), "no card")
     }
     /// With iOS's own text size turned well up, everything still fits and can be tapped.

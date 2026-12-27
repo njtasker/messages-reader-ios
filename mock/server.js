@@ -57,6 +57,7 @@ function act(b) {
   }
 }
 
+let faces = 0;
 http.createServer((q, r) => {
   const u = new URL(q.url, 'http://x'), p = decodeURIComponent(u.pathname);
   const json = (o, s, h) => { r.writeHead(s || 200, Object.assign({ 'Content-Type': 'application/json' }, h)); r.end(JSON.stringify(o)); };
@@ -67,8 +68,10 @@ http.createServer((q, r) => {
     if (p === '/test/big') { require('./big.js')(ROOT); changed(); return json({ ok: true }); }
     if (p === '/test/page') { r.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return r.end('<title>A page to share</title><h1>A page to share</h1>'); }
     if (p === '/test/note') { console.log('NOTE', b.t); return json({}); }
-    if (p === '/test/face') {      // a simulated face: enrolled, recognised, or not
-      const { spawnSync } = require('child_process'), go = (...a) => { const x = spawnSync('xcrun', ['simctl', 'spawn', process.env.DEVICE || 'booted', 'notifyutil', ...a]); return String(x.stderr || x.error || ''); };
+    if (p === '/test/face') {      // a simulated face: enrolled, recognised (again and again for a while, as a slow Mac asks late), or not
+      const { spawnSync, spawn } = require('child_process'); clearInterval(faces); if (b.do === 'stop') return json({});
+      if (b.for) { const till = Date.now() + b.for * 1000; faces = setInterval(() => { if (Date.now() > till) return clearInterval(faces); spawn('xcrun', ['simctl', 'spawn', process.env.DEVICE || 'booted', 'notifyutil', '-p', 'com.apple.BiometricKit_Sim.pearl.' + b.do], { stdio: 'ignore' }).on('error', () => {}); }, 2000); return json({}); }
+      const go = (...a) => { const x = spawnSync('xcrun', ['simctl', 'spawn', process.env.DEVICE || 'booted', 'notifyutil', ...a]); return String(x.stderr || x.error || ''); };
       return json({ said: b.do === 'enroll' ? go('-s', 'com.apple.BiometricKit.enrollmentChanged', '1') + go('-p', 'com.apple.BiometricKit.enrollmentChanged') : go('-p', 'com.apple.BiometricKit_Sim.pearl.' + b.do) });
     }
     if (p === '/test/polls') return json({ n: polls });

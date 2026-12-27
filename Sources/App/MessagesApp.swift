@@ -68,9 +68,19 @@ extension Store {
     func ask() {
         guard Prefs.shared.lock else { locked = false; return }
         guard !asking else { return }; asking = true
-        Task { defer { asking = false }; if (try? await LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Open your messages")) == true { withAnimation { locked = false } } }
+        Task {
+            defer { asking = false }
+            do { if try await LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Open your messages") { withAnimation { locked = false } } }
+            catch LAError.passcodeNotSet { withAnimation { locked = false } }      // the iPhone's passcode was turned off since: nothing could ever unlock it again
+            catch {}
+        }
     }
-    static func turnOn() async -> Bool { (try? await LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Lock Messages with Face ID")) == true }
+    static func turnOn() async -> Bool {
+        do { return try await LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Lock Messages with Face ID") }
+        catch LAError.userCancel, LAError.appCancel, LAError.systemCancel { return false }
+        catch LAError.passcodeNotSet { Store.shared.say("Set a passcode on this iPhone first"); return false }
+        catch { Store.shared.say("Face ID didn’t recognise you, so it isn’t locked"); return false }
+    }
 }
 
 struct RootView: View {

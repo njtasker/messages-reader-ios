@@ -5,6 +5,7 @@ on:
       mac: { description: "Which kind of Mac", type: choice, options: [xcode-27, macos-26, macos-15], default: xcode-27 }
       app: { description: "Make the app file too", type: boolean, default: true }
       parts: { description: "Which parts", type: string, default: "[1, 3, 2]" }
+      tests: { description: "Only these tests", type: string, default: "" }
       phone: { description: "Another iPhone, such as iPhone 13 mini", type: string, default: "" }
 permissions:
   contents: read
@@ -12,6 +13,7 @@ env:
   DEVELOPER_DIR: ${{ inputs.mac == 'xcode-27' && '/Applications/Xcode_27.3.app/Contents/Developer' || inputs.mac == 'macos-26' && '/Applications/Xcode_26.6.app/Contents/Developer' || '/Applications/Xcode_26.3.app/Contents/Developer' }}
   PHONE: ${{ inputs.mac == 'xcode-27' && 'iPhone 18 Pro (' || 'iPhone 17 Pro (' }}
   OTHER: ${{ inputs.phone }}
+  TESTS: ${{ inputs.tests }}
 jobs:
   # Macs can take a while to come free, so each one does a whole part by itself
   part:
@@ -50,6 +52,7 @@ jobs:
             2) T="test05Send test06Review test07Fail test08Offline test10Swipe test09Menu test17Pick test11Draft test20SendDraft test19Share" ;;
             3) T="test25Lock test26Copy test27Once test28Notes test29Reading test30Trouble test32Notice test33Contact test34Grid test35Waves test36Overlap test31Bigger test99Large" ;;
           esac
+          [ -z "$TESTS" ] || T=$TESTS
           only=""; for t in $T; do only="$only -only-testing:MessagesUITests/AppTests/$t"; done
           TEST_RUNNER_SHOTS="$PWD/out/shots" xcodebuild test-without-building -xctestrun build/Build/Products/*.xctestrun -destination "id=$DEVICE" $only 2>&1 | tee out/test.log | grep --line-buffered -E "Test Case|TOOK|error:|core.js|Fatal|\*\*"
       - name: Crashes
