@@ -28,24 +28,26 @@ struct WaitingView: View {
     var body: some View {
         Group {
             switch family {
+            case .accessoryCircular where l.isEmpty: ZStack { AccessoryWidgetBackground(); Image(systemName: "bubble.left.and.bubble.right") }
+            case .accessoryInline where l.isEmpty, .accessoryRectangular where l.isEmpty: Text("Nobody waiting").font(.caption)
             case .accessoryCircular: if let p = l.first { Gauge(value: min(1, p.ratio(e.date))) { Text(p.n) } currentValueLabel: { Text(p.a.t) }.gaugeStyle(.accessoryCircularCapacity) }
             case .accessoryInline: if let p = l.first { Text([p.n, p.chip(e.date)].filter { !$0.isEmpty }.joined(separator: " · ")) }
             case .accessoryRectangular: VStack(alignment: .leading, spacing: 1) { ForEach(l.prefix(3)) { p in HStack { Text(p.n).fontWeight(.semibold).lineLimit(1); Spacer(minLength: 4); Text(p.chip(e.date)).opacity(0.8).lineLimit(1) }.font(.caption) } }
             case .systemSmall:
-                if let p = l.first { VStack(alignment: .leading, spacing: 4) { HStack(alignment: .top) { Face(p: p, size: 56, now: e.date); Spacer(); if l.count > 1 { Face(p: l[1], size: 30, now: e.date) } }; Spacer(minLength: 0); Text(p.n).font(.headline).lineLimit(1); Text(p.chip(e.date).isEmpty ? p.p : p.chip(e.date)).font(.caption).foregroundStyle(.secondary).lineLimit(2) }.frame(maxWidth: .infinity, alignment: .leading).widgetURL(Shared.link(p.f)) } else { none }
+                if let p = l.first { VStack(alignment: .leading, spacing: 4) { HStack(alignment: .top) { Face(p: p, size: 56, now: e.date); Spacer(); if l.count > 1 { Face(p: l[1], size: 30, now: e.date) } }; Spacer(minLength: 0); Text(p.n).font(.headline).lineLimit(1); Text(p.chip(e.date).isEmpty ? p.p : p.chip(e.date)).font(.caption).foregroundStyle(.secondary).lineLimit(2) }.frame(maxWidth: .infinity, alignment: .leading) } else { none }
             default:
                 if l.isEmpty { none } else { HStack(alignment: .top, spacing: 0) { ForEach(l.prefix(4)) { p in Link(destination: Shared.link(p.f)) { VStack(spacing: 5) { Face(p: p, size: 58, now: e.date); Text(p.n).font(.caption.weight(.semibold)).lineLimit(1); Text(p.chip(e.date)).font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8) }.frame(maxWidth: .infinity) } } } }
             }
-        }.containerBackground(.background, for: .widget)
+        }.widgetURL(l.first.map { Shared.link($0.f) }).containerBackground(.background, for: .widget)
     }
-    private var none: some View { Text("Nobody to show. Open Messages once to fill this in.").font(.caption).foregroundStyle(.secondary) }
+    private var none: some View { Text("Nobody to show. Open My Messages once to fill this in.").font(.caption).foregroundStyle(.secondary) }
 }
 struct RecentView: View {
     let e: Entry
     @Environment(\.widgetFamily) private var family
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if e.data.recent.isEmpty { Text("Open Messages once to fill this in.").font(.caption).foregroundStyle(.secondary) }
+            if e.data.recent.isEmpty { Text("Open My Messages once to fill this in.").font(.caption).foregroundStyle(.secondary) }
             ForEach(e.data.recent.prefix(family == .systemLarge ? 6 : 3)) { p in Link(destination: Shared.link(p.f)) { HStack(spacing: 10) { Face(p: p, size: family == .systemLarge ? 40 : 34, now: e.date); VStack(alignment: .leading, spacing: 0) { HStack { Text(p.n).font(.subheadline.weight(.semibold)).lineLimit(1); Spacer(); Text(p.t).font(.caption2).foregroundStyle(.secondary) }; Text(p.p).font(.caption).foregroundStyle(p.u == 1 ? .primary : .secondary).lineLimit(1) }; if p.u == 1 { Circle().fill(.tint).frame(width: 8, height: 8) } }.frame(maxHeight: .infinity) } }
         }.privacySensitive().containerBackground(.background, for: .widget)
     }

@@ -93,7 +93,7 @@ import WidgetKit
     private struct Listing: Decodable { var rev: String, files: [Entry]?, sync: Sync? }
 
     private func run() async {
-        var hold = 0, tries = 0, refused = 0, quick = 0
+        var hold = 0, tries = 0, refused = 0, quick = 0, missed = 0
         await ready()      // (what was kept is read in first)
         while !Task.isCancelled {
             do {
@@ -101,7 +101,8 @@ import WidgetKit
                 let asked = Date(), ok = try await once(hold)
                 if Task.isCancelled { return }
                 hold = ok ? 40 : 0; tries = 0; refused = 0
-                if !ok { try await Task.sleep(for: .seconds(4)) }
+                // a file it couldn't have: asked for again, less and less often if it stays away
+                missed = ok ? 0 : missed + 1; if !ok { try await Task.sleep(for: .seconds(min(60, 4 * missed))) }
                 // whatever happens, never question after question without a pause
                 quick = Date().timeIntervalSince(asked) < 1 ? quick + 1 : 0
                 if quick > 3 { try await Task.sleep(for: .seconds(min(20, quick))) }
