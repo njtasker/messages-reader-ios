@@ -196,7 +196,11 @@ final class AppTests: XCTestCase {
         app.buttons["Close"].firstMatch.tap(); await rest(); open("Maya Lindqvist"); app.navigationBars.buttons.matching(NSPredicate(format: "label CONTAINS 'Maya'")).firstMatch.tap(); await rest(1.5)
         XCUIDevice.shared.press(.home); await rest(3); app.activate(); await rest(2); shot("43-locked")
         try await post("/test/face", ["do": "nomatch"]); await rest(2.5); shot("43-wrong"); for n in ["Cancel"] where sb.buttons[n].firstMatch.exists { sb.buttons[n].firstMatch.tap() }; await rest(1.5); shot("43-still-locked")
-        let l = app.staticTexts["Messages is locked"].firstMatch; XCTAssertTrue(l.exists && l.isHittable, "not covered"); try await post("/test/face", ["do": "match", "for": 60]); app.buttons["Unlock"].firstMatch.tap(); for _ in 0..<15 where l.exists { await rest(2) }; try await post("/test/face", ["do": "stop"]); shot("43-unlocked"); XCTAssertFalse(app.staticTexts["Messages is locked"].exists); XCTAssertTrue(app.descendants(matching: .any)["photos"].firstMatch.exists)
+        let l = app.staticTexts["Messages is locked"].firstMatch, u = app.buttons["Unlock"].firstMatch; XCTAssertTrue(l.exists, "not locked"); XCTAssertFalse(app.descendants(matching: .any)["photos"].firstMatch.isHittable, "not covered")
+        print("LOCK", u.frame, u.isHittable, app.windows.allElementsBoundByIndex.map { "\($0.frame)" }); print("TREE", app.debugDescription)
+        // pressed where it is on the screen, as a finger would: with a sheet open behind it, XCTest itself says there's nothing to press
+        try await post("/test/face", ["do": "match", "for": 60]); let c = u.frame; app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: c.midX, dy: c.midY)).tap()
+        for _ in 0..<15 where l.exists { await rest(2) }; try await post("/test/face", ["do": "stop"]); shot("43-unlocked"); XCTAssertFalse(l.exists, "Unlock does nothing"); XCTAssertTrue(app.descendants(matching: .any)["photos"].firstMatch.exists)
     }
     /// Reading mode shows only the messages, and holding one does nothing. Pinching changes the text size; turning the phone keeps the place.
     @MainActor func test29Reading() async throws {
