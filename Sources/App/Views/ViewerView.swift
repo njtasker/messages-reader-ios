@@ -16,7 +16,7 @@ struct ViewerView: View {
         ZStack {
             Color.black.opacity(1 - min(0.6, drag / 500)).ignoresSafeArea()
             TabView(selection: $at) { ForEach(Array(pics.enumerated()), id: \.offset) { i, p in
-                Group { if abs(i - at) > 1 { Color.clear } else if p.v == 1 { VideoPage(name: p.f, on: i == at) } else { ZoomPage(name: p.f, d: p.d) { withAnimation(.easeOut(duration: 0.18)) { bars.toggle() } } pull: { d, end in if end { if d > 110 { dismiss() } else { withAnimation(.snappy) { drag = 0 } } } else { drag = max(0, d) } } } }.tag(i)
+                Group { if abs(i - at) > 1 { Color.clear } else if p.v == 1 { VideoPage(name: p.f, on: i == at) } else { ZoomPage(name: p.f, d: p.d, tap: tapped, pull: pulled) } }.tag(i)
             } }.tabViewStyle(.page(indexDisplayMode: .never)).ignoresSafeArea().offset(y: drag).scaleEffect(1 - min(0.2, drag / 1500))
             if bars {
                 VStack {
@@ -29,6 +29,8 @@ struct ViewerView: View {
         .sheet(item: $share) { u in ShareSheet(items: [u]).presentationDetents([.medium, .large]) }
         .overlay(alignment: .top) { if let t = Store.shared.toast { Text(t.text).font(.subheadline).padding(12).glassEffect().padding(.top, 60) } }
     }
+    private func tapped() { withAnimation(.easeOut(duration: 0.18)) { bars.toggle() } }
+    private func pulled(_ d: CGFloat, _ end: Bool) { if !end { drag = max(0, d) } else if d > 110 { dismiss() } else { withAnimation(.snappy) { drag = 0 } } }
     private func round(_ i: String, _ l: String, _ f: @escaping () -> Void) -> some View { Button(action: f) { Image(systemName: i).font(.system(size: 17, weight: .semibold)).foregroundStyle(.white).frame(width: 44, height: 44) }.glassEffect(.regular.interactive(), in: .circle).accessibilityLabel(l) }
     /// A big video can take a moment to come from the computer.
     private func get(_ work: @escaping @MainActor () async throws -> Void) {

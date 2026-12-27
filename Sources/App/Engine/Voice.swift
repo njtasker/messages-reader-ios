@@ -114,7 +114,9 @@ enum Level {
         guard let f = try? AVAudioFile(forReading: u), f.length > 0 else { return nil }
         let rate = f.processingFormat.sampleRate, ch = Int(f.processingFormat.channelCount), step = max(1, Int(rate * 0.005)), hop = max(1, Int(rate * 0.1))
         guard Double(f.length) < rate * 600, let b = AVAudioPCMBuffer(pcmFormat: f.processingFormat, frameCapacity: 32768) else { return nil }
-        let a = exp(-2 * Double.pi * 100 / rate); var p = 0.0, px = 0.0, sum = 0.0, i = 0, hops: [Double] = [], peaks: [Float] = [], peak: Float = 0
+        let a: Double = exp(-200 * Double.pi / rate)
+        var p = 0.0, px = 0.0, sum = 0.0, i = 0
+        var hops: [Double] = [], peaks: [Float] = [], peak: Float = 0
         while f.framePosition < f.length, (try? f.read(into: b)) != nil, b.frameLength > 0, let d = b.floatChannelData {
             for k in 0..<Int(b.frameLength) {
                 var x: Float = 0; for c in 0..<ch { x += d[c][k]; peak = max(peak, abs(d[c][k])) }; let v = Double(x) / Double(ch)
@@ -124,9 +126,10 @@ enum Level {
             }
         }
         peaks.append(peak); if hops.isEmpty { hops = [sum / Double(max(1, i))] }
-        let ms = hops.count < 4 ? [hops.reduce(0, +) / Double(hops.count) + 1e-12] : (0...(hops.count - 4)).map { (hops[$0] + hops[$0 + 1] + hops[$0 + 2] + hops[$0 + 3]) / 4 + 1e-12 }
         func db(_ x: Double) -> Double { 10 * log10(x) }
         func mean(_ l: [Double]) -> Double { l.reduce(0, +) / Double(l.count) }
+        var ms: [Double] = []
+        if hops.count < 4 { ms.append(mean(hops) + 1e-12) } else { for k in 3..<hops.count { ms.append(mean(Array(hops[(k - 3)...k])) + 1e-12) } }
         let one = ms.filter { db($0) > -70 }; guard !one.isEmpty else { return (-70, peaks, step) }
         let low = db(mean(one)) - 10; return (db(mean(one.filter { db($0) > low })), peaks, step)
     }

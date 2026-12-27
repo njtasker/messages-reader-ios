@@ -4,6 +4,7 @@ import XCTest
 final class AppTests: XCTestCase {
     private var app: XCUIApplication!
     private let server = "http://localhost:8799"
+    private var larger: String? = nil
     private var big: Bool { name.contains("Large") }
     private let env = ProcessInfo.processInfo.environment
 
@@ -16,6 +17,7 @@ final class AppTests: XCTestCase {
         if big { app.launchEnvironment["JSC_useJIT"] = "0"; app.launchEnvironment["JSC_useRegExpJIT"] = "0" }
         if connected { app.launchEnvironment["TEST_SERVER"] = server }
         app.launchEnvironment.merge(more) { $1 }
+        if let larger { app.launchArguments += ["-UIPreferredContentSizeCategoryName", larger] }
         app.launch()
     }
     @discardableResult private func post(_ path: String, _ body: [String: Any]) async throws -> Data {
@@ -236,6 +238,15 @@ final class AppTests: XCTestCase {
         start(more: ["TEST_TROUBLE": "core.js: Unexpected identifier \"private words\" line 5"]); XCTAssertTrue(chat("Dad").waitForExistence(timeout: 20)); app.buttons["settings"].tap(); await rest()
         let b = app.buttons["Share what went wrong lately"]; for _ in 0..<6 where !(b.exists && b.isHittable) { app.swipeUp(); await rest(0.6) }
         XCTAssertTrue(b.isHittable, "no way to share it"); shot("48-trouble"); b.tap(); await rest(3); shot("48-trouble-share")
+    }
+    /// With iOS's own text size turned well up, everything still fits and can be tapped.
+    @MainActor func test31Bigger() async throws {
+        larger = "UICTContentSizeCategoryAccessibilityL"; defer { larger = nil }
+        start(size: "22", dark: true); let c = chat("Maya Lindqvist"); XCTAssertTrue(c.waitForExistence(timeout: 20)); await rest(); shot("49-big-list"); c.tap()
+        XCTAssertTrue(app.collectionViews["thread"].waitForExistence(timeout: 10)); await rest(1.5); shot("49-big-thread")
+        let more = app.buttons["More"].firstMatch; XCTAssertTrue(more.isHittable); more.tap(); await rest(0.8); shot("49-big-menu")
+        let d = app.buttons["Details and notes"].firstMatch; XCTAssertTrue(d.waitForExistence(timeout: 5)); d.tap(); await rest(1.2); shot("49-big-details")
+        app.buttons["Close"].firstMatch.tap(); await rest(); app.navigationBars.buttons.firstMatch.tap(); await rest(); app.buttons["settings"].tap(); await rest(); shot("49-big-settings")
     }
     @MainActor func test14Settings() async throws { start(); XCTAssertTrue(chat("Dad").waitForExistence(timeout: 20)); app.buttons["settings"].tap(); await rest(); shot("16-settings"); app.swipeUp(); await rest(0.7); shot("16-settings-down")
         // with nothing new, it waits: it doesn't keep asking

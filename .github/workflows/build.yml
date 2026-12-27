@@ -5,11 +5,13 @@ on:
       mac: { description: "Which kind of Mac", type: choice, options: [xcode-27, macos-26, macos-15], default: xcode-27 }
       app: { description: "Make the app file too", type: boolean, default: true }
       parts: { description: "Which parts", type: string, default: "[1, 3, 2]" }
+      phone: { description: "Another iPhone, such as iPhone 13 mini", type: string, default: "" }
 permissions:
   contents: read
 env:
   DEVELOPER_DIR: ${{ inputs.mac == 'xcode-27' && '/Applications/Xcode_27.3.app/Contents/Developer' || inputs.mac == 'macos-26' && '/Applications/Xcode_26.6.app/Contents/Developer' || '/Applications/Xcode_26.3.app/Contents/Developer' }}
   PHONE: ${{ inputs.mac == 'xcode-27' && 'iPhone 18 Pro (' || 'iPhone 17 Pro (' }}
+  OTHER: ${{ inputs.phone }}
 jobs:
   # Macs can take a while to come free, so each one does a whole part by itself
   part:
@@ -25,7 +27,9 @@ jobs:
       - run: node core/test-core.js
       - name: Make the project
         run: |
-          D=$(xcrun simctl list devices available | grep "$PHONE" | tail -1 | grep -oE "[0-9A-F-]{36}"); echo "DEVICE=$D" >> $GITHUB_ENV
+          D=$(xcrun simctl list devices available | grep "$PHONE" | tail -1 | grep -oE "[0-9A-F-]{36}")
+          if [ -n "$OTHER" ]; then N=$(xcrun simctl create other "$OTHER") && D=$N || xcrun simctl list devicetypes | grep iPhone | tail -20; fi
+          echo "DEVICE=$D" >> $GITHUB_ENV
           (xcrun simctl boot "$D" &) > /dev/null 2>&1
           curl -sL -o $RUNNER_TEMP/x.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
           echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  $RUNNER_TEMP/x.zip" | shasum -a 256 -c -
@@ -44,7 +48,7 @@ jobs:
           case ${{ matrix.n }} in
             1) T="test01Connect test02Read test12Search test16Find test03Bubbles test04Big test13Details test14Settings test15Voice test22Video test23Back test24Links test18Widgets" ;;
             2) T="test05Send test06Review test07Fail test08Offline test10Swipe test09Menu test17Pick test11Draft test20SendDraft test19Share" ;;
-            3) T="test25Lock test26Copy test27Once test28Notes test29Reading test30Trouble test21Large" ;;
+            3) T="test25Lock test26Copy test27Once test28Notes test29Reading test30Trouble test31Bigger test21Large" ;;
           esac
           only=""; for t in $T; do only="$only -only-testing:MessagesUITests/AppTests/$t"; done
           TEST_RUNNER_SHOTS="$PWD/out/shots" xcodebuild test-without-building -xctestrun build/Build/Products/*.xctestrun -destination "id=$DEVICE" $only 2>&1 | tee out/test.log | grep --line-buffered -E "Test Case|TOOK|error:|core.js|Fatal|\*\*"
