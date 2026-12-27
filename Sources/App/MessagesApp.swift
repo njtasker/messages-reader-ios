@@ -131,6 +131,7 @@ struct LockScreen: View {
     static func prepare() {
         #if DEBUG
         let e = ProcessInfo.processInfo.environment
+        if let t = e["TEST_TROUBLE"] { Trouble.shared.note(t); Task { try? await Task.sleep(for: .seconds(5)); note("trouble " + ((try? String(contentsOf: Trouble.shared.file, encoding: .utf8)) ?? "none").replacingOccurrences(of: "\n", with: " / ")) } } else { Trouble.shared.clear() }
         guard e["TEST_RESET"] == "1" else { return }
         if let id = Bundle.main.bundleIdentifier { UserDefaults.standard.removePersistentDomain(forName: id) }
         for (d, n) in [(FileManager.SearchPathDirectory.applicationSupportDirectory, "messages"), (.cachesDirectory, "media")] { if let u = FileManager.default.urls(for: d, in: .userDomainMask).first?.appendingPathComponent(n), let l = try? FileManager.default.contentsOfDirectory(at: u, includingPropertiesForKeys: nil) { l.forEach { try? FileManager.default.removeItem(at: $0) } } }

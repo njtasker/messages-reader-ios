@@ -11,9 +11,14 @@ final class Trouble: NSObject, MXMetricManagerSubscriber, @unchecked Sendable {
 
     func begin() {
         MXMetricManager.shared.add(self)
-        NSSetUncaughtExceptionHandler { e in Trouble.shared.write("Stopped: \(e.name.rawValue). \((e.reason ?? "").prefix(600))\n" + e.callStackSymbols.prefix(25).joined(separator: "\n")) }
+        NSSetUncaughtExceptionHandler { e in Trouble.shared.write("Stopped: \(e.name.rawValue). \(Trouble.quiet(String((e.reason ?? "").prefix(600))))\n" + e.callStackSymbols.prefix(25).joined(separator: "\n")) }
     }
-    func note(_ t: String) { queue.async { self.write(t) } }
+    func note(_ t: String) { let q = Self.quiet(t); queue.async { self.write(q) } }
+    /// An error can quote what it tripped over, so anything quoted is left out.
+    static func quiet(_ t: String) -> String { t.replacing(/[“"'‘][^”"'’\n]{1,2000}[”"'’]/, with: "“…”") }
+    /// iOS's own report is JSON, all of it in quotes: only the quotes inside its values go.
+    private static func json(_ d: Data) -> String { (String(data: d, encoding: .utf8) ?? "").replacing(/\\"(?:[^"\\]|\\[^"])*\\"/, with: "…") }
+    private func report(_ t: String, _ j: Substring) { queue.async { self.write(t + "\n" + j) } }
     func clear() { queue.async { try? FileManager.default.removeItem(at: self.file) } }
     private func write(_ t: String) {
         let b = Bundle.main.infoDictionary, v = "\(b?["CFBundleShortVersionString"] ?? "") (\(b?["CFBundleVersion"] ?? "")), iOS \(ProcessInfo.processInfo.operatingSystemVersionString)"
@@ -25,8 +30,8 @@ final class Trouble: NSObject, MXMetricManagerSubscriber, @unchecked Sendable {
     }
     func didReceive(_ l: [MXDiagnosticPayload]) {
         for p in l {
-            for c in p.crashDiagnostics ?? [] { note("Crash: \(c.terminationReason ?? "") signal \(c.signal ?? 0) exception \(c.exceptionType ?? 0)\n" + (String(data: c.jsonRepresentation(), encoding: .utf8) ?? "").prefix(60_000)) }
-            for h in p.hangDiagnostics ?? [] { note("Froze for \(h.hangDuration.description)\n" + (String(data: h.jsonRepresentation(), encoding: .utf8) ?? "").prefix(20_000)) }
+            for c in p.crashDiagnostics ?? [] { report("Crash: \(c.terminationReason ?? "") signal \(c.signal ?? 0) exception \(c.exceptionType ?? 0)", Self.json(c.jsonRepresentation()).prefix(60_000)) }
+            for h in p.hangDiagnostics ?? [] { report("Froze for \(h.hangDuration.description)", Self.json(h.jsonRepresentation()).prefix(20_000)) }
         }
     }
 }

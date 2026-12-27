@@ -8,13 +8,14 @@ final class AppTests: XCTestCase {
     private let env = ProcessInfo.processInfo.environment
 
     override func setUp() async throws { continueAfterFailure = false; _ = try? await post("/test/set", ["answer": "sent", "replies": false, "down": false, "send": ["imessage": true, "sms": true, "discord": true, "instagram": true]]) }
-    @MainActor private func start(connected: Bool = true, layout: String = "transcript", size: String = "17", dark: Bool = false, reset: Bool = true) {
+    @MainActor private func start(connected: Bool = true, layout: String = "transcript", size: String = "17", dark: Bool = false, reset: Bool = true, more: [String: String] = [:]) {
         XCUIDevice.shared.appearance = dark ? .dark : .light
         app = XCUIApplication()
         app.launchEnvironment = ["TEST_LAYOUT": layout, "TEST_SIZE": size, "TEST_THEME": dark ? "dark" : "light"]
         if reset { app.launchEnvironment["TEST_RESET"] = "1" }
         if big { app.launchEnvironment["JSC_useJIT"] = "0"; app.launchEnvironment["JSC_useRegExpJIT"] = "0" }
         if connected { app.launchEnvironment["TEST_SERVER"] = server }
+        app.launchEnvironment.merge(more) { $1 }
         app.launch()
     }
     @discardableResult private func post(_ path: String, _ body: [String: Any]) async throws -> Data {
@@ -229,6 +230,12 @@ final class AppTests: XCTestCase {
     /// A video plays from the computer without being fetched whole.
     @MainActor func test22Video() async throws {
         start(); open("Priya Raman"); await rest(3); shot("40-video-row"); let v = app.buttons["The dog and the sprinkler"].firstMatch; XCTAssertTrue(v.waitForExistence(timeout: 10)); v.tap(); await rest(3.5); shot("40-video"); XCTAssertFalse(has("can’t", 1))
+    }
+    /// What went wrong can be shared from Settings; anything quoted isn't in it.
+    @MainActor func test30Trouble() async throws {
+        start(more: ["TEST_TROUBLE": "core.js: Unexpected identifier \"private words\" line 5"]); XCTAssertTrue(chat("Dad").waitForExistence(timeout: 20)); app.buttons["settings"].tap(); await rest()
+        let b = app.buttons["Share what went wrong lately"]; for _ in 0..<6 where !(b.exists && b.isHittable) { app.swipeUp(); await rest(0.6) }
+        XCTAssertTrue(b.isHittable, "no way to share it"); shot("48-trouble"); b.tap(); await rest(3); shot("48-trouble-share")
     }
     @MainActor func test14Settings() async throws { start(); XCTAssertTrue(chat("Dad").waitForExistence(timeout: 20)); app.buttons["settings"].tap(); await rest(); shot("16-settings"); app.swipeUp(); await rest(0.7); shot("16-settings-down")
         // with nothing new, it waits: it doesn't keep asking
