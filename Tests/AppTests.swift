@@ -10,7 +10,7 @@ final class AppTests: XCTestCase {
     @MainActor private func start(connected: Bool = true, layout: String = "transcript", size: String = "17", dark: Bool = false, reset: Bool = true) {
         XCUIDevice.shared.appearance = dark ? .dark : .light
         app = XCUIApplication()
-        app.launchEnvironment = ["TEST_LAYOUT": layout, "TEST_SIZE": size]
+        app.launchEnvironment = ["TEST_LAYOUT": layout, "TEST_SIZE": size, "TEST_THEME": dark ? "dark" : "light"]
         if reset { app.launchEnvironment["TEST_RESET"] = "1" }
         if connected { app.launchEnvironment["TEST_SERVER"] = server }
         app.launch()

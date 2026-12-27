@@ -3,13 +3,13 @@ import AVKit
 import Photos
 
 struct ViewerView: View {
-    let pics: [Pic], go: (Int) -> Void
+    let pics: [Pic], go: ((Int) -> Void)?
     @State private var at: Int
     @State private var bars = true
     @State private var share: URL? = nil
     @State private var drag: CGFloat = 0
     @Environment(\.dismiss) private var dismiss
-    init(pics: [Pic], at: Int, go: @escaping (Int) -> Void) { self.pics = pics; self.go = go; _at = State(initialValue: at) }
+    init(pics: [Pic], at: Int, go: ((Int) -> Void)?) { self.pics = pics; self.go = go; _at = State(initialValue: at) }
     private var p: Pic { pics[min(at, pics.count - 1)] }
     var body: some View {
         ZStack {
@@ -19,7 +19,7 @@ struct ViewerView: View {
             } }.tabViewStyle(.page(indexDisplayMode: .never)).ignoresSafeArea().offset(y: drag).scaleEffect(1 - min(0.2, drag / 1500))
             if bars {
                 VStack {
-                    HStack { round("xmark", "Close") { dismiss() }; Spacer(); VStack(spacing: 1) { Text(p.who).font(.subheadline.weight(.semibold)); Text(p.t).font(.caption).opacity(0.8) }.foregroundStyle(.white); Spacer(); Menu { Button("Go to the message", systemImage: "arrow.right") { go(p.i) }; Button("Save to Photos", systemImage: "square.and.arrow.down") { save() }; Button("Share", systemImage: "square.and.arrow.up") { Task { share = try? await Media.shared.file(p.f) } } } label: { Image(systemName: "ellipsis").font(.system(size: 17, weight: .semibold)).foregroundStyle(.white).frame(width: 44, height: 44) }.glassEffect(.regular.interactive(), in: .circle).accessibilityLabel("More") }.padding(.horizontal, 14)
+                    HStack { round("xmark", "Close") { dismiss() }; Spacer(); VStack(spacing: 1) { Text(p.who).font(.subheadline.weight(.semibold)); Text(p.t).font(.caption).opacity(0.8) }.foregroundStyle(.white); Spacer(); Menu { if let go { Button("Go to the message", systemImage: "arrow.right") { go(p.i) } }; Button("Save to Photos", systemImage: "square.and.arrow.down") { save() }; Button("Share", systemImage: "square.and.arrow.up") { Task { share = try? await Media.shared.file(p.f) } } } label: { Image(systemName: "ellipsis").font(.system(size: 17, weight: .semibold)).foregroundStyle(.white).frame(width: 44, height: 44) }.glassEffect(.regular.interactive(), in: .circle).accessibilityLabel("More") }.padding(.horizontal, 14)
                     Spacer()
                     if !p.d.isEmpty, p.v == 0 { Text(p.d).font(.footnote).foregroundStyle(.white).lineLimit(4).padding(12).frame(maxWidth: .infinity, alignment: .leading).background(.black.opacity(0.5), in: .rect(cornerRadius: 14)).padding(14) }
                 }.transition(.opacity).opacity(drag > 0 ? 0 : 1)

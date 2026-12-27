@@ -106,6 +106,7 @@ struct LockScreen: View {
         for (d, n) in [(FileManager.SearchPathDirectory.applicationSupportDirectory, "messages"), (.cachesDirectory, "media")] { if let u = FileManager.default.urls(for: d, in: .userDomainMask).first?.appendingPathComponent(n), let l = try? FileManager.default.contentsOfDirectory(at: u, includingPropertiesForKeys: nil) { l.forEach { try? FileManager.default.removeItem(at: $0) } } }
         Handout.shared.clear()
         Net.shared.set(e["TEST_SERVER"].flatMap { URL(string: $0) }.map { Server(url: $0, key: "test-key") })
+        if let t = e["TEST_THEME"] { UserDefaults.standard.set(t, forKey: "theme") }
         if let l = e["TEST_LAYOUT"] { UserDefaults.standard.set(l, forKey: "layout") }
         if let s = e["TEST_SIZE"].flatMap(Double.init) { UserDefaults.standard.set(s, forKey: "size") }
         #endif

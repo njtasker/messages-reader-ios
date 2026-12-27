@@ -27,6 +27,7 @@ struct ListScreen: View {
                 .navigationDestination(for: Place.self) { ThreadView(place: $0).id($0.id) }
         }
         .sheet(isPresented: $settings) { SettingsView() }
+        .onChange(of: store.path) { if !store.path.isEmpty { details = nil; settings = false } }
         .sheet(item: $details) { r in DetailsView(file: r.f) { i in details = nil; store.open(r.f, at: i) } }
     }
 

@@ -1,40 +1,54 @@
 import SwiftUI
 import Charts
 
-struct DetailsView: View {
-    let file: String, jump: (Int) -> Void
+struct DetailsView: View { let file: String, jump: (Int) -> Void; var body: some View { DetailsPage(file: file, jump: jump).bar("Details") } }
+struct DetailsPage: View {
+    let file: String, jump: ((Int) -> Void)?
     @State private var d: Details? = nil
     @State private var noting = false
+    @State private var look: ThreadModel.Viewing?
     @Environment(\.openURL) private var open
     var body: some View {
         List {
             if let d {
                 VStack(spacing: 10) {
-                    RingAvatar(a: d.a, o: d.o, size: 104)
+                    Button { show(d, d.photos.firstIndex(of: d.a.p) ?? 0) } label: { RingAvatar(a: d.a, o: d.o, size: 104) }.buttonStyle(.plain).disabled(d.a.p.isEmpty).accessibilityLabel("See the picture")
                     Text(d.n).font(.title.bold()).multilineTextAlignment(.center)
                     if let o = d.o, !o.tip.isEmpty { Text(o.tip).font(.subheadline).foregroundStyle(Theme.dim).multilineTextAlignment(.center) }
                 }.frame(maxWidth: .infinity).listRowBackground(Color.clear).listRowInsets(EdgeInsets())
                 if d.o != nil { ReplySection(f: file) }
                 if !d.about.isEmpty { Section("About") { rich(d.about) } }
                 Section {
-                    if d.pics > 0 { NavigationLink { GalleryView(file: file, jump: jump) } label: { LabeledContent { Text("\(d.pics)") } label: { Label("Photos and videos", systemImage: "photo.on.rectangle") } }.accessibilityIdentifier("photos") }
-                    if d.links > 0 { NavigationLink { LinksView(file: file, jump: jump) } label: { LabeledContent { Text("\(d.links)") } label: { Label("Links", systemImage: "link") } } }
+                    if d.pics > 0 { NavigationLink { GalleryView(file: file, jump: go) } label: { LabeledContent { Text("\(d.pics)") } label: { Label("Photos and videos", systemImage: "photo.on.rectangle") } }.accessibilityIdentifier("photos") }
+                    if d.links > 0 { NavigationLink { LinksView(file: file, jump: go) } label: { LabeledContent { Text("\(d.links)") } label: { Label("Links", systemImage: "link") } } }
                     NavigationLink { ActivityView(file: file) } label: { Label("Activity", systemImage: "chart.bar.xaxis") }.accessibilityIdentifier("activity")
                 }
                 Section("Details") { ForEach(d.kv, id: \.self) { x in if let u = URL(string: x.u), !x.u.isEmpty { Button { open(u) } label: { LabeledContent(x.k) { Text(x.v).foregroundStyle(Theme.accent) } }.foregroundStyle(Theme.text) } else { LabeledContent(x.k, value: x.v) } } }
-                if !d.people.isEmpty { Section("\(d.people.count) people") { ForEach(d.people, id: \.self) { p in HStack(spacing: 12) { AvatarView(a: p.a, size: 38); VStack(alignment: .leading) { Text(p.n); if !p.was.isEmpty { Text(p.was).font(.caption).foregroundStyle(Theme.dim) } } } } } }
+                if !d.people.isEmpty { Section("\(d.people.count) people") { ForEach(d.people, id: \.self) { p in Person(p: p) } } }
                 ForEach(d.notes, id: \.self) { g in Section { ForEach(Array(g.e.enumerated()), id: \.offset) { _, e in NoteRow(e: e) } } header: { Text(g.n) } footer: { if !g.d.isEmpty { Text(g.d) } } }
                 Section { Button("Add a note", systemImage: "square.and.pencil") { noting = true }.accessibilityIdentifier("add-note") }
-                if d.photos.count > 1 { Section("Pictures over time") { ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 12) { ForEach(d.photos, id: \.self) { AvatarView(a: Avatar(p: $0, t: d.a.t, h: d.a.h, g: d.a.g), size: 74) } }.padding(.vertical, 4) } } }
+                if d.photos.count > 1 { Section("Pictures over time") { ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 12) { ForEach(Array(d.photos.enumerated()), id: \.offset) { i, f in Button { show(d, i) } label: { AvatarView(a: Avatar(p: f, t: d.a.t, h: d.a.h, g: d.a.g), size: 74) }.buttonStyle(.plain).accessibilityLabel("Picture \(i + 1)") } }.padding(.vertical, 4) } } }
                 if !d.log.isEmpty { Section("Who joined and left") { ForEach(Array(d.log.enumerated()), id: \.offset) { Text($0.element).font(.subheadline) } } }
             }
         }
         .overlay { if d == nil { ProgressView() } }
-        .bar("Details")
+        .navigationTitle("Details").navigationBarTitleDisplayMode(.inline)
+        .fullScreenCover(item: $look) { v in ViewerView(pics: v.pics, at: v.at, go: nil) }
         .task(id: Store.shared.tick(file)) { d = await Core.shared.ask("details", .str(file)) ?? d }
         .sheet(isPresented: $noting) { NoteView(file: file, groups: d?.groups ?? []) }
     }
+    private var go: (Int) -> Void { jump ?? { Store.shared.open(file, at: $0) } }
+    /// Their pictures over the years, the newest first. The name of each file starts with its date.
+    private func show(_ d: Details, _ i: Int) {
+        let l = d.photos.isEmpty ? [d.a.p] : d.photos; if l[0].isEmpty { return }
+        look = .init(pics: l.enumerated().map { k, f in Pic(f: f, i: k, v: 0, who: d.n, t: ((f as NSString).lastPathComponent as NSString).deletingPathExtension, d: "") }, at: min(i, l.count - 1))
+    }
     private func rich(_ b: [Block]) -> some View { RichView(blocks: b, size: 16, color: Theme.text, shown: .constant(true)) }
+}
+struct Person: View {
+    let p: Member
+    var body: some View { if p.f.isEmpty { row } else { NavigationLink { DetailsPage(file: p.f, jump: nil) } label: { row } } }
+    private var row: some View { HStack(spacing: 12) { AvatarView(a: p.a, size: 38); VStack(alignment: .leading) { Text(p.n); if !p.was.isEmpty { Text(p.was).font(.caption).foregroundStyle(Theme.dim) } } } }
 }
 struct ReplySection: View {
     let f: String
