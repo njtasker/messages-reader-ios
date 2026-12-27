@@ -55,7 +55,7 @@ struct Review: Codable, Hashable { var online = 0, cost = 0, long = "", wait = 0
 struct PendingLook: Codable { var b: [Block] = [], j = 0, p = Plat(), l = "", a = Avatar(), s = "" }
 
 struct Hit: Codable, Hashable { var f = "", i = 0, n = "", a = Avatar(), t = "", who = "", b = "", h = "", z = "" }
-struct Found: Codable { var people: [ConvRow] = [], hits: [Hit] = [], more = 0 }
+struct Found: Codable { var people: [ConvRow] = [], hits: [Hit] = [], more = 0, notes: [Hit] = [] }
 struct MenuItem: Codable, Hashable, Identifiable { var id = "", t = "" }
 struct Filters: Codable, Hashable { var who: [MenuItem] = [], kinds: [MenuItem] = [] }
 struct OnDate: Codable { var i = 0, exact = 1, day = "" }

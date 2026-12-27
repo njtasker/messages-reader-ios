@@ -25,6 +25,8 @@ struct ThreadList: UIViewRepresentable {
     private var times: [UILabel] = []
     private var swipe: (cell: UICollectionViewCell, row: Row, on: Bool)?, icon = UIImageView(image: UIImage(systemName: "arrowshape.turn.up.left.fill"))
     private var dayTask: Task<Void, Never>?, laidOut: CGFloat = 0
+    /// The row in the middle of the screen, so turning the phone or changing the text size doesn't lose it.
+    private var place: String?, sizeWas = 17.0
 
     init(model: ThreadModel) {
         self.model = model
@@ -47,12 +49,13 @@ struct ThreadList: UIViewRepresentable {
 
         let pan = UIPanGestureRecognizer(target: self, action: #selector(panned)); pan.delegate = self; cv.addGestureRecognizer(pan)
         let hold = UILongPressGestureRecognizer(target: self, action: #selector(held)); hold.minimumPressDuration = 0.32; hold.delegate = self; cv.addGestureRecognizer(hold)
+        let pinch = UIPinchGestureRecognizer(target: self, action: #selector(pinched)); pinch.delegate = self; cv.addGestureRecognizer(pinch)
     }
     required init?(coder: NSCoder) { fatalError() }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        if cv.bounds.size != bounds.size { let end = atEnd; cv.bounds.size = bounds.size; cv.center = CGPoint(x: bounds.midX, y: bounds.midY); if end { toEnd(false) } }
+        if cv.bounds.size != bounds.size { let end = atEnd; cv.bounds.size = bounds.size; cv.center = CGPoint(x: bounds.midX, y: bounds.midY); if end { toEnd(false) } else if let place { cv.layoutIfNeeded(); show(place) } }
     }
     /// iOS's own "swipe anywhere to go back" would fight with swiping a message to reply: only the edge goes back here.
     override func didMoveToWindow() {
@@ -79,7 +82,7 @@ struct ThreadList: UIViewRepresentable {
         let redo = restyled ? next.filter { was[$0] != nil } : next.filter { id in was[id].map { $0 != byID[id]! } ?? false || (flashed && was[id] != nil && (id == f || id == old)) }
         layout.forget(restyled ? nil : redo)
         snap.reconfigureItems(redo)
-        if before.isEmpty || restyled { UIView.performWithoutAnimation { data.apply(snap, animatingDifferences: false); cv.layoutIfNeeded() }; if end { toEnd(false) }; return }
+        if before.isEmpty || restyled { UIView.performWithoutAnimation { data.apply(snap, animatingDifferences: false); cv.layoutIfNeeded() }; if end { toEnd(false) } else if let place { show(place) }; return }
         if end { data.apply(snap, animatingDifferences: window != nil && !UIAccessibility.isReduceMotionEnabled && abs(next.count - before.count) < 12) { [weak self] in if let self, !cv.isTracking, !cv.isDecelerating { toEnd(true) } }; return }
         // reading further up: what's on screen stays exactly where it is
         let mark = cv.indexPathsForVisibleItems.sorted().compactMap { p -> (String, CGFloat)? in guard let id = data.itemIdentifier(for: p), byID[id] != nil, let a = cv.layoutAttributesForItem(at: p) else { return nil }; return (id, a.frame.minY - cv.contentOffset.y) }.first
@@ -98,7 +101,7 @@ struct ThreadList: UIViewRepresentable {
     func show(_ id: String) {
         guard let p = data.indexPath(for: id) else { return }
         UIView.performWithoutAnimation { for _ in 0..<4 { cv.scrollToItem(at: p, at: .centeredVertically, animated: false); cv.layoutIfNeeded() } }
-        scrolled()
+        place = id; scrolled()
     }
 
     /* ------------------------------------------------------------ scrolling */
@@ -107,10 +110,10 @@ struct ThreadList: UIViewRepresentable {
     func scrollViewDidEndDecelerating(_ s: UIScrollView) { rested() }
     /// Where you're reading, if it isn't at the end.
     private func rested() {
+        let l = ([0, 40, -40, 100, -100] as [CGFloat]).compactMap { y in cv.indexPathForItem(at: CGPoint(x: cv.bounds.midX, y: cv.bounds.midY + y)).flatMap { data.itemIdentifier(for: $0) } }
+        place = l.first { byID[$0]?.k == "m" } ?? l.first
         guard model.far else { model.reading = nil; return }
-        for y in [0, 40, -40, 100, -100] as [CGFloat] {
-            if let p = cv.indexPathForItem(at: CGPoint(x: cv.bounds.midX, y: cv.bounds.midY + y)), let id = data.itemIdentifier(for: p), let r = byID[id], let i = r.i, let d = r.day { model.reading = .init(i: i, day: d); return }
-        }
+        if let r = l.lazy.compactMap({ self.byID[$0] }).first(where: { $0.i != nil && $0.day != nil }) { model.reading = .init(i: r.i!, day: r.day!) }
     }
     private func scrolled() {
         let far = cv.contentOffset.y > -cv.contentInset.top + cv.bounds.height * 0.8, end = atEnd
@@ -135,7 +138,7 @@ struct ThreadList: UIViewRepresentable {
     }
     override func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
         guard let p = g as? UIPanGestureRecognizer else { return true }
-        guard picked == nil else { return false }
+        guard picked == nil, !model.plain, p.numberOfTouches < 2 else { return false }
         let v = p.velocity(in: self); if v.x < 0, -v.x > abs(v.y) * 1.8 { return true }
         guard v.x > 0, v.x > abs(v.y) * 1.6, p.location(in: self).x > 26, let (_, r) = rowAt(p) else { return false }
         return r.k == "m" && r.sch != 1 && r.none == nil && model.canReply
@@ -158,6 +161,13 @@ struct ThreadList: UIViewRepresentable {
             if s.on, g.state == .ended { model.reply(s.row) }
         }
     }
+    /// Two fingers make the text bigger or smaller, everywhere in the app.
+    @objc private func pinched(_ g: UIPinchGestureRecognizer) {
+        if g.state == .began { sizeWas = Prefs.shared.size; if !atEnd { rested() } }
+        guard g.state == .began || g.state == .changed else { return }
+        let n = min(26, max(14, (sizeWas * Double(g.scale)).rounded())); if n != Prefs.shared.size { Buzz.tick(); Prefs.shared.size = n; model.sized(n) }
+    }
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith o: UIGestureRecognizer) -> Bool { (g is UIPinchGestureRecognizer && o === cv.panGestureRecognizer) || (o is UIPinchGestureRecognizer && g === cv.panGestureRecognizer) }
     /// Swiping left shows when each message was sent.
     private func peek() {
         for p in cv.indexPathsForVisibleItems { guard let id = data.itemIdentifier(for: p), let r = byID[id], r.k == "m", let t = r.tm, !t.isEmpty, let c = cv.cellForItem(at: p) else { continue }
@@ -166,7 +176,7 @@ struct ThreadList: UIViewRepresentable {
     }
     private func unpeek() { let l = times; times = []; UIView.animate(withDuration: 0.3, delay: 0, usingSpringWithDamping: 0.85, initialSpringVelocity: 0) { for c in self.cv.visibleCells { c.contentView.transform = .identity } } completion: { _ in l.forEach { $0.removeFromSuperview() } } }
     @objc private func held(_ g: UILongPressGestureRecognizer) {
-        guard g.state == .began, picked == nil, let (c, r) = rowAt(g), r.k == "m" || r.k == "c" || r.k == "s" else { return }
+        guard g.state == .began, picked == nil, !model.plain, let (c, r) = rowAt(g), r.k == "m" || r.k == "c" || r.k == "s" else { return }
         Buzz.thud(); model.hold(r, c.convert(c.bounds, to: nil))
     }
 }

@@ -8,18 +8,7 @@ struct ThreadView: View {
     init(place: Place) { self.place = place; _m = State(initialValue: ThreadModel(file: place.file)) }
 
     var body: some View {
-        GeometryReader { g in
-            ThreadList(model: m, rows: m.rows, picked: m.picked, style: RowStyle(look: store.look, size: prefs.size, width: g.size.width, group: m.info?.g == 1), insets: g.safeAreaInsets, flash: m.flash).ignoresSafeArea()
-                .overlay { VStack(spacing: 0) { EdgeFade(up: true).frame(height: g.safeAreaInsets.top + 18); Spacer(minLength: 0) }.ignoresSafeArea() }
-                .overlay { if m.rows.isEmpty, m.info != nil { ContentUnavailableView("No messages yet", systemImage: "bubble.left.and.bubble.right") } }
-        }
-        .background(Color(.systemBackground))
-        .overlay(alignment: .top) { if m.dayOn, !m.day.isEmpty { Text(m.day).font(.footnote.weight(.semibold)).padding(.horizontal, 13).padding(.vertical, 6).glassEffect(.regular, in: .capsule).padding(.top, 6).transition(.opacity.combined(with: .move(edge: .top))).allowsHitTesting(false) } }
-        .overlay(alignment: .top) { if let b = m.back { Button { m.goBack() } label: { Label("Back to \(b.day)", systemImage: "arrow.up").font(.footnote.weight(.semibold)).padding(.horizontal, 15).padding(.vertical, 10) }.buttonStyle(.plain).foregroundStyle(Theme.accent).glassEffect(.regular.interactive(), in: .capsule).padding(.top, 6).transition(.opacity.combined(with: .move(edge: .top))).accessibilityIdentifier("back-to") } }
-        .safeAreaInset(edge: .bottom, spacing: 0) { Group { if m.picked != nil { PickBar(m: m) } else if m.finding != nil { FindBar(m: m) } else { Composer(m: m) } }.background { EdgeFade(up: false).padding(.top, -22).ignoresSafeArea() } }
-        .overlay(alignment: .bottomTrailing) { if m.far { Button { Buzz.tap(); m.list?.toEnd(true) } label: { Image(systemName: "chevron.down").font(.system(size: 17, weight: .semibold)).frame(width: 44, height: 44) }.glassEffect(.regular.interactive(), in: .circle).padding(.trailing, 14).padding(.bottom, 76).transition(.scale.combined(with: .opacity)).accessibilityLabel("Latest messages") } }
-        .animation(.snappy(duration: 0.2), value: m.far)
-        .overlay { if m.busy && m.rows.isEmpty { ProgressView() } }
+        page
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) { Button { m.sheet = .details } label: { who }.buttonStyle(.plain).accessibilityHint("Details and notes") }
@@ -29,6 +18,8 @@ struct ThreadView: View {
                     Button("Go to a date", systemImage: "calendar") { m.sheet = .date }
                     Button("Photos and videos", systemImage: "photo.on.rectangle") { Task { if let l: [Pic] = await Core.shared.ask("pics", .str(place.file)), !l.isEmpty { m.sheet = .photos } else { store.say("No photos yet") } } }
                     Button("Details and notes", systemImage: "person.text.rectangle") { m.sheet = .details }
+                    Button("Reading mode", systemImage: "book") { m.read(true) }
+                    Menu("Share a copy, with notes", systemImage: "square.and.arrow.up") { Button("The last 30 days") { m.shareCopy(30) }; Button("The last 6 months") { m.shareCopy(182) }; Button("Everything") { m.shareCopy(0) } }
                 } label: { Image(systemName: "ellipsis") }.accessibilityLabel("More")
             }
         }
@@ -49,6 +40,7 @@ struct ThreadView: View {
             case .comment(let i): CommentView(file: place.file, i: i)
             case .emoji(let i): EmojiSheet(file: place.file, i: i) { e in m.sheet = nil; Task { await m.react(i, e) } }
             case .words(let t): WordsView(text: t)
+            case .file(let u): ShareSheet(items: [u]).presentationDetents([.medium, .large])
             case .share(let t): ShareSheet(items: [t]).presentationDetents([.medium, .large])
             } }.onAppear { m.showing = true }
         }
@@ -56,6 +48,32 @@ struct ThreadView: View {
         .fullScreenCover(item: $m.viewer) { v in ViewerView(pics: v.pics, at: v.at) { i in m.viewer = nil; m.jump(i) } }
         .background { MenuWindow(m: m) }
     }
+    private var page: some View {
+        GeometryReader { g in
+            ThreadList(model: m, rows: m.rows, picked: m.picked, style: RowStyle(look: store.look, size: prefs.size, width: g.size.width, group: m.info?.g == 1, links: Prefs.shared.links, quiet: m.plain), insets: g.safeAreaInsets, flash: m.flash).ignoresSafeArea()
+                .overlay { VStack(spacing: 0) { EdgeFade(up: true).frame(height: g.safeAreaInsets.top + 18); Spacer(minLength: 0) }.ignoresSafeArea() }
+                .overlay { if m.rows.isEmpty, m.info != nil { ContentUnavailableView("No messages yet", systemImage: "bubble.left.and.bubble.right") } }
+        }
+        .background(Color(.systemBackground))
+        .overlay(alignment: .top) { pills }
+        .safeAreaInset(edge: .bottom, spacing: 0) { bottom }
+        .overlay(alignment: .bottomTrailing) { corner }
+        .overlay { sizing }
+        .toolbarVisibility(m.plain ? .hidden : .automatic, for: .navigationBar).statusBarHidden(m.plain).persistentSystemOverlays(m.plain ? .hidden : .automatic)
+        .animation(.snappy(duration: 0.2), value: m.far)
+        .overlay { if m.busy && m.rows.isEmpty { ProgressView() } }
+    }
+    /// The day you're scrolling through, or a way back to where you were.
+    @ViewBuilder private var pills: some View {
+        if m.dayOn, !m.day.isEmpty { Text(m.day).font(.footnote.weight(.semibold)).padding(.horizontal, 13).padding(.vertical, 6).glassEffect(.regular, in: .capsule).padding(.top, 6).transition(.opacity.combined(with: .move(edge: .top))).allowsHitTesting(false) }
+        if let b = m.back { Button { m.goBack() } label: { Label("Back to \(b.day)", systemImage: "arrow.up").font(.footnote.weight(.semibold)).padding(.horizontal, 15).padding(.vertical, 10) }.buttonStyle(.plain).foregroundStyle(Theme.accent).glassEffect(.regular.interactive(), in: .capsule).padding(.top, 6).transition(.opacity.combined(with: .move(edge: .top))).accessibilityIdentifier("back-to") }
+    }
+    @ViewBuilder private var bottom: some View { if !m.plain { Group { if m.picked != nil { PickBar(m: m) } else if m.finding != nil { FindBar(m: m) } else { Composer(m: m) } }.background { EdgeFade(up: false).padding(.top, -22).ignoresSafeArea() } } }
+    @ViewBuilder private var corner: some View {
+        if m.plain { Button { m.read(false) } label: { Image(systemName: "xmark").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.dim).frame(width: 44, height: 44) }.glassEffect(.regular.interactive(), in: .circle).opacity(0.7).padding(.trailing, 14).accessibilityLabel("Leave reading mode").accessibilityIdentifier("leave-reading") }
+        if m.far && !m.plain { Button { Buzz.tap(); m.list?.toEnd(true) } label: { Image(systemName: "chevron.down").font(.system(size: 17, weight: .semibold)).frame(width: 44, height: 44) }.glassEffect(.regular.interactive(), in: .circle).padding(.trailing, 14).padding(.bottom, 76).transition(.scale.combined(with: .opacity)).accessibilityLabel("Latest messages") }
+    }
+    @ViewBuilder private var sizing: some View { if let n = m.sizeNow { Text("Text size \(n)").font(.headline).padding(.horizontal, 20).padding(.vertical, 12).glassEffect(.regular, in: .capsule).allowsHitTesting(false).transition(.opacity) } }
     private var who: some View {
         HStack(spacing: 8) {
             if let i = m.info {
@@ -154,7 +172,7 @@ struct MenuWindow: UIViewRepresentable {
         let c = context.coordinator
         if let h = m.held, c.window == nil, let s = v.window?.windowScene {
             let w = UIWindow(windowScene: s); w.windowLevel = .alert - 1; w.backgroundColor = .clear; w.overrideUserInterfaceStyle = v.window?.overrideUserInterfaceStyle ?? .unspecified; w.tintColor = v.tintColor
-            let style = RowStyle(look: Store.shared.look, size: Prefs.shared.size, width: h.frame.width, group: m.info?.g == 1)
+            let style = RowStyle(look: Store.shared.look, size: Prefs.shared.size, width: h.frame.width, group: m.info?.g == 1, links: Prefs.shared.links)
             let host = UIHostingController(rootView: MessageMenu(m: m, held: h, style: style)); host.view.backgroundColor = .clear; w.rootViewController = host; w.isHidden = false; c.window = w
         } else if m.held == nil, let w = c.window { c.window = nil; UIView.animate(withDuration: 0.16, animations: { w.alpha = 0 }) { _ in w.isHidden = true } }
     }

@@ -20,7 +20,7 @@ jobs:
       matrix:
         part:
           - { n: 1, tests: "test01Connect test02Read test12Search test16Find test03Bubbles test04Big test13Details test14Settings test15Voice test22Video test23Back test24Links test18Widgets" }
-          - { n: 3, tests: "test25Lock test21Large" }
+          - { n: 3, tests: "test25Lock test26Copy test27Once test28Notes test29Reading test21Large" }
           - { n: 2, tests: "test05Send test06Review test07Fail test08Offline test10Swipe test09Menu test17Pick test11Draft test20SendDraft test19Share" }
     steps:
       - uses: actions/checkout@v4
@@ -35,8 +35,8 @@ jobs:
       - name: Build
         run: |
           for i in 1 2 3; do xcodebuild -resolvePackageDependencies -project Messages.xcodeproj -scheme Messages -derivedDataPath build > pkg.log 2>&1 && break; tail -5 pkg.log; sleep 10; done
-          xcodebuild build-for-testing -project Messages.xcodeproj -scheme Messages -destination "generic/platform=iOS Simulator" ARCHS=arm64 COMPILER_INDEX_STORE_ENABLE=NO -derivedDataPath build -quiet IDEBuildingContinueBuildingAfterErrors=YES > build.log 2>&1 && ok=1 || ok=0
-          grep -E "^/.*(error:|warning: .*(deprecat|never|unused|unreachable))|FAILED" build.log | sed "s#$PWD/##" | sort -u | head -120 || true
+          xcodebuild build-for-testing -project Messages.xcodeproj -scheme Messages -destination "generic/platform=iOS Simulator" ARCHS=arm64 COMPILER_INDEX_STORE_ENABLE=NO -derivedDataPath build -quiet IDEBuildingContinueBuildingAfterErrors=YES OTHER_SWIFT_FLAGS='$(inherited) -Xfrontend -warn-long-expression-type-checking=1500' > build.log 2>&1 && ok=1 || ok=0
+          grep -E "^/.*(error:|warning: .*(deprecat|never|unused|unreachable|took))|FAILED" build.log | sed "s#$PWD/##" | sort -u | head -120 || true
           [ $ok = 1 ] || { grep -iE "error:|failed" build.log | sort -u | head -40; tail -15 build.log; exit 1; }
       - name: Test
         run: |

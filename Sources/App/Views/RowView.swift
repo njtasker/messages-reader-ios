@@ -9,7 +9,7 @@ struct RowActions {
 
 /// Everything about how rows look that isn't in the row.
 struct RowStyle: Hashable {
-    var look = Look(), size: CGFloat = 17, width: CGFloat = 390, group = false
+    var look = Look(), size: CGFloat = 17, width: CGFloat = 390, group = false, links = true, quiet = false
     var transcript: Bool { look.layout == "transcript" }
     var aligned: Bool { look.layout == "aligned" }
     var gap: CGFloat { transcript ? size * look.gap / 100 : look.gap <= 45 ? 2 * look.gap / 45 : 2 + size * (look.gap - 45) / 100 }
@@ -43,6 +43,7 @@ struct RowView: View {
         .padding(.horizontal, 14)
         .background { if flash { Theme.accent.opacity(0.16).transition(.opacity) } }
         .fixedSize(horizontal: false, vertical: true)
+        .allowsHitTesting(!style.quiet)
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }
 }
@@ -125,8 +126,8 @@ struct MessageView: View {
     /* ------------------------------------------------------------ the same in both */
     @ViewBuilder private var attachments: some View { if let l = row.at, !l.isEmpty { VStack(alignment: right ? .trailing : .leading, spacing: 5) { ForEach(Array(l.enumerated()), id: \.offset) { _, a in AttView(a: a, row: row, style: style, act: act) } } } }
     /// Only a link: its card says it all.
-    private var onlyCard: Bool { row.lo == 1 && Prefs.shared.links && (time == nil || !style.transcript) && !(row.b ?? []).contains { ($0.r ?? []).contains { $0.hl == 1 } } }
-    @ViewBuilder private var links: some View { if Prefs.shared.links, let l = row.ln { ForEach(l, id: \.u) { LinkCard(l: $0, size: size) } } }
+    private var onlyCard: Bool { row.lo == 1 && style.links && (time == nil || !style.transcript) && !(row.b ?? []).contains { ($0.r ?? []).contains { $0.hl == 1 } } }
+    @ViewBuilder private var links: some View { if style.links, let l = row.ln { ForEach(l, id: \.u) { LinkCard(l: $0, size: size) } } }
     private var reactions: some View {
         HStack(spacing: 4) {
             ForEach(row.rx ?? []) { r in

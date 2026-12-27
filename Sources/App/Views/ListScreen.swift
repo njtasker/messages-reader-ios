@@ -50,10 +50,14 @@ struct ListScreen: View {
 
     @ViewBuilder private var results: some View {
         if !found.people.isEmpty { head("People and groups"); ForEach(found.people) { row($0) } }
+        if !found.notes.isEmpty {
+            head("Your notes")
+            ForEach(found.notes, id: \.self) { h in Button { details = ConvRow(f: h.f) } label: { HStack(alignment: .top, spacing: 12) { AvatarView(a: h.a, size: 40); VStack(alignment: .leading, spacing: 2) { HStack { Text(h.n).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text); Spacer(); Text(h.t).font(.caption).foregroundStyle(Theme.dim) }; HitText(h: h) } }.padding(.vertical, 5).contentShape(.rect) }.buttonStyle(RowPress()).accessibilityIdentifier("note-hit").listRowInsets(EdgeInsets(top: 0, leading: 14, bottom: 0, trailing: 14)) }
+        }
         if !found.hits.isEmpty { head(found.more == 1 ? "Messages · the latest 100" : "Messages · \(found.hits.count)"); ForEach(found.hits, id: \.self) { h in Button { store.path = [Place(file: h.f, at: h.i, q: asked)] } label: { HStack(alignment: .top, spacing: 12) { AvatarView(a: h.a, size: 40); VStack(alignment: .leading, spacing: 2) { HStack { Text(h.n).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text).lineLimit(1); Spacer(); Text(h.t).font(.caption).foregroundStyle(Theme.dim) }; HitText(h: h) } } }.accessibilityIdentifier("hit") } }
     }
     @ViewBuilder private var empty: some View {
-        if searching { if asked == q, found.people.isEmpty, found.hits.isEmpty { ContentUnavailableView.search(text: q) } } else if store.list.total == 0 {
+        if searching { if asked == q, found.people.isEmpty, found.hits.isEmpty, found.notes.isEmpty { ContentUnavailableView.search(text: q) } } else if store.list.total == 0 {
             if store.link == .offline { ContentUnavailableView { Label("Can’t reach your computer", systemImage: "wifi.slash") } description: { Text("Check that Tailscale is on, here and on the computer.") } actions: { Button("Try again") { store.hurry() }.buttonStyle(.glassProminent).tint(Theme.solid) } } else { VStack(spacing: 14) { ProgressView(); Text("Getting your conversations…").foregroundStyle(Theme.dim) } }
         }
     }

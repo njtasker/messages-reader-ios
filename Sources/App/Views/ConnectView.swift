@@ -1,5 +1,6 @@
 import SwiftUI
 import VisionKit
+import AVFoundation
 
 struct ConnectView: View {
     @State private var address = ""
@@ -17,7 +18,7 @@ struct ConnectView: View {
                 Text("Connect to your computer").font(.largeTitle.bold())
                 if Store.shared.again { Text("This phone was disconnected, so its copy of your messages was removed. Connect again to carry on.").font(.callout).padding(14).background(Theme.note, in: .rect(cornerRadius: 14)) }
                 Text("On your computer, open Messages Phone and choose **Connect a phone**. It shows a square code to scan and an 8-digit number.").foregroundStyle(Theme.dim)
-                if DataScannerViewController.isSupported { BigButton(t: "Scan the code", icon: "qrcode.viewfinder") { scan = true } }
+                if DataScannerViewController.isSupported { BigButton(t: "Scan the code", icon: "qrcode.viewfinder") { Task { if await AVCaptureDevice.requestAccess(for: .video) { why = ""; scan = true } else { why = "My Messages isn’t allowed to use the camera. Type the address instead, or allow it in the iPhone’s Settings, under Apps." } } } }
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Address").font(.subheadline.weight(.semibold))
                     TextField("your-computer.your-network.ts.net", text: $address).keyboardType(.URL).textContentType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled().focused($on, equals: 1).submitLabel(.next).onSubmit { on = 2 }.padding(14).background(Theme.card, in: .rect(cornerRadius: 14)).accessibilityIdentifier("address")

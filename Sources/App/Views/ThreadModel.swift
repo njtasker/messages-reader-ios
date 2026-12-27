@@ -9,6 +9,11 @@ import SwiftUI
     var atEnd = true
     var day = ""
     var dayOn = false
+    /// Reading mode: nothing but the messages, and nothing reacts to a touch but scrolling.
+    var plain = false
+    /// The text size, shown for a moment while it's being changed.
+    var sizeNow: Int? = nil
+    @ObservationIgnored private var sizeGone: Task<Void, Never>?
     /// Where you were reading when you left, further up: offered when you come back.
     var back: Spot? = nil
     @ObservationIgnored var reading: Spot? = nil
@@ -33,7 +38,7 @@ import SwiftUI
     private var spots: [String: Spot] { get { UserDefaults.standard.data(forKey: "spots").flatMap { try? JSONDecoder().decode([String: Spot].self, from: $0) } ?? [:] } set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: "spots") } }
     struct Finding: Equatable { var q: String, name = "", hits: [Hit], at: Int }
     struct Held: Equatable { var row: Row, frame: CGRect, info: Info? }
-    enum Sheet: Identifiable { case details, photos, draft, find, date, info(Info), comment(Info), emoji(Info), words(String), share(String); var id: String { switch self { case .details: "details"; case .photos: "photos"; case .draft: "draft"; case .find: "find"; case .date: "date"; case .info(let i): "i" + i.id; case .comment(let i): "c" + i.id; case .emoji(let i): "e" + i.id; case .words: "words"; case .share: "share" } } }
+    enum Sheet: Identifiable { case details, photos, draft, find, date, info(Info), comment(Info), emoji(Info), words(String), share(String), file(URL); var id: String { switch self { case .details: "details"; case .photos: "photos"; case .draft: "draft"; case .find: "find"; case .date: "date"; case .info(let i): "i" + i.id; case .comment(let i): "c" + i.id; case .emoji(let i): "e" + i.id; case .words: "words"; case .share: "share"; case .file: "file" } } }
     struct Reviewing: Identifiable { let id = UUID(); var r: Review, only: Bool, way: String, quick: Bool, hasDraft: Bool, done: (Answer) -> Void }
     enum Answer { case send, draft, no }
     struct Viewing: Identifiable { let id = UUID(); var pics: [Pic], at: Int }
@@ -104,6 +109,7 @@ import SwiftUI
     func find(_ x: Finding?) { let was = finding?.q; withAnimation(.snappy) { finding = x }; Task { if x?.q != was { await refresh() }; if let x, x.at < x.hits.count { jump(x.hits[x.at].i) } } }
     func next(_ by: Int) { guard var x = finding, !x.hits.isEmpty else { return }; x.at = (x.at + by + x.hits.count) % x.hits.count; Buzz.tick(); find(x) }
     func pick(_ i: Int?) { guard let i, picked != nil else { return }; Buzz.tick(); if picked!.contains(i) { picked!.remove(i) } else { picked!.insert(i) } }
+    func shareCopy(_ days: Int) { let f = file; Task { if let u = await store.copy(of: f, days: days) { sheet = .file(u) } else { store.say("That couldn’t be copied") } } }
     func sharePicked() { let l = (picked ?? []).sorted(); guard !l.isEmpty else { return }; Task { if let t: String = await core.ask("copy", f, .of(l)) { sheet = .share(t) }; withAnimation(.snappy) { picked = nil } } }
     func copyPicked() { let l = (picked ?? []).sorted(); guard !l.isEmpty else { return }; Task { if let t: String = await core.ask("copy", f, .of(l)) { UIPasteboard.general.string = t; store.say(l.count == 1 ? "Copied" : "\(l.count) messages copied") }; withAnimation(.snappy) { picked = nil } } }
 
@@ -126,8 +132,10 @@ import SwiftUI
     func reachedEnd() { Task { await store.seen(file) } }
     func stop() {
         var l = spots; if let r = reading { l[file] = r } else if back == nil { l[file] = nil }; spots = l.filter { Date().timeIntervalSince1970 - $0.value.at < 7 * 86400 }
-        store.front(nil); Voice.shared.stop()
+        store.front(nil); Voice.shared.stop(); if plain { UIApplication.shared.isIdleTimerDisabled = false }
     }
+    func read(_ on: Bool) { withAnimation(.snappy) { plain = on }; UIApplication.shared.isIdleTimerDisabled = on; if on { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) } }
+    func sized(_ n: Double) { sizeNow = Int(n); sizeGone?.cancel(); sizeGone = Task { try? await Task.sleep(for: .seconds(1)); if !Task.isCancelled { withAnimation { sizeNow = nil } } } }
     func goBack() { guard let s = back else { return }; withAnimation(.snappy) { back = nil }; Buzz.tap(); jump(s.i) }
 
     private func photo(_ a: Att, _ r: Row) {
@@ -165,7 +173,10 @@ import SwiftUI
         await closed()
         return await withCheckedContinuation { c in var told = false; review = Reviewing(r: r, only: texts.isEmpty, way: way, quick: quick, hasDraft: info?.draft != nil) { a in if !told { told = true; c.resume(returning: a) } } }
     }
+    /// One at a time: a second tap while the first is still being looked over mustn't send it again.
+    @ObservationIgnored private var sending = false
     func send() async {
+        guard !sending else { return }; sending = true; defer { sending = false }
         let t = box[file], text = t.t.trimmingCharacters(in: .whitespacesAndNewlines); guard !text.isEmpty, let way = info?.way, !way.isEmpty else { return }
         guard await ask([text], way: way, md: false, reacts: [], quick: false) == .send else { return }
         box.add(file, [text], way: way, md: false, reply: t.re, refs: [], count: count)
@@ -173,6 +184,7 @@ import SwiftUI
         Buzz.tap(); await draw(); list?.toEnd(true)
     }
     func sendDraft(_ d: Draft) async {
+        guard !sending else { return }; sending = true; defer { sending = false }
         await closed()
         let rx = d.reacts.filter { $0.can == 1 && $0.done == 0 && $0.i >= 0 }
         guard !d.way.isEmpty || d.msgs.isEmpty, await ask(d.msgs.map(\.raw), way: d.way, md: d.md == 1, reacts: rx.map { ($0.id, $0.i) }, quick: false) == .send else { return }

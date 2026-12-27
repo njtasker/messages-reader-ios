@@ -191,6 +191,31 @@ final class AppTests: XCTestCase {
         try await post("/test/face", ["do": "nomatch"]); await rest(2.5); shot("43-wrong"); for n in ["Cancel"] where sb.buttons[n].firstMatch.exists { sb.buttons[n].firstMatch.tap() }; await rest(1.5); shot("43-still-locked")
         let l = app.staticTexts["Messages is locked"].firstMatch; XCTAssertTrue(l.exists && l.isHittable, "not covered"); app.buttons["Unlock"].firstMatch.tap(); await rest(1.5); try await post("/test/face", ["do": "match"]); await rest(2.5); shot("43-unlocked"); XCTAssertFalse(app.staticTexts["Messages is locked"].exists); XCTAssertTrue(app.descendants(matching: .any)["photos"].firstMatch.exists)
     }
+    /// Reading mode shows only the messages, and holding one does nothing. Pinching changes the text size; turning the phone keeps the place.
+    @MainActor func test29Reading() async throws {
+        start(); open("Maya Lindqvist"); await rest(2); let l = app.collectionViews["thread"]; for _ in 0..<3 { l.swipeDown(velocity: .fast) }; await rest(1.5)
+        func middle() -> String { let y = l.frame.midY; return l.descendants(matching: .any).matching(identifier: "message").allElementsBoundByIndex.min { abs($0.frame.midY - y) < abs($1.frame.midY - y) }?.label ?? "" }
+        let was = middle(); shot("47-before"); XCUIDevice.shared.orientation = .landscapeLeft; await rest(2.5); shot("47-sideways"); let there = l.descendants(matching: .any).matching(identifier: "message").allElementsBoundByIndex.contains { $0.label == was && $0.frame.midY > 0 && $0.frame.midY < l.frame.maxY }
+        XCUIDevice.shared.orientation = .portrait; await rest(2.5); shot("47-upright"); XCTAssertTrue(there, "sideways lost the place")
+        l.pinch(withScale: 1.6, velocity: 1.5); shot("47-pinched"); await rest(1.5); shot("47-bigger")
+        app.buttons["More"].firstMatch.tap(); app.buttons["Reading mode"].firstMatch.tap(); await rest(1.5); shot("47-reading"); XCTAssertFalse(app.buttons["send"].exists)
+        l.press(forDuration: 1); await rest(); XCTAssertFalse(app.buttons["Info"].exists, "holding did something"); app.buttons["leave-reading"].tap(); await rest(1.5); shot("47-left"); XCTAssertTrue(app.buttons["send"].exists)
+    }
+    /// Searching also looks in your own notes about people.
+    @MainActor func test28Notes() async throws {
+        start(); XCTAssertTrue(chat("Dad").waitForExistence(timeout: 20)); let s = app.searchFields.firstMatch; s.tap(); s.typeText("calls run"); let h = app.buttons["note-hit"].firstMatch; XCTAssertTrue(h.waitForExistence(timeout: 10)); shot("46-notes"); h.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["photos"].firstMatch.waitForExistence(timeout: 8)); await rest(); shot("46-details")
+    }
+    /// Tapping Send twice sends it once.
+    @MainActor func test27Once() async throws {
+        start(); open("Aroha Ngata"); let box = app.textFields["box"].exists ? app.textFields["box"] : app.textViews["box"]; box.tap(); box.typeText("just the once"); app.buttons["send"].doubleTap(); await rest(6); shot("45-once")
+        let n = try await sent("send", "just the once"); XCTAssertEqual(n, 1)
+    }
+    /// A copy of the last days, with the notes, for giving to Claude.
+    @MainActor func test26Copy() async throws {
+        start(); open("Maya Lindqvist"); app.buttons["More"].firstMatch.tap(); let s = app.buttons["Share a copy, with notes"].firstMatch; XCTAssertTrue(s.waitForExistence(timeout: 5)); s.tap(); let d = app.buttons["The last 30 days"].firstMatch; XCTAssertTrue(d.waitForExistence(timeout: 5)); shot("44-menu"); d.tap()
+        XCTAssertTrue(has("Maya Lindqvist", 5)); await rest(4); shot("44-share")
+    }
     /// Links show their page's title and picture. One that could reset a password is never opened by itself.
     @MainActor func test24Links() async throws {
         start(); open("Lena Fischer"); XCTAssertTrue(has("Example Domain", 40)); await rest(6); shot("42-links")

@@ -16,8 +16,9 @@ struct BigButton: View {
 struct ReviewView: View {
     let x: ThreadModel.Reviewing
     @Environment(\.dismiss) private var dismiss
-    @State private var left = 0
+    @State private var left: Int
     @State private var answered = false
+    init(x: ThreadModel.Reviewing) { self.x = x; _left = State(initialValue: x.r.wait) }
     private var go: String { x.only ? "React" : "Send" }
     private func answer(_ a: ThreadModel.Answer) { guard !answered else { return }; answered = true; x.done(a); dismiss() }
     var body: some View {
@@ -38,7 +39,7 @@ struct ReviewView: View {
         }
         .padding(22).fitted().presentationBackground(Color(.systemBackground))
         .onDisappear { answer(.no) }
-        .task { left = x.r.wait; while left > 0 { try? await Task.sleep(for: .seconds(1)); if Task.isCancelled { return }; withAnimation { left -= 1 } } }
+        .task { while left > 0 { try? await Task.sleep(for: .seconds(1)); if Task.isCancelled { return }; withAnimation { left -= 1 } } }
     }
     private func warn(_ t: String) -> some View { Label { Text(t).font(.subheadline) } icon: { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color(hex: "#d99a00")) }.padding(12).frame(maxWidth: .infinity, alignment: .leading).background(Theme.note, in: .rect(cornerRadius: 14)) }
 }

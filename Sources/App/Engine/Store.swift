@@ -39,6 +39,12 @@ import WidgetKit
         return u
     }()
     private func file(_ n: String) -> URL { dir.appendingPathComponent(n.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "x") }
+    /// A copy of a conversation's file to share: its details, notes and the messages of the last days (0: all of them).
+    func copy(of f: String, days: Int) async -> URL? {
+        guard let t = try? String(contentsOf: file("data/Conversations/" + f), encoding: .utf8), let x: String = await Core.shared.ask("excerpt", .str(t), .num(Double(days))) else { return nil }
+        let to = FileManager.default.temporaryDirectory.appendingPathComponent("share", isDirectory: true).appendingPathComponent(f)
+        do { try FileManager.default.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true); try Data(x.utf8).write(to: to, options: [.atomic, .completeFileProtection]); return to } catch { return nil }
+    }
     private func keep(_ d: Data, _ u: URL) { try? d.write(to: u, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) }
 
     /* ------------------------------------------------------------ starting */

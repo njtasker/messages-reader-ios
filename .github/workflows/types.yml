@@ -1,0 +1,27 @@
+name: types
+# Only reads the code for mistakes (nothing is built or run), and names what's slow to work out. Much quicker than a build.
+on:
+  workflow_dispatch:
+    inputs:
+      mac: { description: "Which kind of Mac", type: choice, options: [xcode-27, macos-26, macos-15], default: xcode-27 }
+permissions:
+  contents: read
+env:
+  DEVELOPER_DIR: ${{ inputs.mac == 'xcode-27' && '/Applications/Xcode_27.3.app/Contents/Developer' || inputs.mac == 'macos-26' && '/Applications/Xcode_26.6.app/Contents/Developer' || '/Applications/Xcode_26.3.app/Contents/Developer' }}
+jobs:
+  types:
+    runs-on: ${{ inputs.mac }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          V=$(curl -s https://raw.githubusercontent.com/airbnb/lottie-spm/4.6.0/Package.swift | grep -oE 'https://[^"]+\.xcframework\.zip'); curl -sL -o l.zip "$V" && unzip -q l.zip -d lottie
+          F=$(dirname "$(find lottie -type d -name Lottie.framework -path '*simulator*' | grep -v -i mac | head -1)"); S=$(xcrun --sdk iphonesimulator --show-sdk-path)
+          C="xcrun swiftc -typecheck -swift-version 5 -enable-bare-slash-regex -D DEBUG -sdk $S -target arm64-apple-ios26.0-simulator -Xfrontend -warn-long-expression-type-checking=700 -Xfrontend -warn-long-function-bodies=1500"
+          check() { n=$1; shift; "$@" > $n.txt 2>&1; echo "$n: $?" >> done.txt; }
+          check app $C -module-name Messages -F "$F" $(find Sources/App Sources/Shared -name '*.swift') &
+          check widgets $C -application-extension -module-name MessagesWidgets $(find Sources/Widgets Sources/Shared -name '*.swift') &
+          check share $C -application-extension -module-name MessagesShare $(find Sources/Share Sources/Shared -name '*.swift') &
+          check tests $C -module-name MessagesUITests -F "$(xcrun --sdk iphonesimulator --show-sdk-platform-path)/Developer/Library/Frameworks" -I "$(xcrun --sdk iphonesimulator --show-sdk-platform-path)/Developer/usr/lib" Tests/*.swift &
+          wait
+          cat app.txt widgets.txt share.txt tests.txt | grep -E "error:|warning: .*(took|unused|never|unreachable)" | sed "s#$PWD/##" | sort -u | head -80; cat done.txt; ! grep -v ": 0" done.txt

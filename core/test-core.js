@@ -32,7 +32,10 @@ if (!real) {
   const F = (q) => call('find', 'Lena Fischer.md', q, '', '').length, mk = (q) => JSON.stringify(call('rows', 'Lena Fischer.md', 0, 99, -1, q)).match(/"t":"[^"]*","hl":1|"hl":1[^}]*"t":"[^"]*"/g) || [];
   ok('found whatever the accents, quotes, order and capitals', F('taupo') === 1 && F('TAUPŌ') === 1 && F("can't open") === 1 && F('next taupo') === 1 && F('"next taupo"') === 0 && F('taupo zebra') === 0 && F('"taupo next"') === 1 && F('taupo, next') === 1);
   ok('what was found is marked', mk('taupo').length === 1 && /Taupō/.test(mk('taupo')[0]) && mk('next taupo').length === 2);
+  const N = call('search', 'calls run'); ok('your notes too', N.notes.length === 1 && N.notes[0].f === 'Maya Lindqvist.md' && N.notes[0].who === 'My thoughts' && /calls/i.test(N.notes[0].b + N.notes[0].h) && call('search', '555 0142').people.length === 1);
   ok('everywhere too', call('search', 'next taupo').hits.length === 1 && call('search', 'fischer lena').people.length === 1);
+  const raw = fs.readFileSync(path.join(data, 'Conversations', 'Maya Lindqvist.md'), 'utf8'), ex = call('excerpt', raw, 14), all = (t) => (t.match(/^\*\*[^*\n]+\*\*/gm) || []).length;
+  ok('a copy of the last days', ex.startsWith('---') && ex.includes('## Notes: My thoughts') && ex.includes('Only the messages from') && all(ex) >= 60 && all(ex) < 200 && raw.endsWith(ex.slice(-400).replace(/\r/g, '')) && call('excerpt', raw, 0).length > ex.length * 3 && call('excerpt', fs.readFileSync(path.join(data, 'Conversations', 'Dad.md'), 'utf8'), 14).startsWith('---'));
   const A = call('activity', 'Maya Lindqvist.md'); ok('activity', A.facts.length >= 6 && A.facts.every((x) => x.v && !/NaN|undefined/.test(x.v)) && A.back.length > 0 && A.back.every((b) => b.n > 0)); console.log('  ' + A.facts.map((x) => x.k + ': ' + x.v).join(' | '), A.back.map((b) => b.t + ': ' + b.n).join(', '));
   ok('files', call('files', 'Maya Lindqvist.md').length === 1 && call('details', 'Maya Lindqvist.md').files === 1);
   const text = (r) => r.b.map((b) => (b.b ? b.b : [b]).map((x) => x.r.map((y) => y.t).join('')).join('|')).join('|');

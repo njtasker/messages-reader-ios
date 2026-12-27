@@ -408,13 +408,22 @@ const Core = (function () {
     }
     return is.length === 1 ? D.plain(c, c.messages[is[0]]) : out.join('\n');
   }
+  /** Your own notes about people. */
+  function inNotes(w, cs) {
+    let out = [];
+    for (const l of [w.one, w.all]) if (l && !out.length) for (const c of cs) {
+      const all = c.notes.flatMap((g) => g.entries.map((e) => ({ g: g.name, d: e.date || '', t: e.title || '', x: e.text || '' }))); if (c.meta.notes) all.push({ g: 'About', d: '', t: '', x: c.meta.notes });
+      for (const e of all) { const s = ((e.t ? e.t + ': ' : '') + e.x).replace(/\s+/g, ' ').normalize('NFC'), m = spot(l, s); if (m) { const from = Math.max(0, m.index - 40); out.push({ f: c.file, i: -1, n: D.nameOf(c), a: avatarOf(c), t: e.d ? D.day(e.d) : '', who: e.g, b: (from ? '…' : '') + s.slice(from, m.index), h: m[0], z: s.slice(m.index + m[0].length, m.index + 140), k: e.d }); } }
+    }
+    return out.sort((a, b) => (a.k < b.k ? 1 : a.k > b.k ? -1 : 0)).slice(0, 30).map(({ k, ...x }) => x);
+  }
   function search(q) {
-    if (!q.trim()) return { people: [], hits: [], more: 0 };
+    if (!q.trim()) return { people: [], hits: [], more: 0, notes: [] };
     const w = asked(q), cs = S.convs.slice().sort(newest);
-    const people = cs.filter((c) => [D.nameOf(c), c.meta.nickname, c.meta.first_name, c.meta.surname, c.meta.participants].some((n) => n && spot(w.all || w.one, n)));
+    const people = cs.filter((c) => [D.nameOf(c), c.meta.nickname, c.meta.first_name, c.meta.surname, c.meta.participants, c.meta.phone, c.meta.email].some((n) => n && spot(w.all || w.one, n)));
     let hits = [];
     if (bare(q).length > 1) { for (const l of [w.one, w.all]) if (l && !hits.length) for (const c of cs) hits = hits.concat(find1(c, l, 60)); const k = (x) => { const m = x.c.messages[x.i]; return (m.date || '') + (m.time || ''); }; hits.sort((a, b) => (k(a) < k(b) ? 1 : -1)); }
-    return { people: people.slice(0, 12).map(row), hits: hits.slice(0, 100).map((x) => hit(x, true)), more: hits.length > 100 ? 1 : 0 };
+    return { people: people.slice(0, 12).map(row), hits: hits.slice(0, 100).map((x) => hit(x, true)), more: hits.length > 100 ? 1 : 0, notes: bare(q).length > 1 ? inNotes(w, cs) : [] };
   }
   /* The PC's filters: who sent it and what's in it, with words or without. */
   const FIND_KINDS = [['pictures', 'Pictures'], ['videos', 'Videos'], ['voice', 'Voice messages'], ['links', 'Links'], ['files', 'Files'], ['calls', 'Calls'], ['reacted', 'With a reaction'], ['replies', 'Replies'], ['comments', 'With a comment'], ['edited', 'Edited'], ['deleted', 'Deleted']];
@@ -519,6 +528,17 @@ const Core = (function () {
       older: d.versions.slice(0, -1).reverse().map((v) => ({ n: v.n, by: v.author || '', at: v.date ? D.day(v.date) + ' ' + D.time(v.time) : '', note: v.note || '', t: v.messages.map((t) => draftText(d, t)) })),
       ideas: (d.ideas || []).filter((y) => !y.earlier).map((y) => Object.assign(one(y), { t: isMd(d) ? Markup.toPlain(y.text) : y.text })), threads: Drafts.threads(d.comments || []).filter((t) => !t.root.resolved).map((t) => ({ root: one(t.root), re: t.replies.map(one) })) };
   }
+  /** A conversation's file with its details and notes, but only the last days (at least 60 messages): to give to Claude, say. days 0: all of it. */
+  function excerpt(text, days) {
+    text = String(text).replace(/\r\n/g, '\n'); const at = [], re = /^## (\d{4}-\d\d-\d\d)\b/gm; let m; while ((m = re.exec(text))) at.push([m.index, m[1]]);
+    if (!days || !at.length) return text;
+    const last = new Date(at[at.length - 1][1] + 'T12:00'); last.setDate(last.getDate() - days); const from = last.getFullYear() + '-' + String(last.getMonth() + 1).padStart(2, '0') + '-' + String(last.getDate()).padStart(2, '0');
+    let k = at.length - 1; const many = (i) => (text.slice(at[i][0]).match(/^\*\*[^*\n]+\*\*/gm) || []).length;
+    while (k > 0 && (at[k - 1][1] >= from || many(k) < 60)) k--;
+    if (!k) return text;
+    const un = text.search(/^## Unknown date/m), head = text.slice(0, un >= 0 && un < at[0][0] ? un : at[0][0]).trimEnd();
+    return head + '\n\n*Only the messages from ' + dateLong(at[k][1]) + ' on are here. The conversation goes back to ' + dateLong(at[0][1]) + '.*\n\n' + text.slice(at[k][0]);
+  }
   const escapeMd = (t) => Markup.escape(t);
   /** "Reply to:" for a draft, from a message. */
   const ref = (f, i) => { const c = get(f); return Drafts.refOf(c.messages, c.messages[i], plainRef(c)); };
@@ -530,7 +550,7 @@ const Core = (function () {
   }
   const people = () => S.convs.filter((c) => c.messages.length && !hidden(c)).sort(newest).map((c) => ({ f: c.file, n: D.nameOf(c), a: avatarOf(c), w: way(c) ? 1 : 0, k: [c.meta.nickname, c.meta.first_name, c.meta.surname].filter(Boolean).join(' ') }));
 
-  const api = { setPrefs, setLayout, look, load, drop, loadDraft, dropDraft, ready, setSend, setRead, list, seen, tidyRead, replyMenu, mark, hide, open, newAt, rows, shown, onDate, days, info, emojis, oneEmoji, review, settle, pending, search, find, filters, copy, details, pics, links, files, activity, draft, escapeMd, ref, widget, people };
+  const api = { setPrefs, setLayout, look, load, drop, loadDraft, dropDraft, ready, setSend, setRead, list, seen, tidyRead, replyMenu, mark, hide, open, newAt, rows, shown, onDate, days, info, emojis, oneEmoji, review, settle, pending, search, find, filters, copy, details, pics, links, files, activity, draft, excerpt, escapeMd, ref, widget, people };
   /** The one way in for Swift: a name and its arguments as JSON. → JSON */
   function call(name, args) { const r = api[name].apply(null, args ? JSON.parse(args) : []); return r === undefined ? 'null' : JSON.stringify(r); }
   return Object.assign({ call, blocksOf }, api);
