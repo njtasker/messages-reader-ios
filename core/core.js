@@ -356,7 +356,7 @@ const Core = (function () {
   function pending(f, text, md, app) { const c = get(f); if (!c) return null; const p = WAYS[app].plat; return { b: blocksOf(D.rich(c, md ? Markup.toDiscord(text) : text, md || app === 'discord' ? 'Discord' : '')), j: jumbo(text) ? 1 : 0, p: platOf(p), l: WAYS[app].label, a: avatarIn(c, 'Me'), s: D.label(c, 'Me') }; }
 
   /* ------------------------------------------------------------ search */
-  const hay = (c) => c._hay || (c._hay = c.messages.map((m) => [D.plain(c, m), ...m.attachments.map((a) => [a.desc, said(a.transcript), a.description && a.description.text].filter(Boolean).join(' ')), m.summary ? m.summary.text : ''].filter(Boolean).join(' · ').replace(/\s+/g, ' ')));
+  const hay = (c) => c._hay || (c._hay = c.messages.map((m) => [D.plain(c, m), ...m.attachments.map((a) => [/^[\d:.]+$/.test(a.desc || '') ? '' : a.desc, said(a.transcript).replace(/[\[\]{}]/g, ''), a.description && a.description.text].filter(Boolean).join(' ')), m.summary ? m.summary.text : ''].filter(Boolean).join(' · ').replace(/\s+/g, ' ')));
   const reOf = (q) => new RegExp(q.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/['’‘]/g, '[\'’‘]').replace(/\s+/g, '\\s+'), 'gi');
   function find1(c, re, most) {
     const out = [], t = hay(c);

@@ -51,6 +51,9 @@ struct ReplyTo: Codable, Equatable { var to: Point, who: String, words: String, 
     func failed(_ f: String) -> Bool { out.contains { $0.file == f && ($0.state == "failed" || $0.state == "unsure") } }
 
     /* ------------------------------------------------------------ sending */
+    /// Drafts sent from here, by conversation: out of sight while the computer puts them away, so one can't go twice.
+    var draftGone: [String: (n: Int, at: Date)] = [:]
+    func draftWent(_ f: String, _ n: Int) -> Bool { guard let g = draftGone[f], g.n == n else { return false }; return out.contains { $0.file == f } || Date().timeIntervalSince(g.at) < 120 }
     func add(_ f: String, _ texts: [String], way: String, md: Bool, reply: ReplyTo?, refs: [String?], count: Int) {
         let batch = Self.newID()
         for (i, t) in texts.enumerated() {

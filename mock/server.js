@@ -34,6 +34,9 @@ function incoming(file, text, n) {
 function act(b) {
   if (b.kind === 'send') {
     change(b.file, (c) => { const m = nowMsg({ sender: 'Me', text: b.text, service: PLAT[b.app] }); if (b.reply) { const o = pick(c, b.reply); if (o) m.replyTo = o.uid; } c.messages.push(m); });
+    // like Messages: a draft whose last message has gone is put away
+    const dp = path.join(ROOT, 'data', 'Drafts', path.basename(b.file));
+    if (fs.existsSync(dp)) { const v = require('../core/lib/drafts.js').parse(fs.readFileSync(dp, 'utf8')).versions.pop(), l = v && v.messages[v.messages.length - 1]; if (l && l.trim() === b.text.trim()) setTimeout(() => { try { fs.unlinkSync(dp); changed(); } catch (_) { /* gone */ } }, 3000); }
     if (replies) setTimeout(() => incoming(b.file, 'Got it! (This is a pretend reply.)'), 2500);
   } else if (b.kind === 'react') change(b.file, (c) => { const m = pick(c, b.to); if (!m) return; m.reactions = m.reactions.filter((r) => !(r.by === 'Me' && (b.app !== 'discord' || r.emoji === b.emoji))); if (b.on) m.reactions.push({ emoji: b.emoji, by: 'Me' }); });
   else if (b.kind === 'comment') change(b.file, (c) => { const m = pick(c, b.to), d = new Date(); if (m) m.comments.push({ by: 'Sam', at: iso(d) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()), text: b.text }); });

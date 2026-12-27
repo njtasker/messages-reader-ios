@@ -163,9 +163,10 @@ import SwiftUI
         await closed()
         let rx = d.reacts.filter { $0.can == 1 && $0.done == 0 && $0.i >= 0 }
         guard !d.way.isEmpty || d.msgs.isEmpty, await ask(d.msgs.map(\.raw), way: d.way, md: d.md == 1, reacts: rx.map { ($0.id, $0.i) }, quick: false) == .send else { return }
+        box.draftGone[file] = (d.n, Date())
         for r in rx {      // its reactions go first
             let a = await Asking.sure("react", file, ["app": .str(r.app), "to": r.to.map { .of($0) } ?? .null, "emoji": .str(r.id), "on": .bool(true), "inDraft": .bool(true)])
-            if a.state != "sent" { store.say("Stopped: \(r.e) didn’t go. \(a.why) The draft is as it was."); return }
+            if a.state != "sent" { box.draftGone[file] = nil; store.say("Stopped: \(r.e) didn’t go. \(a.why) The draft is as it was."); return }
         }
         if !d.msgs.isEmpty { box.add(file, d.msgs.map(\.raw), way: d.way, md: d.md == 1, reply: nil, refs: d.msgs.map { $0.re.isEmpty ? nil : $0.re }, count: count); await draw(); list?.toEnd(true) }
         Buzz.tap()
