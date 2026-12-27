@@ -31,7 +31,7 @@ struct ThreadView: View {
                 } label: { Image(systemName: "ellipsis") }.accessibilityLabel("More")
             }
         }
-        .task { await m.start(at: place.at) }
+        .task { await m.start(at: place.at, place.q) }
         .onChange(of: store.tick(place.file)) { Task { await m.refresh(); if m.atEnd, scene == .active { await store.seen(place.file) } } }
         .onChange(of: Outbox.shared.mine(place.file)) { Task { await m.draw() } }
         .onChange(of: store.list) { Task { await m.refresh() } }

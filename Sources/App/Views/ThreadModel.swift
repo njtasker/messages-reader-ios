@@ -41,30 +41,36 @@ import SwiftUI
     var actions: RowActions { RowActions(jump: { [weak self] i in self?.jump(i) }, photo: { [weak self] a, r in self?.photo(a, r) }, out: { [weak self] id, a in self?.out(id, a) }, info: { [weak self] r in self?.hold(r, .zero) }) }
 
     /* ------------------------------------------------------------ reading */
-    func start(at i: Int?) async {
+    /// q: the words searched for in every conversation, to go through them here.
+    func start(at i: Int?, _ q: String?) async {
         guard !started else { return }; started = true
+        if let i, let q, let l: [Hit] = await core.ask("find", f, .str(q)), let k = l.firstIndex(where: { $0.i == i }) { finding = Finding(q: q, hits: l, at: k) }
         await refresh()
         if let i { jump(i) }
         await seen()
         store.front(file)
     }
+    /// Loading more, and starting again after a change, take turns: together they could lose or repeat rows.
+    @ObservationIgnored private var turn: Task<Void, Never>?
+    private func inTurn(_ work: @escaping @MainActor () async -> Void) async { let was = turn, t = Task { await was?.value; await work() }; turn = t; await t.value }
     func refresh() async {
         if loading { again = true; return }
         loading = true; defer { loading = false }
-        repeat {
-            again = false
-            await box.settle(file)
-            let typed = box[file]
-            guard let o: OpenInfo = await core.ask("open", f, typed.way.map { .str($0) } ?? .null) else { if store.list.total > 0 { store.path.removeAll { $0.file == file } }; return }
-            if count == 0 { from = max(0, o.count - 70); new = await core.ask("newAt", f) ?? -1; if new >= 0 { from = min(from, max(0, new - 20)) } }
-            // a long way back is open: the latest part first, the rest after it
-            let part = o.count - from > 900 && !base.isEmpty ? o.count - 300 : from
-            guard let late: [Row] = await core.ask("rows", f, .num(Double(part)), .num(Double(o.count)), .num(Double(new)), mark) else { return }
-            if part > from { base = base.filter { ($0.i ?? -1) < part } + late; info = o; count = o.count; await draw(); if let all: [Row] = await core.ask("rows", f, .num(Double(from)), .num(Double(o.count)), .num(Double(new)), mark) { base = all } } else { base = late }
-            info = o; count = o.count
-            await draw()
-        } while again
+        repeat { again = false; await inTurn { await self.reload() } } while again
     }
+    private func reload() async {
+        await box.settle(file)
+        let typed = box[file]
+        guard let o: OpenInfo = await core.ask("open", f, typed.way.map { .str($0) } ?? .null) else { if store.list.total > 0 { store.path.removeAll { $0.file == file } }; return }
+        if count == 0 { new = await core.ask("newAt", f) ?? -1; from = max(0, o.count - 70); if new >= 0 { from = min(from, max(0, new - 20)) } }
+        // a long way back is open: the latest part first, the rest after it
+        let part = o.count - from > 900 && !base.isEmpty ? o.count - 300 : from
+        guard let late: [Row] = await rows(part, o.count) else { return }
+        info = o; count = o.count
+        if part > from { base = base.filter { ($0.i ?? -1) < part && $0.k != "n" } + late; await draw(); if let all = await rows(from, o.count) { base = all } } else { base = late }
+        await draw()
+    }
+    private func rows(_ a: Int, _ b: Int) async -> [Row]? { await core.ask("rows", f, .num(Double(a)), .num(Double(b)), .num(Double(new)), mark) }
     /// What's on its way goes under the last message.
     func draw() async {
         var l = base
@@ -76,17 +82,16 @@ import SwiftUI
             r.t = x.state == "sent" ? "Sent by " + p.l : x.state == "failed" || x.state == "unsure" ? x.why : x.asked && store.link == .offline ? "Waiting for a connection…" : "Sending by " + p.l + "…"
             l.append(r)
         }
+        var had: Set<String> = []; l = l.filter { had.insert($0.id).inserted }      // (the list can't have a row twice)
         if l != rows { rows = l }
     }
     func older() {
-        guard !loading, !busy, from > 0, count > 0 else { return }
+        guard !busy, from > 0, count > 0 else { return }
         busy = true
-        Task {
-            let to = from, at = max(0, from - 140)
-            if let l: [Row] = await core.ask("rows", f, .num(Double(at)), .num(Double(to)), .num(Double(new)), mark), from == to { base = l + base; from = at; await draw() }
-            busy = false
-        }
+        Task { await inTurn { await self.earlier(max(0, self.from - 140)) }; busy = false }
     }
+    private func earlier(_ at: Int) async { guard at < from, let l = await rows(at, from) else { return }; base = l + base; from = at; await draw() }
+
     /* ------------------------------------------------------------ going through what was found, and choosing messages */
     func find(_ x: Finding?) { let was = finding?.q; withAnimation(.snappy) { finding = x }; Task { if x?.q != was { await refresh() }; if let x, x.at < x.hits.count { jump(x.hits[x.at].i) } } }
     func next(_ by: Int) { guard var x = finding, !x.hits.isEmpty else { return }; x.at = (x.at + by + x.hits.count) % x.hits.count; Buzz.tick(); find(x) }
@@ -96,11 +101,7 @@ import SwiftUI
     func jump(_ i: Int) {
         Task {
             let i = await core.ask("shown", f, .num(Double(i))) ?? i
-            if i < from + 15 {
-                busy = true; let at = max(0, i - 60)
-                if let l: [Row] = await core.ask("rows", f, .num(Double(at)), .num(Double(from)), .num(Double(new)), mark) { base = l + base; from = at; await draw() }
-                busy = false
-            }
+            if i < from + 15, from > 0 { await inTurn { await self.earlier(max(0, i - 60)) } }
             guard let r = base.last(where: { $0.i == i && ["m", "c", "s"].contains($0.k) }) ?? base.first(where: { ($0.i ?? -1) >= i }) else { return }
             try? await Task.sleep(for: .milliseconds(60))      // (the list has the new rows by then)
             list?.show(r.id); flash = r.id

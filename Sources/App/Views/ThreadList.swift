@@ -19,6 +19,7 @@ struct ThreadList: UIViewRepresentable {
     let model: ThreadModel
     private var cv: UICollectionView!, data: UICollectionViewDiffableDataSource<Int, String>!
     private var byID: [String: Row] = [:], order: [String] = [], style = RowStyle(), flash: String? = nil
+    private let layout = RowLayout()
     private(set) var insets: EdgeInsets?
     private var picked: Set<Int>?
     private var times: [UILabel] = []
@@ -28,8 +29,7 @@ struct ThreadList: UIViewRepresentable {
     init(model: ThreadModel) {
         self.model = model
         super.init(frame: .zero)
-        let item = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1), heightDimension: .estimated(64))
-        let layout = UICollectionViewCompositionalLayout(section: NSCollectionLayoutSection(group: .vertical(layoutSize: item, subitems: [NSCollectionLayoutItem(layoutSize: item)])))
+        layout.id = { [weak self] i in guard let self, i < order.count else { return "" }; return order[i] }
         cv = UICollectionView(frame: .zero, collectionViewLayout: layout)
         cv.transform = CGAffineTransform(scaleX: 1, y: -1)
         cv.backgroundColor = .clear; cv.delegate = self; cv.contentInsetAdjustmentBehavior = .never; cv.keyboardDismissMode = .interactive; cv.alwaysBounceVertical = true; cv.scrollsToTop = false; cv.allowsSelection = false
@@ -77,6 +77,7 @@ struct ThreadList: UIViewRepresentable {
         byID = Dictionary(rows.map { ($0.id, $0) }) { a, _ in a }; order = next
         var snap = NSDiffableDataSourceSnapshot<Int, String>(); snap.appendSections([0]); snap.appendItems(next)
         let redo = restyled ? next.filter { was[$0] != nil } : next.filter { id in was[id].map { $0 != byID[id]! } ?? false || (flashed && was[id] != nil && (id == f || id == old)) }
+        layout.forget(restyled ? nil : redo)
         snap.reconfigureItems(redo)
         if before.isEmpty || restyled { UIView.performWithoutAnimation { data.apply(snap, animatingDifferences: false); cv.layoutIfNeeded() }; if end { toEnd(false) }; return }
         if end { data.apply(snap, animatingDifferences: window != nil && !UIAccessibility.isReduceMotionEnabled && abs(next.count - before.count) < 12) { [weak self] in if let self, !cv.isTracking, !cv.isDecelerating { toEnd(true) } }; return }
@@ -90,7 +91,7 @@ struct ThreadList: UIViewRepresentable {
     func set(picked p: Set<Int>?) {
         guard p != picked else { return }; let was = picked; picked = p
         let l = cv.indexPathsForVisibleItems.compactMap { data.itemIdentifier(for: $0) }, all = (was == nil) != (p == nil)
-        var s = data.snapshot(); s.reconfigureItems(all ? s.itemIdentifiers : l.filter { id in byID[id]?.i.map { (was ?? []).contains($0) != (p ?? []).contains($0) } ?? false }); data.apply(s, animatingDifferences: false)
+        var s = data.snapshot(); if all { layout.forget(nil) }; s.reconfigureItems(all ? s.itemIdentifiers : l.filter { id in byID[id]?.i.map { (was ?? []).contains($0) != (p ?? []).contains($0) } ?? false }); data.apply(s, animatingDifferences: false)
     }
     func toEnd(_ animated: Bool) { cv.setContentOffset(CGPoint(x: 0, y: -cv.contentInset.top), animated: animated) }
     /// Brings a message to the middle. Rows above it are measured as they come into view, so it's checked again.
@@ -158,6 +159,54 @@ struct ThreadList: UIViewRepresentable {
         guard g.state == .began, picked == nil, let (c, r) = rowAt(g), r.k == "m" || r.k == "c" || r.k == "s" else { return }
         Buzz.thud(); model.hold(r, c.convert(c.bounds, to: nil))
     }
+}
+
+/// Rows one under the other. Each is measured once, when it first comes into view, and remembered until it changes. A row above
+/// what you're reading that turns out taller or shorter moves the page by as much, so nothing jumps. A row that can't make up
+/// its mind about its height is left as it is after a few tries, so the list can never go round in circles.
+final class RowLayout: UICollectionViewLayout {
+    var id: (Int) -> String = { _ in "" }
+    private var known: [String: CGFloat] = [:], tries: [String: Int] = [:], width: CGFloat = 0
+    private var tops: [CGFloat] = [0], attrs: [Int: UICollectionViewLayoutAttributes] = [:], stale = true
+    private var guess: CGFloat = 60
+
+    func forget(_ ids: [String]?) { if let ids { for i in ids { tries[i] = nil } } else { known = [:]; tries = [:] }; stale = true }
+    override func prepare() {
+        super.prepare(); guard let cv = collectionView else { return }
+        if cv.bounds.width != width { width = cv.bounds.width; known = [:]; tries = [:]; stale = true }
+        let n = cv.numberOfSections > 0 ? cv.numberOfItems(inSection: 0) : 0
+        guard stale || n != tops.count - 1 else { return }
+        stale = false; attrs = [:]; if known.count > 12 { guess = known.values.reduce(0, +) / CGFloat(known.count) }
+        tops = [0]; tops.reserveCapacity(n + 1); var y: CGFloat = 0
+        for i in 0..<n { y += known[id(i)] ?? guess; tops.append(y) }
+    }
+    override var collectionViewContentSize: CGSize { CGSize(width: width, height: tops.last ?? 0) }
+    private func at(_ i: Int) -> UICollectionViewLayoutAttributes {
+        if let a = attrs[i] { return a }
+        let a = UICollectionViewLayoutAttributes(forCellWith: IndexPath(item: i, section: 0)); a.frame = CGRect(x: 0, y: tops[i], width: width, height: max(0, tops[i + 1] - tops[i])); attrs[i] = a; return a
+    }
+    /// The row at a height, by halving.
+    private func row(_ y: CGFloat) -> Int { var a = 0, b = max(0, tops.count - 2); while a < b { let m = (a + b + 1) / 2; if tops[m] <= y { a = m } else { b = m - 1 } }; return a }
+    override func layoutAttributesForElements(in r: CGRect) -> [UICollectionViewLayoutAttributes]? {
+        guard tops.count > 1 else { return [] }
+        var out: [UICollectionViewLayoutAttributes] = [], i = row(r.minY); while i < tops.count - 1, tops[i] <= r.maxY { out.append(at(i)); i += 1 }; return out
+    }
+    override func layoutAttributesForItem(at p: IndexPath) -> UICollectionViewLayoutAttributes? { p.item < tops.count - 1 ? at(p.item) : nil }
+    override func shouldInvalidateLayout(forBoundsChange b: CGRect) -> Bool { b.width != width }
+    override func shouldInvalidateLayout(forPreferredLayoutAttributes p: UICollectionViewLayoutAttributes, withOriginalAttributes o: UICollectionViewLayoutAttributes) -> Bool {
+        let k = id(p.indexPath.item), h = p.frame.height.rounded(.up)
+        if let was = known[k], abs(was - h) < 1 { return false }
+        let n = tries[k, default: 0]; tries[k] = n + 1
+        let same = abs(o.frame.height - h) < 1; if n < 6 { known[k] = h }
+        return n < 6 && !same
+    }
+    override func invalidationContext(forPreferredLayoutAttributes p: UICollectionViewLayoutAttributes, withOriginalAttributes o: UICollectionViewLayoutAttributes) -> UICollectionViewLayoutInvalidationContext {
+        let c = super.invalidationContext(forPreferredLayoutAttributes: p, withOriginalAttributes: o), d = p.frame.height.rounded(.up) - o.frame.height
+        stale = true; c.contentSizeAdjustment = CGSize(width: 0, height: d)
+        if let cv = collectionView, o.frame.minY < cv.contentOffset.y, cv.contentOffset.y > -cv.contentInset.top + 1 { c.contentOffsetAdjustment = CGPoint(x: 0, y: d) }
+        return c
+    }
+    override func invalidateLayout(with c: UICollectionViewLayoutInvalidationContext) { if c.invalidateEverything || c.invalidateDataSourceCounts { stale = true }; super.invalidateLayout(with: c) }
 }
 
 /// A row while choosing several: a circle beside it, and a tap anywhere chooses it.

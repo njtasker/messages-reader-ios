@@ -180,7 +180,7 @@ import WidgetKit
     func disconnect() async { _ = try? await Net.shared.post("/api/unpair", [:], timeout: 8); await forget(again: false) }
 }
 
-struct Place: Hashable { var file: String, at: Int? = nil; var id = UUID() }
+struct Place: Hashable { var file: String, at: Int? = nil, q: String? = nil; var id = UUID() }
 
 /// This phone's own choices.
 @MainActor @Observable final class Prefs {
@@ -226,6 +226,7 @@ struct Place: Hashable { var file: String, at: Int? = nil; var id = UUID() }
             }
         } while more
         WidgetCenter.shared.reloadAllTimelines()
+        Testing.note("handout \(Shared.folder?.path ?? "none") \((try? FileManager.default.contentsOfDirectory(atPath: Shared.folder?.path ?? "")) ?? [])")
     }
     func clear() { UIApplication.shared.shortcutItems = []; indexed = []; Spotlight.clear(); if let u = Shared.folder, let l = try? FileManager.default.contentsOfDirectory(at: u, includingPropertiesForKeys: nil) { for f in l where !f.hasDirectoryPath { try? FileManager.default.removeItem(at: f) } }; WidgetCenter.shared.reloadAllTimelines() }
 }

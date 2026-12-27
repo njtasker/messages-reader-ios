@@ -32,11 +32,11 @@ struct ListScreen: View {
 
     @ViewBuilder private var chats: some View {
         if let n = store.list.nudge { NudgeCard(n: n) { store.open(n.f) }.listRowSeparator(.hidden).listRowInsets(EdgeInsets(top: 4, leading: 14, bottom: 8, trailing: 14)) }
-        if !store.list.online.isEmpty { Section { ForEach(store.list.online) { row($0) } } header: { head("Online only") } }
-        if !store.list.rest.isEmpty { Section { ForEach(store.list.rest) { row($0) } } header: { if !store.list.online.isEmpty { head("Everyone else") } } }
+        if !store.list.online.isEmpty { head("Online only"); ForEach(store.list.online) { row($0) } }
+        if !store.list.rest.isEmpty { if !store.list.online.isEmpty { head("Everyone else") }; ForEach(store.list.rest) { row($0) } }
         if !store.list.away.isEmpty { Section { Button { withAnimation(.snappy) { hiddenOpen.toggle() } } label: { HStack { Text("Hidden · \(store.list.away.count)"); Spacer(); Image(systemName: "chevron.right").rotationEffect(.degrees(hiddenOpen ? 90 : 0)) }.font(.subheadline.weight(.semibold)).foregroundStyle(Theme.dim) }.listRowSeparator(.hidden); if hiddenOpen { ForEach(store.list.away) { row($0) } } } }
     }
-    private func head(_ t: String) -> some View { Text(t).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.dim).textCase(nil) }
+    private func head(_ t: String) -> some View { Text(t).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.dim).padding(.top, 10).listRowSeparator(.hidden).listRowInsets(EdgeInsets(top: 6, leading: 14, bottom: 4, trailing: 14)).accessibilityAddTraits(.isHeader) }
     private func row(_ r: ConvRow) -> some View {
         Button { store.path = [Place(file: r.f, at: nil)] } label: { ConvLine(r: r, failed: Outbox.shared.failed(r.f), typed: Outbox.shared[r.f].t) }.buttonStyle(RowPress())
             .listRowInsets(EdgeInsets(top: 0, leading: 14, bottom: 0, trailing: 14)).alignmentGuide(.listRowSeparatorLeading) { _ in 72 }
@@ -48,8 +48,8 @@ struct ListScreen: View {
     private func hide(_ r: ConvRow) -> some View { Button(r.h == 1 ? "Show" : "Hide", systemImage: r.h == 1 ? "eye" : "eye.slash") { Task { await store.set("hide", r.f, r.h == 1 ? .null : .str("active")) } }.tint(.gray) }
 
     @ViewBuilder private var results: some View {
-        if !found.people.isEmpty { Section { ForEach(found.people) { row($0) } } header: { head("People and groups") } }
-        if !found.hits.isEmpty { Section { ForEach(found.hits, id: \.self) { h in Button { store.path = [Place(file: h.f, at: h.i)] } label: { HStack(alignment: .top, spacing: 12) { AvatarView(a: h.a, size: 40); VStack(alignment: .leading, spacing: 2) { HStack { Text(h.n).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text).lineLimit(1); Spacer(); Text(h.t).font(.caption).foregroundStyle(Theme.dim) }; HitText(h: h) } } }.accessibilityIdentifier("hit") } } header: { head(found.more == 1 ? "Messages · the latest 100" : "Messages · \(found.hits.count)") } }
+        if !found.people.isEmpty { head("People and groups"); ForEach(found.people) { row($0) } }
+        if !found.hits.isEmpty { head(found.more == 1 ? "Messages · the latest 100" : "Messages · \(found.hits.count)"); ForEach(found.hits, id: \.self) { h in Button { store.path = [Place(file: h.f, at: h.i, q: asked)] } label: { HStack(alignment: .top, spacing: 12) { AvatarView(a: h.a, size: 40); VStack(alignment: .leading, spacing: 2) { HStack { Text(h.n).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text).lineLimit(1); Spacer(); Text(h.t).font(.caption).foregroundStyle(Theme.dim) }; HitText(h: h) } } }.accessibilityIdentifier("hit") } }
     }
     @ViewBuilder private var empty: some View {
         if searching { if asked == q, found.people.isEmpty, found.hits.isEmpty { ContentUnavailableView.search(text: q) } } else if store.list.total == 0 {

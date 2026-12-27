@@ -26,7 +26,7 @@ final class AppTests: XCTestCase {
         if let d = env["SHOTS"] { try? FileManager.default.createDirectory(atPath: d, withIntermediateDirectories: true); try? s.pngRepresentation.write(to: URL(fileURLWithPath: d + "/" + n + ".png")) }
     }
     @MainActor private func chat(_ n: String) -> XCUIElement { app.buttons["chat-\(n).md"].firstMatch }
-    @MainActor private func open(_ n: String) { let c = chat(n); XCTAssertTrue(c.waitForExistence(timeout: 20), "no \(n) in the list"); c.tap(); XCTAssertTrue(app.collectionViews["thread"].waitForExistence(timeout: 10)); XCTAssertTrue(app.otherElements["message"].firstMatch.waitForExistence(timeout: 10) || app.staticTexts["message"].firstMatch.exists, "no messages drawn") }
+    @MainActor private func open(_ n: String) { let c = chat(n); if !c.waitForExistence(timeout: 12) || c.frame.maxY > app.frame.height - 130 { app.swipeUp() }; XCTAssertTrue(c.waitForExistence(timeout: 8), "no \(n) in the list"); c.tap(); XCTAssertTrue(app.collectionViews["thread"].waitForExistence(timeout: 10)); XCTAssertTrue(app.otherElements["message"].firstMatch.waitForExistence(timeout: 10) || app.staticTexts["message"].firstMatch.exists, "no messages drawn") }
     @MainActor private func has(_ t: String, _ s: TimeInterval = 8) -> Bool { app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", t)).firstMatch.waitForExistence(timeout: s) }
     @MainActor private func message(_ t: String) -> XCUIElement { app.collectionViews["thread"].descendants(matching: .any).matching(NSPredicate(format: "identifier == 'message' AND label CONTAINS %@", t)).firstMatch }
     private func rest(_ s: Double = 1) async { try? await Task.sleep(for: .seconds(s)) }
@@ -104,7 +104,7 @@ final class AppTests: XCTestCase {
         app.buttons["draft-edit"].tap(); let t = app.descendants(matching: .any)["draft-0"].firstMatch; XCTAssertTrue(t.waitForExistence(timeout: 5)); t.tap(); t.typeText(" yay"); shot("13-draft-edit"); app.swipeDown(); app.buttons["draft-save"].tap(); XCTAssertTrue(has("Version 3")); await rest(); shot("13-draft-saved")
     }
     @MainActor func test12Search() async throws {
-        start(); XCTAssertTrue(chat("Dad").waitForExistence(timeout: 20)); let s = app.searchFields.firstMatch; s.tap(); s.typeText("exam"); XCTAssertTrue(app.buttons["hit"].firstMatch.waitForExistence(timeout: 8)); shot("14-search"); app.buttons["hit"].firstMatch.tap(); await rest(1); shot("14-found")
+        start(); XCTAssertTrue(chat("Dad").waitForExistence(timeout: 20)); let s = app.searchFields.firstMatch; s.tap(); s.typeText("exam"); XCTAssertTrue(app.buttons["hit"].firstMatch.waitForExistence(timeout: 8)); shot("14-search"); app.buttons["hit"].firstMatch.tap(); await rest(2); shot("14-found")
     }
     @MainActor func test13Details() async throws {
         start(); open("Maya Lindqvist"); app.navigationBars.buttons.matching(NSPredicate(format: "label CONTAINS 'Maya'")).firstMatch.tap(); await rest(1.5); shot("15-details"); app.swipeUp(); await rest(0.7); shot("15-details-down"); app.swipeDown()
@@ -112,7 +112,7 @@ final class AppTests: XCTestCase {
         app.descendants(matching: .any)["photos"].firstMatch.tap(); await rest(2); shot("15-photos"); app.descendants(matching: .any)["tile"].firstMatch.tap(); await rest(2); shot("15-viewer")
     }
     @MainActor func test16Find() async throws {
-        start(); open("Maya Lindqvist"); app.buttons["More"].firstMatch.tap(); app.buttons["Search"].firstMatch.tap(); let s = app.searchFields.firstMatch; XCTAssertTrue(s.waitForExistence(timeout: 5)); s.tap(); s.typeText("exam"); await rest(1.2); shot("18-find"); app.cells.firstMatch.tap(); await rest(1.2); shot("18-found")
+        start(); open("Maya Lindqvist"); app.buttons["More"].firstMatch.tap(); app.buttons["Search"].firstMatch.tap(); let s = app.searchFields.firstMatch; XCTAssertTrue(s.waitForExistence(timeout: 5)); s.tap(); s.typeText("exam"); await rest(1.2); shot("18-find"); app.buttons["find-hit"].firstMatch.tap(); await rest(1.8); shot("18-found")
         XCTAssertTrue(app.buttons["Earlier"].exists); app.buttons["Earlier"].tap(); await rest(1.2); shot("18-found-earlier"); app.buttons["Done searching"].tap(); await rest(0.7); XCTAssertTrue(app.buttons["send"].exists)
     }
     @MainActor func test17Pick() async throws {
@@ -150,6 +150,6 @@ final class AppTests: XCTestCase {
     @MainActor func test14Settings() async throws { start(); XCTAssertTrue(chat("Dad").waitForExistence(timeout: 20)); app.buttons["settings"].tap(); await rest(); shot("16-settings") }
     @MainActor func test15Voice() async throws {
         start(); XCTAssertTrue(chat("Dad").waitForExistence(timeout: 20))
-        for n in ["Maya Lindqvist", "Theo Okafor", "Jonas Weber", "Dad", "Lena Fischer", "Priya Raman", "Aroha Ngata"] { guard chat(n).exists else { continue }; open(n); await rest(); let p = app.buttons["Play the recording"]; if p.firstMatch.exists { p.firstMatch.tap(); XCTAssertTrue(app.buttons["Pause"].firstMatch.waitForExistence(timeout: 6), "\(n)’s recording didn’t play"); shot("17-voice-" + n) }; app.navigationBars.buttons.element(boundBy: 0).tap(); await rest(0.6) }
+        for n in ["Maya Lindqvist", "Theo Okafor", "Jonas Weber", "Dad", "Lena Fischer", "Priya Raman", "Aroha Ngata"] { open(n); await rest(); let p = app.buttons["Play the recording"]; if p.firstMatch.exists { p.firstMatch.tap(); XCTAssertTrue(app.buttons["Pause"].firstMatch.waitForExistence(timeout: 6), "\(n)’s recording didn’t play"); shot("17-voice-" + n) }; app.navigationBars.buttons.element(boundBy: 0).tap(); await rest(0.6) }
     }
 }

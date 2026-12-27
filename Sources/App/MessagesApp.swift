@@ -3,11 +3,11 @@ import BackgroundTasks
 import LocalAuthentication
 
 @main struct MessagesApp: App {
+    private let first: Void = Testing.prepare()      // (before anything reads its settings)
     @UIApplicationDelegateAdaptor private var icon: IconMenu
     @Environment(\.scenePhase) private var scene
     @State private var lock = Lock.shared
     private let store = Store.shared, prefs = Prefs.shared
-    init() { Testing.prepare() }
     var body: some Scene {
         WindowGroup {
             RootView().tint(Theme.accent)
@@ -96,6 +96,8 @@ struct LockScreen: View {
         return false
         #endif
     }()
+    /// Something for the test's own log.
+    static func note(_ t: String) { if still { Task { _ = try? await Net.shared.post("/test/note", ["t": .str(t)]) } } }
     static func prepare() {
         #if DEBUG
         let e = ProcessInfo.processInfo.environment
