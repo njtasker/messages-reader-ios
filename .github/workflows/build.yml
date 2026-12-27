@@ -4,6 +4,7 @@ on:
     inputs:
       mac: { description: "Which kind of Mac", type: choice, options: [xcode-27, macos-26, macos-15], default: xcode-27 }
       app: { description: "Make the app file too", type: boolean, default: true }
+      parts: { description: "Which parts", type: string, default: "[1, 3, 2]" }
 permissions:
   contents: read
 env:
@@ -12,16 +13,13 @@ env:
 jobs:
   # Macs can take a while to come free, so each one does a whole part by itself
   part:
-    name: part ${{ matrix.part.n }}
+    name: part ${{ matrix.n }}
     runs-on: ${{ inputs.mac }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        part:
-          - { n: 1, tests: "test01Connect test02Read test12Search test16Find test03Bubbles test04Big test13Details test14Settings test15Voice test22Video test23Back test24Links test18Widgets" }
-          - { n: 3, tests: "test25Lock test26Copy test27Once test28Notes test29Reading test21Large" }
-          - { n: 2, tests: "test05Send test06Review test07Fail test08Offline test10Swipe test09Menu test17Pick test11Draft test20SendDraft test19Share" }
+        n: ${{ fromJSON(inputs.parts) }}
     steps:
       - uses: actions/checkout@v4
       - run: node core/test-core.js
@@ -43,7 +41,12 @@ jobs:
           set -o pipefail
           mkdir -p out/shots; (node mock/server.js 8799 > out/mock.log 2>&1 &)
           xcrun simctl bootstatus "$DEVICE" -b > /dev/null
-          only=""; for t in ${{ matrix.part.tests }}; do only="$only -only-testing:MessagesUITests/AppTests/$t"; done
+          case ${{ matrix.n }} in
+            1) T="test01Connect test02Read test12Search test16Find test03Bubbles test04Big test13Details test14Settings test15Voice test22Video test23Back test24Links test18Widgets" ;;
+            2) T="test05Send test06Review test07Fail test08Offline test10Swipe test09Menu test17Pick test11Draft test20SendDraft test19Share" ;;
+            3) T="test25Lock test26Copy test27Once test28Notes test29Reading test21Large" ;;
+          esac
+          only=""; for t in $T; do only="$only -only-testing:MessagesUITests/AppTests/$t"; done
           TEST_RUNNER_SHOTS="$PWD/out/shots" xcodebuild test-without-building -xctestrun build/Build/Products/*.xctestrun -destination "id=$DEVICE" $only 2>&1 | tee out/test.log | grep --line-buffered -E "Test Case|TOOK|error:|core.js|Fatal|\*\*"
       - name: Crashes
         if: always()
@@ -51,14 +54,14 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: shots-${{ matrix.part.n }}
+          name: shots-${{ matrix.n }}
           path: |
             out/shots
             out/crash
             out/*.log
           retention-days: 5
       - name: Make the app file
-        if: inputs.app && matrix.part.n == 1
+        if: inputs.app && matrix.n == 1
         run: |
           xcodebuild build -project Messages.xcodeproj -scheme Messages -configuration Release -sdk iphoneos -destination "generic/platform=iOS" -derivedDataPath build COMPILER_INDEX_STORE_ENABLE=NO CURRENT_PROJECT_VERSION=${{ github.run_number }} CODE_SIGNING_ALLOWED=NO -quiet > build.log 2>&1 || { grep -E "error:|FAILED" build.log | sort -u | head -20; exit 1; }
           A=build/Build/Products/Release-iphoneos/Messages.app
@@ -69,5 +72,5 @@ jobs:
           for b in "$A" "$A"/PlugIns/*.appex; do codesign -d --entitlements - "$b" 2>/dev/null | grep -q application-groups; done
           mkdir -p out/Payload && cp -R "$A" out/Payload/ && cd out && zip -qry Messages.ipa Payload && ls -la Messages.ipa
       - uses: actions/upload-artifact@v4
-        if: inputs.app && matrix.part.n == 1
+        if: inputs.app && matrix.n == 1
         with: { name: Messages-ipa, path: out/Messages.ipa, retention-days: 30 }

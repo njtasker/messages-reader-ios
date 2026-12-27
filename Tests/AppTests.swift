@@ -169,12 +169,12 @@ final class AppTests: XCTestCase {
     }
     /// An archive as big as a real one: opening straight after a start, going a long way back, searching, and a message coming in meanwhile. No JIT, as on a real iPhone.
     @MainActor func test21Large() async throws {
-        try await post("/test/big", [:]); start(); let c = chat("Ada Alder"); XCTAssertTrue(c.waitForExistence(timeout: 60)); await rest(4); shot("30-list")
+        try await post("/test/big", [:]); start(); let c = chat("Bo Birch"); XCTAssertTrue(c.waitForExistence(timeout: 60)); await rest(4); shot("30-list")
         func timed(_ what: String, _ most: Double, _ done: () -> Bool) { let t = Date(); XCTAssertTrue(done(), what); let s = Date().timeIntervalSince(t); print("TOOK", what, String(format: "%.1f s", s)); XCTAssertLessThan(s, most, what + " took too long") }
         app.terminate(); start(reset: false); XCTAssertTrue(c.waitForExistence(timeout: 20)); c.tap()
         let list = app.collectionViews["thread"]; timed("opening the longest at once", 8) { list.descendants(matching: .any).matching(identifier: "message").firstMatch.waitForExistence(timeout: 20) }; await rest(2); shot("31-open")
         for _ in 0..<14 { list.swipeDown(velocity: .fast) }; await rest(1.5); shot("32-far")
-        try await post("/test/incoming", ["file": "Ada Alder.md", "text": "hello from the top of the mountain"]); await rest(4); shot("33-came-in")
+        try await post("/test/incoming", ["file": "Bo Birch.md", "text": "hello from the top of the mountain"]); await rest(4); shot("33-came-in")
         app.buttons["Latest messages"].firstMatch.tap(); XCTAssertTrue(has("hello from the top of the mountain", 10)); shot("34-end")
         app.buttons["More"].firstMatch.tap(); app.buttons["Search"].firstMatch.tap(); let q = app.searchFields.firstMatch; XCTAssertTrue(q.waitForExistence(timeout: 5)); q.tap(); q.typeText("umbrella"); let h = app.buttons["find-hit"].firstMatch
         timed("finding a word in it", 6) { h.waitForExistence(timeout: 15) }; await rest(0.5); shot("35-find"); app.swipeUp(velocity: .fast); app.swipeUp(velocity: .fast); let far = app.buttons.matching(identifier: "find-hit").allElementsBoundByIndex.last { $0.isHittable }; far?.tap(); await rest(3); shot("36-found")
