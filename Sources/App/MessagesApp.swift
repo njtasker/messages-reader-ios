@@ -81,7 +81,8 @@ extension Store {
             switch (error as? LAError)?.code {
             case .userCancel, .appCancel, .systemCancel: break
             case .passcodeNotSet: Store.shared.say("Set a passcode on this iPhone first")
-            default: Store.shared.say("Face ID didn’t recognise you, so it isn’t locked")
+            case .authenticationFailed, .biometryLockout: Store.shared.say("Face ID didn’t recognise you, so it isn’t locked")
+            default: Store.shared.say("Face ID didn’t start, so it isn’t locked. Try again")
             }
             return false
         }

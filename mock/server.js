@@ -57,7 +57,7 @@ function act(b) {
   }
 }
 
-let faces = 0;
+let faces = 0; const notes = [];
 http.createServer((q, r) => {
   const u = new URL(q.url, 'http://x'), p = decodeURIComponent(u.pathname);
   const json = (o, s, h) => { r.writeHead(s || 200, Object.assign({ 'Content-Type': 'application/json' }, h)); r.end(JSON.stringify(o)); };
@@ -67,7 +67,8 @@ http.createServer((q, r) => {
     if (p === '/test/incoming') { incoming(b.file, b.text); return json({ ok: true }); }
     if (p === '/test/big') { require('./big.js')(ROOT); changed(); return json({ ok: true }); }
     if (p === '/test/page') { r.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return r.end('<title>A page to share</title><h1>A page to share</h1>'); }
-    if (p === '/test/note') { console.log('NOTE', b.t); return json({}); }
+    if (p === '/test/note') { console.log('NOTE', b.t); notes.push(b.t); return json({}); }
+    if (p === '/test/notes') return json(notes);
     if (p === '/test/face') {      // a simulated face: enrolled, recognised (again and again for a while, as a slow Mac asks late), or not
       const { spawnSync, spawn } = require('child_process'); clearInterval(faces); if (b.do === 'stop') return json({});
       if (b.for) { const till = Date.now() + b.for * 1000; faces = setInterval(() => { if (Date.now() > till) return clearInterval(faces); spawn('xcrun', ['simctl', 'spawn', process.env.DEVICE || 'booted', 'notifyutil', '-p', 'com.apple.BiometricKit_Sim.pearl.' + b.do], { stdio: 'ignore' }).on('error', () => {}); }, 2000); return json({}); }
