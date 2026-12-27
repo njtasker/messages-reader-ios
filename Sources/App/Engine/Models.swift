@@ -26,7 +26,7 @@ struct Row: Codable, Hashable, Identifiable {
 
 struct RingState: Codable, Hashable { var k = "none", r = 0.0, since = 0.0, limit = 24.0, chip = "", tip = "", z = 0 }
 struct ConvRow: Codable, Hashable, Identifiable {
-    var f = "", n = "", a = Avatar(), t = "", p: [Run] = [], u = 0, un = 0, d = 0, o: RingState?, g = 0, h = 0
+    var f = "", n = "", a = Avatar(), t = "", p: [Run] = [], u = 0 /* unread */, un = 0 /* how many, if known */, d = 0, o: RingState?, g = 0, h = 0, m: [MenuItem]?
     var id: String { f }
 }
 struct Nudge: Codable, Hashable { var f = "", title = "", text = "", more = 0, late = 0, go = "" }

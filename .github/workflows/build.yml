@@ -11,36 +11,57 @@ concurrency:
 env:
   DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
 jobs:
-  test:
+  build:
     runs-on: xcode-27
-    timeout-minutes: 45
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - name: Check the shared core
-        run: node core/test-core.js
+      - run: node core/test-core.js
       - name: Make the project
         run: |
           which xcodegen || brew install --quiet xcodegen
           xcodegen generate
       - name: Build
         run: |
-          set -o pipefail
-          D=$(xcrun simctl list devices available | grep -m1 "iPhone 18 Pro (" | grep -oE "[0-9A-F-]{36}"); echo "DEVICE=$D" >> $GITHUB_ENV
-          xcrun simctl boot "$D" || true
-          xcodebuild build-for-testing -project Messages.xcodeproj -scheme Messages -destination "id=$D" -derivedDataPath build -quiet 2>&1 | grep -E "error|warning: .*(deprecat|never|unused)|FAILED|SUCCEEDED" | sort -u || true
-          test -d build/Build/Products/Debug-iphonesimulator/Messages.app
+          xcodebuild build-for-testing -project Messages.xcodeproj -scheme Messages -destination "generic/platform=iOS Simulator" ARCHS=arm64 -derivedDataPath build -quiet > build.log 2>&1 || true
+          grep -E "error:|warning: .*(deprecat|never|unused)|FAILED" build.log | sort -u | head -80 || true
+          ls build/Build/Products/*.xctestrun
+          tar -czf products.tgz -C build/Build Products
+      - uses: actions/upload-artifact@v4
+        with: { name: products, path: products.tgz, retention-days: 1, compression-level: 0 }
+  test:
+    needs: build
+    runs-on: xcode-27
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - { n: 1, tests: "test01Connect test02Read test12Search" }
+          - { n: 2, tests: "test03Bubbles test04Big test05Send test06Review" }
+          - { n: 3, tests: "test07Fail test08Offline test09Menu test10Swipe" }
+          - { n: 4, tests: "test11Draft test13Details test14Settings test15Voice" }
+    name: test ${{ matrix.part.n }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: products }
       - name: Test
         run: |
           set -o pipefail
-          (node mock/server.js 8799 > mock.log 2>&1 &) ; sleep 2
-          TEST_RUNNER_SHOTS="$PWD/out/shots" xcodebuild test-without-building -project Messages.xcodeproj -scheme Messages -destination "id=$DEVICE" -derivedDataPath build -resultBundlePath out/result.xcresult 2>&1 | grep -E "Test Case|error:|core.js|Fatal|\*\*"
+          mkdir -p build out/shots && tar -xzf products.tgz -C build
+          (node mock/server.js 8799 > mock.log 2>&1 &)
+          D=$(xcrun simctl list devices available | grep -m1 "iPhone 18 Pro (" | grep -oE "[0-9A-F-]{36}")
+          xcrun simctl bootstatus "$D" -b > /dev/null
+          only=""; for t in ${{ matrix.part.tests }}; do only="$only -only-testing:MessagesUITests/AppTests/$t"; done
+          TEST_RUNNER_SHOTS="$PWD/out/shots" xcodebuild test-without-building -xctestrun build/Products/*.xctestrun -destination "id=$D" $only 2>&1 | grep -E "Test Case|error:|core.js|Fatal|\*\*"
       - name: Crashes
         if: failure()
         run: mkdir -p out/crash; cp ~/Library/Logs/DiagnosticReports/Messages* out/crash/ 2>/dev/null || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: shots
+          name: shots-${{ matrix.part.n }}
           path: |
             out/shots
             out/crash
@@ -54,7 +75,8 @@ jobs:
         run: |
           which xcodegen || brew install --quiet xcodegen
           xcodegen generate
-          xcodebuild build -project Messages.xcodeproj -scheme Messages -configuration Release -sdk iphoneos -destination "generic/platform=iOS" -derivedDataPath build CURRENT_PROJECT_VERSION=${{ github.run_number }} CODE_SIGNING_ALLOWED=NO -quiet 2>&1 | grep -E "error|FAILED" | sort -u || true
+          xcodebuild build -project Messages.xcodeproj -scheme Messages -configuration Release -sdk iphoneos -destination "generic/platform=iOS" -derivedDataPath build CURRENT_PROJECT_VERSION=${{ github.run_number }} CODE_SIGNING_ALLOWED=NO -quiet > build.log 2>&1 || true
+          grep -E "error:|FAILED" build.log | sort -u | head -60 || true
           test -d build/Build/Products/Release-iphoneos/Messages.app
           mkdir -p out/Payload && cp -R build/Build/Products/Release-iphoneos/Messages.app out/Payload/ && cd out && zip -qry Messages.ipa Payload && ls -la Messages.ipa
       - uses: actions/upload-artifact@v4

@@ -36,7 +36,7 @@ struct ListScreen: View {
         Button { store.path = [Place(file: r.f, at: nil)] } label: { ConvLine(r: r, failed: Outbox.shared.failed(r.f), typed: Outbox.shared[r.f].t) }.buttonStyle(RowPress())
             .listRowInsets(EdgeInsets(top: 0, leading: 14, bottom: 0, trailing: 14)).alignmentGuide(.listRowSeparatorLeading) { _ in 72 }
             .accessibilityIdentifier("chat-" + r.f)
-            .swipeActions(edge: .leading) { if r.un == 1 { Button("Read", systemImage: "checkmark") { Task { await store.seen(r.f) } }.tint(Theme.solid) } }
+            .swipeActions(edge: .leading) { if r.u == 1 { Button("Read", systemImage: "checkmark") { Task { await store.seen(r.f) } }.tint(Theme.solid) } }
             .swipeActions(edge: .trailing, allowsFullSwipe: false) { hide(r) }
             .contextMenu { RowMenu(r: r) { details = r } }
     }
@@ -64,22 +64,15 @@ struct RowPress: ButtonStyle { func makeBody(configuration c: Configuration) -> 
 
 struct RowMenu: View {
     let r: ConvRow, details: () -> Void
-    @State private var items: [MenuItem] = []
     private let store = Store.shared
     var body: some View {
-        if r.un == 1 { Button("Mark as read", systemImage: "checkmark") { Task { await store.seen(r.f) } } }
-        if r.o != nil { ReplyItems(f: r.f) }
+        if r.u == 1 { Button("Mark as read", systemImage: "checkmark") { Task { await store.seen(r.f) } } }
+        ForEach(r.m ?? []) { i in Button(i.t, systemImage: i.id == "done" ? "checkmark.circle" : i.id == "needs" ? "arrowshape.turn.up.left" : "bell") { Task { await store.set("mark", r.f, .str(i.id)) } } }
         Button("Details and notes", systemImage: "person.text.rectangle", action: details)
         if r.h == 1 { Button("Show in the list", systemImage: "eye") { Task { await store.set("hide", r.f, .null) } } } else {
             Menu("Hide", systemImage: "eye.slash") { Button("Until there’s a new message") { Task { await store.set("hide", r.f, .str("active")) } }; Button("Until I show it again") { Task { await store.set("hide", r.f, .str("manual")) } } }
         }
     }
-}
-/// Reminders for someone you only know online.
-struct ReplyItems: View {
-    let f: String
-    @State private var items: [MenuItem] = []
-    var body: some View { ForEach(items) { i in Button(i.t, systemImage: i.id == "done" ? "checkmark.circle" : i.id == "needs" ? "arrowshape.turn.up.left" : "bell") { Task { await Store.shared.set("mark", f, .str(i.id)) } } }.task { items = await Core.shared.ask("replyMenu", .str(f)) ?? [] } }
 }
 
 struct NudgeCard: View {
@@ -102,18 +95,18 @@ struct ConvLine: View {
         HStack(spacing: 12) {
             RingAvatar(a: r.a, o: r.o, size: min(64, pic))
             VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) { Text(r.n).font(.headline).fontWeight(r.un == 1 ? .bold : .semibold).foregroundStyle(Theme.text).lineLimit(1); Spacer(minLength: 4); if let o = r.o, !o.chip.isEmpty { Text(o.chip).font(.caption.weight(.semibold)).padding(.horizontal, 8).padding(.vertical, 2.5).background(Ring.color(o.r).opacity(0.2), in: .capsule).foregroundStyle(Theme.text).lineLimit(1) }; Text(r.t).font(.subheadline).foregroundStyle(r.un == 1 ? Color.accentColor : Theme.dim).lineLimit(1).fixedSize() }
+                HStack(alignment: .firstTextBaseline, spacing: 6) { Text(r.n).font(.headline).fontWeight(r.u == 1 ? .bold : .semibold).foregroundStyle(Theme.text).lineLimit(1); Spacer(minLength: 4); if let o = r.o, !o.chip.isEmpty { Text(o.chip).font(.caption.weight(.semibold)).padding(.horizontal, 8).padding(.vertical, 2.5).background(Ring.color(o.r).opacity(0.2), in: .capsule).foregroundStyle(Theme.text).lineLimit(1) }; Text(r.t).font(.subheadline).foregroundStyle(r.u == 1 ? Color.accentColor : Theme.dim).lineLimit(1).fixedSize() }
                 HStack(alignment: .top, spacing: 6) {
                     preview.frame(maxWidth: .infinity, alignment: .leading)
                     if failed { Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Theme.red).accessibilityLabel("Something wasn’t sent") }
-                    if r.un == 1 { Group { if r.u > 0 { Text(r.u > 99 ? "99+" : "\(r.u)").font(.caption.weight(.bold)).foregroundStyle(Color(light: "#ffffff", dark: "#111114")).padding(.horizontal, 6).frame(minWidth: 20, minHeight: 20) } else { Color.clear.frame(width: 11, height: 11) } }.background(Color.accentColor, in: .capsule).accessibilityLabel(r.u > 0 ? "\(r.u) new" : "New") }
+                    if r.u == 1 { Group { if r.un > 0 { Text(r.un > 99 ? "99+" : "\(r.un)").font(.caption.weight(.bold)).foregroundStyle(Color(light: "#ffffff", dark: "#111114")).padding(.horizontal, 6).frame(minWidth: 20, minHeight: 20) } else { Color.clear.frame(width: 11, height: 11) } }.background(Color.accentColor, in: .capsule).accessibilityLabel(r.un > 0 ? "\(r.un) new" : "New") }
                 }
             }
         }.padding(.vertical, 9).contentShape(.rect).accessibilityElement(children: .combine).accessibilityAddTraits(.isButton).accessibilityHint(r.o?.tip ?? "")
     }
     @ViewBuilder private var preview: some View {
         let t = typed.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !t.isEmpty { (Text("Not sent: ").fontWeight(.semibold).foregroundStyle(Color.accentColor) + Text(t)).font(.subheadline).foregroundStyle(Theme.dim).lineLimit(2) } else { Line(runs: r.p, size: 15, color: r.un == 1 ? Theme.text : Theme.dim, lead: r.d > 0 ? Text("Draft").fontWeight(.semibold).foregroundStyle(Color.accentColor) : nil).lineLimit(2) }
+        if !t.isEmpty { (Text("Not sent: ").fontWeight(.semibold).foregroundStyle(Color.accentColor) + Text(t)).font(.subheadline).foregroundStyle(Theme.dim).lineLimit(2) } else { Line(runs: r.p, size: 15, color: r.u == 1 ? Theme.text : Theme.dim, lead: r.d > 0 ? Text("Draft").fontWeight(.semibold).foregroundStyle(Color.accentColor) : nil).lineLimit(2) }
     }
 }
 

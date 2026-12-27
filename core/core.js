@@ -129,7 +129,7 @@ const Core = (function () {
   function previewOf(c, u) { return line(u && u.react ? D.emoji(D.esc(u.react)) : D.preview(c)); }
   function row(c) {
     const u = unread(c), dr = drafts.get(stem(c.file));
-    return { f: c.file, n: D.nameOf(c), a: avatarOf(c), t: D.short(c.last), p: previewOf(c, u), u: u ? 1 : 0, un: (u && u.n) || 0, d: dr && dr.versions.length ? 1 : 0, o: ring(c), g: D.isGroup(c) ? 1 : 0, h: hidden(c) ? 1 : 0 };
+    return { f: c.file, n: D.nameOf(c), a: avatarOf(c), t: D.short(c.last), p: previewOf(c, u), u: u ? 1 : 0, un: (u && u.n) || 0, d: dr && dr.versions.length ? 1 : 0, o: ring(c), g: D.isGroup(c) ? 1 : 0, h: hidden(c) ? 1 : 0, m: replyMenu(c.file) };
   }
   function nudge() {
     if (prefs.nudges === false) return null;
