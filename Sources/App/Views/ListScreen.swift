@@ -126,6 +126,8 @@ struct SettingsView: View {
     @State private var kept: Int64 = 0
     @State private var ask = false
     @State private var syncing = false
+    @State private var trouble = false
+    @State private var report: URL? = nil
     private let store = Store.shared
     var body: some View {
         List {
@@ -157,8 +159,10 @@ struct SettingsView: View {
                 Button { syncing = true; Task { let a = await Asking.sync(); store.say(a.state == "sent" ? "Checked for new messages" : a.why); syncing = false } } label: { HStack { Text("Check for messages now"); if syncing { Spacer(); ProgressView() } } }.disabled(syncing)
             }
             Section { LabeledContent("Photos and recordings kept here", value: kept.formatted(.byteCount(style: .file))); Button("Remove them from this phone") { Task { await Media.shared.empty(); kept = await Media.shared.size() } } } footer: { Text("They come back from your computer when you look at them.") }
+            if trouble { Section { Button("Share what went wrong lately", systemImage: "ladybug") { report = Trouble.shared.file }; Button("Forget it", systemImage: "trash") { Trouble.shared.clear(); trouble = false } } footer: { Text("Crashes and faults of this app, for Claude to read. No messages are in it.") } }
             Section { Button("Disconnect this phone", role: .destructive) { ask = true } } footer: { Text("Version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""))") }
-        }.bar("Settings").task { kept = await Media.shared.size() }
+        }.sheet(item: $report) { ShareSheet(items: [$0]).presentationDetents([.medium, .large]) }
+        .bar("Settings").task { trouble = Trouble.shared.any; kept = await Media.shared.size() }
         .confirmationDialog("Disconnect this phone? The copy of your messages here is removed. Nothing changes on your computer.", isPresented: $ask, titleVisibility: .visible) { Button("Disconnect", role: .destructive) { Task { await store.disconnect() } } }
     }
 }

@@ -18,7 +18,7 @@ final class Core: @unchecked Sendable {
     private init() {
         queue.async { [self] in
             ctx = JSContext()
-            ctx.exceptionHandler = { [weak self] _, e in self?.problem = e.map { "\($0) line \($0.objectForKeyedSubscript("line") ?? .init())" } ?? "?"; print("core.js:", self?.problem ?? "") }
+            ctx.exceptionHandler = { [weak self] _, e in self?.problem = e.map { "\($0) line \($0.objectForKeyedSubscript("line") ?? .init())" } ?? "?"; print("core.js:", self?.problem ?? ""); Trouble.shared.note("core.js: " + String((self?.problem ?? "").prefix(200))) }
             for f in ["shim", "lib/format", "lib/richtext", "lib/markup", "lib/drafts", "lib/draw", "shim2", "lib/online", "core"] {
                 let u = Bundle.main.bundleURL.appendingPathComponent("core/\(f).js")
                 guard let s = try? String(contentsOf: u, encoding: .utf8) else { problem = "\(f).js is missing"; continue }
@@ -40,7 +40,7 @@ final class Core: @unchecked Sendable {
             readFirst(args)
             let s = raw(name, args)
             if s == "null" || s == "undefined" { return nil }
-            do { return try JSONDecoder().decode(T.self, from: Data(s.utf8)) } catch { problem = "\(name): \(error)"; print("core.js answer:", problem); return nil }
+            do { return try JSONDecoder().decode(T.self, from: Data(s.utf8)) } catch { problem = "\(name): \(error)"; print("core.js answer:", problem); Trouble.shared.note("The answer to \(name) couldn’t be read: " + String(problem.prefix(300))); return nil }
         }
     }
     func tell(_ name: String, _ args: JSONValue...) async { await on { [self] in _ = raw(name, args) } }

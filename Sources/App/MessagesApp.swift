@@ -12,7 +12,7 @@ import LocalAuthentication
         WindowGroup {
             RootView().tint(Theme.accent)
                 .preferredColorScheme(scheme)
-                .task { await store.start() }
+                .task { Trouble.shared.begin(); await store.start() }
                 .onOpenURL { u in if u.host() == "c", let f = u.path(percentEncoded: true).dropFirst().removingPercentEncoding, !f.isEmpty { store.open(f) } }
         }
         .onChange(of: scene) { _, s in
