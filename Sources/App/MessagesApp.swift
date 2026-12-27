@@ -101,7 +101,7 @@ struct LockScreen: View {
         let e = ProcessInfo.processInfo.environment
         guard e["TEST_RESET"] == "1" else { return }
         if let id = Bundle.main.bundleIdentifier { UserDefaults.standard.removePersistentDomain(forName: id) }
-        for d in [FileManager.SearchPathDirectory.applicationSupportDirectory, .cachesDirectory] { if let u = FileManager.default.urls(for: d, in: .userDomainMask).first { try? FileManager.default.removeItem(at: u.appendingPathComponent(d == .cachesDirectory ? "media" : "messages")) } }
+        for (d, n) in [(FileManager.SearchPathDirectory.applicationSupportDirectory, "messages"), (.cachesDirectory, "media")] { if let u = FileManager.default.urls(for: d, in: .userDomainMask).first?.appendingPathComponent(n), let l = try? FileManager.default.contentsOfDirectory(at: u, includingPropertiesForKeys: nil) { l.forEach { try? FileManager.default.removeItem(at: $0) } } }
         Handout.shared.clear()
         Net.shared.set(e["TEST_SERVER"].flatMap { URL(string: $0) }.map { Server(url: $0, key: "test-key") })
         if let l = e["TEST_LAYOUT"] { UserDefaults.standard.set(l, forKey: "layout") }

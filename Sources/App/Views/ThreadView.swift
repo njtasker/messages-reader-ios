@@ -67,8 +67,8 @@ struct ThreadView: View {
 struct EdgeFade: View {
     let up: Bool
     var body: some View {
-        let c = Color(.systemBackground)
-        LinearGradient(stops: [.init(color: c.opacity(0.94), location: 0), .init(color: c.opacity(0.82), location: 0.55), .init(color: c.opacity(0), location: 1)], startPoint: up ? .top : .bottom, endPoint: up ? .bottom : .top).allowsHitTesting(false).accessibilityHidden(true)
+        let c = Color(.systemBackground).opacity(0.93)
+        VStack(spacing: 0) { if up { c }; LinearGradient(colors: up ? [c, c.opacity(0)] : [c.opacity(0), c], startPoint: .top, endPoint: .bottom).frame(height: 28); if !up { c } }.allowsHitTesting(false).accessibilityHidden(true)
     }
 }
 

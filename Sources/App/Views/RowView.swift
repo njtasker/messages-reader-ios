@@ -30,6 +30,7 @@ struct RowView: View {
             switch row.k {
             case "m", "o": MessageView(row: row, style: style, act: act)
             case "d": (Text(row.t ?? "").fontWeight(.semibold) + Text(row.tm.map { $0.isEmpty ? "" : "  " + $0 } ?? "")).font(.footnote).foregroundStyle(Theme.dim).padding(.top, 22).padding(.bottom, 8).frame(maxWidth: .infinity).accessibilityAddTraits(.isHeader)
+            case "t" where style.transcript: Color.clear.frame(height: style.size * 0.7)      // (the time is beside the name)
             case "t": Text(row.t ?? "").font(.footnote).foregroundStyle(Theme.dim).padding(.top, 14).padding(.bottom, 6).frame(maxWidth: .infinity)
             case "p": HStack(spacing: 6) { Circle().fill(Color(hex: row.p?.c ?? "#888888")).frame(width: 7, height: 7); Text(row.p?.n ?? "") }.font(.caption.weight(.medium)).foregroundStyle(Theme.dim).padding(.top, 16).padding(.bottom, 2).frame(maxWidth: .infinity, alignment: style.transcript ? .leading : .center)
             case "n": HStack(spacing: 10) { Rectangle().fill(Theme.accent.opacity(0.5)).frame(height: 1); Text("New").font(.caption.weight(.semibold)).foregroundStyle(Theme.accent); Rectangle().fill(Theme.accent.opacity(0.5)).frame(height: 1) }.padding(.top, 16).padding(.bottom, 2)

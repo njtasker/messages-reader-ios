@@ -139,7 +139,7 @@ import SwiftUI
         guard let r: Review = await core.ask("review", f, .of(texts), .str(way), .arr(reacts.map { .obj(["emoji": .str($0.0), "i": .num(Double($0.1))]) }), .bool(md)) else { return .no }
         if !r.long.isEmpty { store.say(r.long); return .no }
         if r.online == 0 && r.cost == 0 { return .send }
-        return await withCheckedContinuation { c in review = Reviewing(r: r, only: texts.isEmpty, way: way, quick: quick, hasDraft: info?.draft != nil) { c.resume(returning: $0) } }
+        return await withCheckedContinuation { c in var told = false; review = Reviewing(r: r, only: texts.isEmpty, way: way, quick: quick, hasDraft: info?.draft != nil) { a in if !told { told = true; c.resume(returning: a) } } }
     }
     func send() async {
         let t = box[file], text = t.t.trimmingCharacters(in: .whitespacesAndNewlines); guard !text.isEmpty, let way = info?.way, !way.isEmpty else { return }

@@ -14,14 +14,14 @@ jobs:
   # Macs can take a while to come free, so each one does a whole part by itself
   build:
     name: part ${{ matrix.part.n }}
-    runs-on: ${{ inputs.newest && 'xcode-27' || 'macos-15' }}
+    runs-on: ${{ inputs.newest && 'xcode-27' || matrix.part.mac }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         part:
-          - { n: 1, tests: "test01Connect test02Read test12Search test16Find test03Bubbles test04Big test13Details test14Settings test15Voice test18Widgets" }
-          - { n: 2, tests: "test05Send test06Review test07Fail test08Offline test09Menu test10Swipe test17Pick test11Draft test19Share" }
+          - { n: 1, mac: macos-15, tests: "test01Connect test02Read test12Search test16Find test03Bubbles test04Big test13Details test14Settings test15Voice test18Widgets" }
+          - { n: 2, mac: macos-15-intel, tests: "test05Send test06Review test07Fail test08Offline test09Menu test10Swipe test17Pick test11Draft test19Share" }
     steps:
       - uses: actions/checkout@v4
       - run: node core/test-core.js
@@ -33,7 +33,7 @@ jobs:
           xcodegen generate
       - name: Build
         run: |
-          xcodebuild build-for-testing -project Messages.xcodeproj -scheme Messages -destination "generic/platform=iOS Simulator" ARCHS=arm64 -derivedDataPath build -quiet IDEBuildingContinueBuildingAfterErrors=YES > build.log 2>&1 && ok=1 || ok=0
+          xcodebuild build-for-testing -project Messages.xcodeproj -scheme Messages -destination "generic/platform=iOS Simulator" ARCHS=$(uname -m) -derivedDataPath build -quiet IDEBuildingContinueBuildingAfterErrors=YES > build.log 2>&1 && ok=1 || ok=0
           grep -E "^/.*(error:|warning: .*(deprecat|never|unused|unreachable))|FAILED" build.log | sed "s#$PWD/##" | sort -u | head -120 || true
           [ $ok = 1 ]
       - name: Test
@@ -44,7 +44,7 @@ jobs:
           only=""; for t in ${{ matrix.part.tests }}; do only="$only -only-testing:MessagesUITests/AppTests/$t"; done
           TEST_RUNNER_SHOTS="$PWD/out/shots" xcodebuild test-without-building -xctestrun build/Build/Products/*.xctestrun -destination "id=$DEVICE" $only 2>&1 | tee out/test.log | grep --line-buffered -E "Test Case|error:|core.js|Fatal|\*\*"
       - name: Crashes
-        if: failure()
+        if: always()
         run: mkdir -p out/crash; cp ~/Library/Logs/DiagnosticReports/Messages* out/crash/ 2>/dev/null || true
       - uses: actions/upload-artifact@v4
         if: always()
