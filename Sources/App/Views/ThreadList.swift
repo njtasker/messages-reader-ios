@@ -166,7 +166,7 @@ struct PickRow<C: View>: View {
     init(on: Bool??, tap: @escaping () -> Void, @ViewBuilder row: () -> C) { self.on = on; self.tap = tap; self.row = row() }
     var body: some View {
         if let on {
-            HStack(spacing: 0) { Image(systemName: on == true ? "checkmark.circle.fill" : "circle").font(.title3).foregroundStyle(on == true ? Color.accentColor : Theme.dim).opacity(on == nil ? 0 : 1).frame(width: 34).padding(.leading, 8); row.allowsHitTesting(false) }.contentShape(.rect).onTapGesture { if on != nil { tap() } }.accessibilityAddTraits(on == true ? .isSelected : [])
+            HStack(spacing: 0) { Image(systemName: on == true ? "checkmark.circle.fill" : "circle").font(.title3).foregroundStyle(on == true ? Theme.accent : Theme.dim).opacity(on == nil ? 0 : 1).frame(width: 34).padding(.leading, 8); row.allowsHitTesting(false) }.contentShape(.rect).onTapGesture { if on != nil { tap() } }.accessibilityAddTraits(on == true ? .isSelected : [])
         } else { row }
     }
 }

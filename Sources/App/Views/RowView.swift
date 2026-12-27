@@ -32,7 +32,7 @@ struct RowView: View {
             case "d": (Text(row.t ?? "").fontWeight(.semibold) + Text(row.tm.map { $0.isEmpty ? "" : "  " + $0 } ?? "")).font(.footnote).foregroundStyle(Theme.dim).padding(.top, 22).padding(.bottom, 8).frame(maxWidth: .infinity).accessibilityAddTraits(.isHeader)
             case "t": Text(row.t ?? "").font(.footnote).foregroundStyle(Theme.dim).padding(.top, 14).padding(.bottom, 6).frame(maxWidth: .infinity)
             case "p": HStack(spacing: 6) { Circle().fill(Color(hex: row.p?.c ?? "#888888")).frame(width: 7, height: 7); Text(row.p?.n ?? "") }.font(.caption.weight(.medium)).foregroundStyle(Theme.dim).padding(.top, 16).padding(.bottom, 2).frame(maxWidth: .infinity, alignment: style.transcript ? .leading : .center)
-            case "n": HStack(spacing: 10) { Rectangle().fill(Color.accentColor.opacity(0.5)).frame(height: 1); Text("New").font(.caption.weight(.semibold)).foregroundStyle(Color.accentColor); Rectangle().fill(Color.accentColor.opacity(0.5)).frame(height: 1) }.padding(.top, 16).padding(.bottom, 2)
+            case "n": HStack(spacing: 10) { Rectangle().fill(Theme.accent.opacity(0.5)).frame(height: 1); Text("New").font(.caption.weight(.semibold)).foregroundStyle(Theme.accent); Rectangle().fill(Theme.accent.opacity(0.5)).frame(height: 1) }.padding(.top, 16).padding(.bottom, 2)
             case "s": VStack(spacing: 4) { Text((row.t ?? "") + (row.tm.map { $0.isEmpty ? "" : " · " + $0 } ?? "")).multilineTextAlignment(.center); Notes(l: row.cm ?? [], size: style.size) }.font(.footnote).foregroundStyle(Theme.dim).padding(.vertical, 10).padding(.horizontal, 24).frame(maxWidth: .infinity)
             case "c": CallView(row: row, style: style, act: act)
             case "i": Intro(row: row)
@@ -40,7 +40,7 @@ struct RowView: View {
             }
         }
         .padding(.horizontal, 14)
-        .background { if flash { Color.accentColor.opacity(0.16).transition(.opacity) } }
+        .background { if flash { Theme.accent.opacity(0.16).transition(.opacity) } }
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }
 }
@@ -97,7 +97,7 @@ struct MessageView: View {
                     if let b = row.b {
                         if row.j == 1 { RichView(blocks: b, size: size * 2.6, color: Theme.text, shown: $shown) } else {
                             let c = row.mine ? Color(hex: row.p?.t ?? "#ffffff") : Theme.text
-                            RichView(blocks: b, size: size, color: c, link: row.mine ? c : .accentColor, shown: $shown)
+                            RichView(blocks: b, size: size, color: c, link: row.mine ? c : Theme.accent, shown: $shown)
                                 .padding(.horizontal, size * 0.75).padding(.vertical, size * 0.46).frame(minWidth: size * 2.2)
                                 .background(fill, in: shape)
                                 .overlay { if row.sch == 1 { shape.stroke(Theme.dim, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4])) } }
@@ -125,7 +125,7 @@ struct MessageView: View {
             ForEach(row.rx ?? []) { r in
                 HStack(spacing: 3) { EmojiView(e: r.e, img: r.img, size: size * 0.82); if r.n > 1 { Text("\(r.n)").font(.system(size: size * 0.7, weight: .medium)).foregroundStyle(Theme.dim) } }
                     .padding(.horizontal, 7).padding(.vertical, 2.5)
-                    .background(r.me == 1 ? AnyShapeStyle(Color.accentColor.opacity(0.18)) : AnyShapeStyle(Theme.card), in: .capsule)
+                    .background(r.me == 1 ? AnyShapeStyle(Theme.accent.opacity(0.18)) : AnyShapeStyle(Theme.card), in: .capsule)
                     .background { if !style.transcript { Capsule().fill(Color(.systemBackground)).padding(-2) } }
                     .opacity(r.pend == 1 ? 0.5 : 1).accessibilityLabel("\(r.e) \(r.w.joined(separator: ", "))")
             }
@@ -226,7 +226,7 @@ struct AttView: View {
     }
     private var most: CGSize { let w = min(300, style.width * 0.72); return CGSize(width: w, height: w * 1.25) }
     private func chip(_ icon: String, _ t: String, _ s: String) -> some View {
-        HStack(spacing: 10) { Image(systemName: icon).font(.title3).foregroundStyle(Color.accentColor); VStack(alignment: .leading, spacing: 1) { Text(t).font(.subheadline).lineLimit(3); if !s.isEmpty { Text(s).font(.caption).foregroundStyle(Theme.dim) } } }
+        HStack(spacing: 10) { Image(systemName: icon).font(.title3).foregroundStyle(Theme.accent); VStack(alignment: .leading, spacing: 1) { Text(t).font(.subheadline).lineLimit(3); if !s.isEmpty { Text(s).font(.caption).foregroundStyle(Theme.dim) } } }
             .multilineTextAlignment(.leading).padding(.horizontal, 13).padding(.vertical, 10).background(Theme.card, in: .rect(cornerRadius: 14))
     }
 }
@@ -310,14 +310,14 @@ struct VoiceView: View {
     private var part: Double { on && v.length > 0 ? v.at / v.length : 0 }
     var body: some View {
         HStack(spacing: 8) {
-            Button { Buzz.tap(); v.toggle(a.f) } label: { ZStack { Circle().fill(Color.accentColor); if on && v.busy { ProgressView().tint(.white) } else { Image(systemName: on && v.playing ? "pause.fill" : "play.fill").font(.system(size: 15, weight: .bold)).foregroundStyle(Color(light: "#ffffff", dark: "#111114")).contentTransition(.symbolEffect(.replace)) } }.frame(width: 36, height: 36) }
+            Button { Buzz.tap(); v.toggle(a.f) } label: { ZStack { Circle().fill(Theme.accent); if on && v.busy { ProgressView().tint(.white) } else { Image(systemName: on && v.playing ? "pause.fill" : "play.fill").font(.system(size: 15, weight: .bold)).foregroundStyle(Color(light: "#ffffff", dark: "#111114")).contentTransition(.symbolEffect(.replace)) } }.frame(width: 36, height: 36) }
                 .buttonStyle(.plain).accessibilityLabel(on && v.playing ? "Pause" : "Play the recording")
             GeometryReader { g in
-                HStack(alignment: .center, spacing: 2) { ForEach(0..<34, id: \.self) { i in Capsule().fill(Double(i) / 34 < part ? Color.accentColor : Theme.dim.opacity(0.4)).frame(height: max(3, 26 * CGFloat(i < bars.count ? bars[i] : 0.12))) } }
+                HStack(alignment: .center, spacing: 2) { ForEach(0..<34, id: \.self) { i in Capsule().fill(Double(i) / 34 < part ? Theme.accent : Theme.dim.opacity(0.4)).frame(height: max(3, 26 * CGFloat(i < bars.count ? bars[i] : 0.12))) } }
                     .frame(height: g.size.height).contentShape(.rect).gesture(DragGesture(minimumDistance: 0).onEnded { v.seek(a.f, $0.location.x / g.size.width) })
             }.frame(height: 32).accessibilityElement().accessibilityLabel("Position").accessibilityValue("\(Int(part * 100)) percent")
             Text(time).font(.caption).monospacedDigit().foregroundStyle(Theme.dim).frame(minWidth: 30, alignment: .trailing)
-            if on { Button { Buzz.tick(); v.nextRate() } label: { Text("\(v.rate.formatted())×").font(.caption.weight(.semibold)).padding(.horizontal, 7).padding(.vertical, 5).background(Theme.them, in: .capsule) }.buttonStyle(.plain).foregroundStyle(Color.accentColor).accessibilityLabel("Speed") }
+            if on { Button { Buzz.tick(); v.nextRate() } label: { Text("\(v.rate.formatted())×").font(.caption.weight(.semibold)).padding(.horizontal, 7).padding(.vertical, 5).background(Theme.them, in: .capsule) }.buttonStyle(.plain).foregroundStyle(Theme.accent).accessibilityLabel("Speed") }
         }.padding(.leading, 5).padding(.trailing, 12).padding(.vertical, 5).frame(width: 285).background(Theme.card, in: .capsule)
         .task { if bars.isEmpty { bars = await Waves.shared.of(a.f) } }
     }

@@ -88,7 +88,7 @@ struct NudgeCard: View {
                 VStack(alignment: .leading, spacing: 3) { Text(n.title).font(.headline).foregroundStyle(Theme.text); if !n.text.isEmpty { Text(n.text).font(.subheadline).foregroundStyle(Theme.dim).lineLimit(3) }; if n.more > 0 { Text("and \(n.more) more").font(.footnote).foregroundStyle(Theme.dim) } }.multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
                 Text(n.go).font(.subheadline.weight(.semibold)).foregroundStyle(.white).padding(.horizontal, 15).padding(.vertical, 9).background(Theme.solid, in: .capsule)
-            }.padding(15).background((n.late == 1 ? Ring.color(1) : Color.accentColor).opacity(0.12), in: .rect(cornerRadius: 22, style: .continuous))
+            }.padding(15).background((n.late == 1 ? Ring.color(1) : Theme.accent).opacity(0.12), in: .rect(cornerRadius: 22, style: .continuous))
         }.buttonStyle(.plain).accessibilityIdentifier("nudge")
     }
 }
@@ -100,18 +100,18 @@ struct ConvLine: View {
         HStack(spacing: 12) {
             RingAvatar(a: r.a, o: r.o, size: min(64, pic))
             VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) { Text(r.n).font(.headline).fontWeight(r.u == 1 ? .bold : .semibold).foregroundStyle(Theme.text).lineLimit(1); Spacer(minLength: 4); if let o = r.o, !o.chip.isEmpty { Text(o.chip).font(.caption.weight(.semibold)).padding(.horizontal, 8).padding(.vertical, 2.5).background(Ring.color(o.r).opacity(0.2), in: .capsule).foregroundStyle(Theme.text).lineLimit(1) }; Text(r.t).font(.subheadline).foregroundStyle(r.u == 1 ? Color.accentColor : Theme.dim).lineLimit(1).fixedSize() }
+                HStack(alignment: .firstTextBaseline, spacing: 6) { Text(r.n).font(.headline).fontWeight(r.u == 1 ? .bold : .semibold).foregroundStyle(Theme.text).lineLimit(1); Spacer(minLength: 4); if let o = r.o, !o.chip.isEmpty { Text(o.chip).font(.caption.weight(.semibold)).padding(.horizontal, 8).padding(.vertical, 2.5).background(Ring.color(o.r).opacity(0.2), in: .capsule).foregroundStyle(Theme.text).lineLimit(1) }; Text(r.t).font(.subheadline).foregroundStyle(r.u == 1 ? Theme.accent : Theme.dim).lineLimit(1).fixedSize() }
                 HStack(alignment: .top, spacing: 6) {
                     preview.frame(maxWidth: .infinity, alignment: .leading)
                     if failed { Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Theme.red).accessibilityLabel("Something wasn’t sent") }
-                    if r.u == 1 { Group { if r.un > 0 { Text(r.un > 99 ? "99+" : "\(r.un)").font(.caption.weight(.bold)).foregroundStyle(Color(light: "#ffffff", dark: "#111114")).padding(.horizontal, 6).frame(minWidth: 20, minHeight: 20) } else { Color.clear.frame(width: 11, height: 11) } }.background(Color.accentColor, in: .capsule).accessibilityLabel(r.un > 0 ? "\(r.un) new" : "New") }
+                    if r.u == 1 { Group { if r.un > 0 { Text(r.un > 99 ? "99+" : "\(r.un)").font(.caption.weight(.bold)).foregroundStyle(Color(light: "#ffffff", dark: "#111114")).padding(.horizontal, 6).frame(minWidth: 20, minHeight: 20) } else { Color.clear.frame(width: 11, height: 11) } }.background(Theme.accent, in: .capsule).accessibilityLabel(r.un > 0 ? "\(r.un) new" : "New") }
                 }
             }
         }.padding(.vertical, 9).contentShape(.rect).accessibilityElement(children: .combine).accessibilityAddTraits(.isButton).accessibilityHint(r.o?.tip ?? "")
     }
     @ViewBuilder private var preview: some View {
         let t = typed.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !t.isEmpty { (Text("Not sent: ").fontWeight(.semibold).foregroundStyle(Color.accentColor) + Text(t)).font(.subheadline).foregroundStyle(Theme.dim).lineLimit(2) } else { Line(runs: r.p, size: 15, color: r.u == 1 ? Theme.text : Theme.dim, lead: r.d > 0 ? Text("Draft").fontWeight(.semibold).foregroundStyle(Color.accentColor) : nil).lineLimit(2) }
+        if !t.isEmpty { (Text("Not sent: ").fontWeight(.semibold).foregroundStyle(Theme.accent) + Text(t)).font(.subheadline).foregroundStyle(Theme.dim).lineLimit(2) } else { Line(runs: r.p, size: 15, color: r.u == 1 ? Theme.text : Theme.dim, lead: r.d > 0 ? Text("Draft").fontWeight(.semibold).foregroundStyle(Theme.accent) : nil).lineLimit(2) }
     }
 }
 

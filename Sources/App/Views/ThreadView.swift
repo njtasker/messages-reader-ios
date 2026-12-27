@@ -10,6 +10,7 @@ struct ThreadView: View {
     var body: some View {
         GeometryReader { g in
             ThreadList(model: m, rows: m.rows, picked: m.picked, style: RowStyle(look: store.look, size: prefs.size, width: g.size.width, group: m.info?.g == 1), insets: g.safeAreaInsets, flash: m.flash).ignoresSafeArea()
+                .overlay { VStack(spacing: 0) { EdgeFade(up: true).frame(height: g.safeAreaInsets.top + 18); Spacer(minLength: 0); EdgeFade(up: false).frame(height: g.safeAreaInsets.bottom + 10) }.ignoresSafeArea() }
                 .overlay { if m.rows.isEmpty, m.info != nil { ContentUnavailableView("No messages yet", systemImage: "bubble.left.and.bubble.right") } }
         }
         .background(Color(.systemBackground))
@@ -62,6 +63,15 @@ struct ThreadView: View {
     }
 }
 
+/// Messages fade out under the bars, rather than running into the clock and the message box.
+struct EdgeFade: View {
+    let up: Bool
+    var body: some View {
+        let c = Color(.systemBackground)
+        LinearGradient(stops: [.init(color: c.opacity(0.94), location: 0), .init(color: c.opacity(0.82), location: 0.55), .init(color: c.opacity(0), location: 1)], startPoint: up ? .top : .bottom, endPoint: up ? .bottom : .top).allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
 /// Going through what was found: newest first, up for earlier.
 struct FindBar: View {
     let m: ThreadModel
@@ -95,7 +105,7 @@ struct Composer: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            if let d = m.info?.draft { Button { m.sheet = .draft } label: { HStack(spacing: 7) { Image(systemName: "square.and.pencil").foregroundStyle(Color.accentColor); Line(runs: d.t, size: 15, lead: Text("Draft").fontWeight(.semibold).foregroundStyle(Color.accentColor)).lineLimit(1); Spacer(minLength: 0) }.padding(.horizontal, 15).padding(.vertical, 10).contentShape(.capsule) }.buttonStyle(.plain).glassEffect(.regular.interactive(), in: .capsule).accessibilityIdentifier("draft") }
+            if let d = m.info?.draft { Button { m.sheet = .draft } label: { HStack(spacing: 7) { Image(systemName: "square.and.pencil").foregroundStyle(Theme.accent); Line(runs: d.t, size: 15, lead: Text("Draft").fontWeight(.semibold).foregroundStyle(Theme.accent)).lineLimit(1); Spacer(minLength: 0) }.padding(.horizontal, 15).padding(.vertical, 10).contentShape(.capsule) }.buttonStyle(.plain).glassEffect(.regular.interactive(), in: .capsule).accessibilityIdentifier("draft") }
             if let i = m.info {
                 if i.way.isEmpty { Text(i.no).font(.footnote).foregroundStyle(Theme.dim).multilineTextAlignment(.center).padding(12).frame(maxWidth: .infinity).glassEffect(.regular, in: .rect(cornerRadius: 20)) } else { writer }
             }
@@ -115,7 +125,7 @@ struct Composer: View {
                 VStack(spacing: 0) {
                     if let r = typed.re {
                         HStack(spacing: 8) {
-                            Image(systemName: "arrowshape.turn.up.left.fill").font(.footnote).foregroundStyle(Color.accentColor)
+                            Image(systemName: "arrowshape.turn.up.left.fill").font(.footnote).foregroundStyle(Theme.accent)
                             VStack(alignment: .leading, spacing: 1) { Text("\(Text(r.who).fontWeight(.semibold).foregroundStyle(Theme.text)) \(r.words)").lineLimit(1); if r.way != m.info?.way { Text("Quoted, as it was sent another way").font(.caption2) } }.font(.subheadline).foregroundStyle(Theme.dim)
                             Spacer(minLength: 0)
                             Button { withAnimation(.snappy(duration: 0.2)) { box[m.file].re = nil } } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.dim) }.buttonStyle(.plain).accessibilityLabel("Not a reply")
@@ -168,7 +178,7 @@ struct MessageMenu: View {
                 actions.frame(width: g.size.width - 28, alignment: right ? .trailing : .leading).offset(x: 14, y: top + h + 8).scaleEffect(up ? 1 : 0.7, anchor: right ? .topTrailing : .topLeading).opacity(up ? 1 : 0)
             }
         }
-        .tint(.accentColor)
+        .tint(Theme.accent)
         .onAppear { withAnimation(.spring(duration: 0.34, bounce: 0.24)) { up = true } }
         .accessibilityAction(.escape) { close() }
     }
@@ -178,7 +188,7 @@ struct MessageMenu: View {
             HStack(spacing: 2) {
                 ForEach(x.quick) { e in
                     let on = x.mine.contains(e.id), inDraft = x.held.contains(e.id)
-                    Button { close { Task { await m.react(x, e, straight: straight) } } } label: { EmojiView(e: e.e, img: e.img, size: 27).frame(width: 44, height: 44).background(on ? Color.accentColor.opacity(0.28) : .clear, in: .circle).overlay { if inDraft { Circle().strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 2, dash: [4, 3])) } } }.buttonStyle(.plain).accessibilityLabel("React \(e.e)").accessibilityAddTraits(on ? .isSelected : [])
+                    Button { close { Task { await m.react(x, e, straight: straight) } } } label: { EmojiView(e: e.e, img: e.img, size: 27).frame(width: 44, height: 44).background(on ? Theme.accent.opacity(0.28) : .clear, in: .circle).overlay { if inDraft { Circle().strokeBorder(Theme.accent, style: StrokeStyle(lineWidth: 2, dash: [4, 3])) } } }.buttonStyle(.plain).accessibilityLabel("React \(e.e)").accessibilityAddTraits(on ? .isSelected : [])
                 }
                 Button { close { m.sheet = .emoji(x) } } label: { Image(systemName: "face.smiling").font(.system(size: 21)).foregroundStyle(Theme.dim).frame(width: 44, height: 44) }.buttonStyle(.plain).accessibilityLabel("Another emoji")
             }.padding(.horizontal, 6).padding(.vertical, 4)

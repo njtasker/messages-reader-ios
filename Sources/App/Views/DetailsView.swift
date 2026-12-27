@@ -21,7 +21,7 @@ struct DetailsView: View {
                     if d.links > 0 { NavigationLink { LinksView(file: file, jump: jump) } label: { LabeledContent { Text("\(d.links)") } label: { Label("Links", systemImage: "link") } } }
                     NavigationLink { ActivityView(file: file) } label: { Label("Activity", systemImage: "chart.bar.xaxis") }.accessibilityIdentifier("activity")
                 }
-                Section("Details") { ForEach(d.kv, id: \.self) { x in if let u = URL(string: x.u), !x.u.isEmpty { Button { open(u) } label: { LabeledContent(x.k) { Text(x.v).foregroundStyle(Color.accentColor) } }.foregroundStyle(Theme.text) } else { LabeledContent(x.k, value: x.v) } } }
+                Section("Details") { ForEach(d.kv, id: \.self) { x in if let u = URL(string: x.u), !x.u.isEmpty { Button { open(u) } label: { LabeledContent(x.k) { Text(x.v).foregroundStyle(Theme.accent) } }.foregroundStyle(Theme.text) } else { LabeledContent(x.k, value: x.v) } } }
                 if !d.people.isEmpty { Section("\(d.people.count) people") { ForEach(d.people, id: \.self) { p in HStack(spacing: 12) { AvatarView(a: p.a, size: 38); VStack(alignment: .leading) { Text(p.n); if !p.was.isEmpty { Text(p.was).font(.caption).foregroundStyle(Theme.dim) } } } } } }
                 ForEach(d.notes, id: \.self) { g in Section { ForEach(Array(g.e.enumerated()), id: \.offset) { _, e in NoteRow(e: e) } } header: { Text(g.n) } footer: { if !g.d.isEmpty { Text(g.d) } } }
                 Section { Button("Add a note", systemImage: "square.and.pencil") { noting = true }.accessibilityIdentifier("add-note") }
@@ -75,7 +75,7 @@ struct LinksView: View {
     @State private var l: [LinkItem] = []
     @Environment(\.openURL) private var open
     var body: some View {
-        List(l, id: \.self) { x in Button { if let u = URL(string: x.u) { open(u) } } label: { VStack(alignment: .leading, spacing: 3) { Text(x.h).font(.headline).foregroundStyle(Theme.text); if !x.r.isEmpty { Text(x.r).font(.subheadline).foregroundStyle(Color.accentColor).lineLimit(2) }; Text("\(x.who) · \(x.t)").font(.caption).foregroundStyle(Theme.dim) } }
+        List(l, id: \.self) { x in Button { if let u = URL(string: x.u) { open(u) } } label: { VStack(alignment: .leading, spacing: 3) { Text(x.h).font(.headline).foregroundStyle(Theme.text); if !x.r.isEmpty { Text(x.r).font(.subheadline).foregroundStyle(Theme.accent).lineLimit(2) }; Text("\(x.who) · \(x.t)").font(.caption).foregroundStyle(Theme.dim) } }
             .contextMenu { Button("Go to the message", systemImage: "arrow.right") { jump(x.i) }; Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = x.u } } }
             .listStyle(.plain).navigationTitle("Links").navigationBarTitleDisplayMode(.inline).task { l = await Core.shared.ask("links", .str(file)) ?? [] }
     }

@@ -3,13 +3,14 @@ import SwiftUI
 enum Theme {
     static let card = Color(light: "#f3f3f6", dark: "#1c1c20"), them = Color(light: "#ececf0", dark: "#26262b"), dim = Color(light: "#66666f", dark: "#a0a0aa"), line = Color(light: "#e2e2e8", dark: "#2c2c32")
     static let text = Color(light: "#111114", dark: "#f2f2f5"), red = Color(light: "#c8261c", dark: "#ff7b72"), note = Color(light: "#fdf3d3", dark: "#332c12"), solid = Color(hex: "#4f46e5")
+    static let accent = Color(light: "#4f46e5", dark: "#a5a0ff")
     static let names: [Color] = [("#b42318", "#ff9a8f"), ("#0f766e", "#5fd4c8"), ("#9a4a00", "#ffb170"), ("#1d5fbf", "#8dbcff"), ("#8a2f9e", "#e29cf2"), ("#3f6b12", "#a8d86a"), ("#a3195b", "#ff9bc6"), ("#5b4bc4", "#b9b0ff")].map { Color(light: $0.0, dark: $0.1) }
 }
 
 /// The words of a message, with their formatting.
 struct RichView: View {
     let blocks: [Block], size: CGFloat, color: Color
-    var link: Color = .accentColor, spacing: CGFloat = 0.32, tail: Text? = nil
+    var link: Color = Theme.accent, spacing: CGFloat = 0.32, tail: Text? = nil
     @Binding var shown: Bool        // spoilers
     var body: some View {
         VStack(alignment: .leading, spacing: size * 0.22) {
@@ -35,7 +36,7 @@ struct RichView: View {
 /// One paragraph: styled words, links, mentions and Discord's own emoji.
 struct Words: View {
     let runs: [Run], size: CGFloat
-    var weight: Font.Weight = .regular, color: Color = Theme.text, link: Color = .accentColor, shown = false, tail: Text? = nil
+    var weight: Font.Weight = .regular, color: Color = Theme.text, link: Color = Theme.accent, shown = false, tail: Text? = nil
     @State private var pictures: [String: UIImage] = [:]
     var body: some View {
         text.task(id: runs.compactMap(\.e)) { for e in Set(runs.compactMap(\.e)) where pictures[e] == nil { if let i = await Media.shared.image(e, 128) { pictures[e] = i } } }

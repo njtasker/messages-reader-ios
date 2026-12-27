@@ -9,7 +9,7 @@ import LocalAuthentication
     init() { Testing.prepare() }
     var body: some Scene {
         WindowGroup {
-            RootView()
+            RootView().tint(Theme.accent)
                 .preferredColorScheme(scheme)
                 .task { await store.start() }
                 .onOpenURL { u in if u.host() == "c", let f = u.path(percentEncoded: true).dropFirst().removingPercentEncoding, !f.isEmpty { store.open(f) } }
@@ -66,7 +66,7 @@ struct RootView: View {
 struct LockScreen: View {
     let locked: Bool
     var body: some View {
-        ZStack { Rectangle().fill(.background).ignoresSafeArea(); VStack(spacing: 18) { Image(systemName: "lock.fill").font(.system(size: 40)).foregroundStyle(Color.accentColor); Text("Messages is locked").font(.title3.bold()); if locked { Button("Unlock") { Lock.shared.ask() }.buttonStyle(.glassProminent).tint(Theme.solid) } } }
+        ZStack { Rectangle().fill(.background).ignoresSafeArea(); VStack(spacing: 18) { Image(systemName: "lock.fill").font(.system(size: 40)).foregroundStyle(Theme.accent); Text("Messages is locked").font(.title3.bold()); if locked { Button("Unlock") { Lock.shared.ask() }.buttonStyle(.glassProminent).tint(Theme.solid) } } }
     }
 }
 
