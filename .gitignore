@@ -4,3 +4,5 @@ build/
 out/
 .DS_Store
 tools/
+Setup.md
+Decisions.md

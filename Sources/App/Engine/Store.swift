@@ -24,7 +24,10 @@ import WidgetKit
     struct Toast: Equatable { var text: String, id = UUID() }
 
     private var tags: [String: String] = [:]
-    private var rev = "", loop: Task<Void, Never>?, seenLate: Set<String> = [], minute: Task<Void, Never>?
+    private var rev = ""
+    private var loop: Task<Void, Never>?
+    private var seenLate: Set<String> = []
+    private var minute: Task<Void, Never>?
     private let dir: URL = {
         var u = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("messages", isDirectory: true)
         try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
@@ -204,7 +207,7 @@ struct Place: Hashable { var file: String, at: Int?; var id = UUID() }
 /// What the widgets and the share sheet get: names, the last words, and small pictures. Nothing else leaves the app.
 @MainActor final class Handout {
     static let shared = Handout()
-    private var busy = false, more = false
+    private var busy = false, more = false, indexed: [String] = []
     func write() async {
         guard Shared.folder != nil else { return }
         if busy { more = true; return }
@@ -213,6 +216,7 @@ struct Place: Hashable { var file: String, at: Int?; var id = UUID() }
             more = false
             guard let w: WidgetData = await Core.shared.ask("widget"), let p: [SharePerson] = await Core.shared.ask("people") else { return }
             Shared.write("widget.json", w); Shared.write("people.json", p)
+            let names = p.map { $0.f + $0.n }; if names != indexed { indexed = names; await Spotlight.write(p) }
             for a in Set((w.online + w.recent).map(\.a) + p.prefix(30).map(\.a)) where !a.p.isEmpty {
                 guard let u = Shared.folder?.appendingPathComponent(Shared.pictureName(a)), !FileManager.default.fileExists(atPath: u.path), let i = await Media.shared.image(a.p, 180) else { continue }
                 try? i.jpegData(compressionQuality: 0.85)?.write(to: u, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
@@ -220,5 +224,5 @@ struct Place: Hashable { var file: String, at: Int?; var id = UUID() }
         } while more
         WidgetCenter.shared.reloadAllTimelines()
     }
-    func clear() { if let u = Shared.folder, let l = try? FileManager.default.contentsOfDirectory(at: u, includingPropertiesForKeys: nil) { for f in l where !f.hasDirectoryPath { try? FileManager.default.removeItem(at: f) } }; WidgetCenter.shared.reloadAllTimelines() }
+    func clear() { indexed = []; Spotlight.clear(); if let u = Shared.folder, let l = try? FileManager.default.contentsOfDirectory(at: u, includingPropertiesForKeys: nil) { for f in l where !f.hasDirectoryPath { try? FileManager.default.removeItem(at: f) } }; WidgetCenter.shared.reloadAllTimelines() }
 }

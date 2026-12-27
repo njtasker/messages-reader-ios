@@ -5,13 +5,23 @@ import SwiftUI
     let file: String
     var info: OpenInfo?
     var rows: [Row] = []                 // oldest first
-    var far = false, atEnd = true, day = "", dayOn = false, flash: String?, busy = false
+    var far = false
+    var atEnd = true
+    var day = ""
+    var dayOn = false
+    var flash: String?
+    var busy = false
     var held: Held?                      // the message whose menu is open
     var sheet: Sheet?
     var review: Reviewing?
     var viewer: Viewing?
     @ObservationIgnored weak var list: ThreadListView?
-    @ObservationIgnored private var from = 0, count = 0, new = -1, loading = false, again = false, started = false
+    @ObservationIgnored private var from = 0
+    @ObservationIgnored private var count = 0
+    @ObservationIgnored private var new = -1
+    @ObservationIgnored private var loading = false
+    @ObservationIgnored private var again = false
+    @ObservationIgnored private var started = false
     @ObservationIgnored private var base: [Row] = []
 
     struct Held: Equatable { var row: Row, frame: CGRect, info: Info? }

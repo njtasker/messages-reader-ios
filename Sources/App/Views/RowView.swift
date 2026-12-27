@@ -1,4 +1,5 @@
 import SwiftUI
+import QuickLook
 
 /// What rows can ask for.
 struct RowActions {

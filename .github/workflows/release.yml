@@ -1,0 +1,26 @@
+name: release
+# Puts the latest tested app file where AltStore looks for updates. Started by hand, with what's new.
+on:
+  workflow_dispatch:
+    inputs:
+      run: { description: "The build to release (its run id)", required: true }
+      news: { description: "What's new", required: true }
+permissions:
+  contents: write
+  actions: read
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.run }}
+          NEWS: ${{ inputs.news }}
+        run: |
+          [ "$(gh run view "$RUN" --json conclusion -q .conclusion)" = success ]
+          gh run download "$RUN" -n Messages-ipa -D ipa
+          python3 mock/source.py ipa/Messages.ipa "$GITHUB_REPOSITORY" "$NEWS" > source.json
+          B=$(python3 -c "import json;print(json.load(open('source.json'))['apps'][0]['versions'][0]['buildVersion'])")
+          cp Resources/Assets.xcassets/AppIcon.appiconset/icon.png icon.png
+          gh release create "build-$B" ipa/Messages.ipa source.json icon.png --title "Build $B" --notes "$NEWS" --latest

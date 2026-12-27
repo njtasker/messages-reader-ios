@@ -19,7 +19,8 @@ struct ReplyTo: Codable, Equatable { var to: Point, who: String, words: String, 
     static let shared = Outbox()
     private(set) var out: [Out] = []
     private(set) var typed: [String: Typed] = [:]
-    private var pumping = false, saving: Task<Void, Never>?
+    private var pumping = false
+    private var saving: Task<Void, Never>?
     private let tryFor = 10 * 60_000.0
 
     nonisolated static func newID() -> String { UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased() }

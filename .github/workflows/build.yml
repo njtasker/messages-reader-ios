@@ -3,16 +3,19 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      newest: { description: "On the newest iOS", type: boolean, default: true }
 permissions:
   contents: read
 concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: true
 env:
-  DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+  DEVELOPER_DIR: ${{ inputs.newest && '/Applications/Xcode_27.3.app/Contents/Developer' || '/Applications/Xcode_26.6.app/Contents/Developer' }}
+  PHONE: ${{ inputs.newest && 'iPhone 18 Pro (' || 'iPhone 17 Pro (' }}
 jobs:
   build:
-    runs-on: xcode-27
+    runs-on: ${{ inputs.newest && 'xcode-27' || 'macos-26' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -32,7 +35,7 @@ jobs:
         with: { name: products, path: products.tgz, retention-days: 1, compression-level: 0 }
   test:
     needs: build
-    runs-on: xcode-27
+    runs-on: ${{ inputs.newest && 'xcode-27' || 'macos-26' }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -52,7 +55,7 @@ jobs:
           set -o pipefail
           mkdir -p build out/shots && tar -xzf products.tgz -C build
           (node mock/server.js 8799 > mock.log 2>&1 &)
-          D=$(xcrun simctl list devices available | grep -m1 "iPhone 18 Pro (" | grep -oE "[0-9A-F-]{36}")
+          D=$(xcrun simctl list devices available | grep "$PHONE" | tail -1 | grep -oE "[0-9A-F-]{36}")
           xcrun simctl bootstatus "$D" -b > /dev/null
           only=""; for t in ${{ matrix.part.tests }}; do only="$only -only-testing:MessagesUITests/AppTests/$t"; done
           TEST_RUNNER_SHOTS="$PWD/out/shots" xcodebuild test-without-building -xctestrun build/Products/*.xctestrun -destination "id=$D" $only 2>&1 | grep -E "Test Case|error:|core.js|Fatal|\*\*"
@@ -68,7 +71,7 @@ jobs:
             out/crash
           retention-days: 5
   app:
-    runs-on: xcode-27
+    runs-on: ${{ inputs.newest && 'xcode-27' || 'macos-26' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -77,6 +80,12 @@ jobs:
           which xcodegen || brew install --quiet xcodegen
           xcodegen generate
           xcodebuild build -project Messages.xcodeproj -scheme Messages -configuration Release -sdk iphoneos -destination "generic/platform=iOS" -derivedDataPath build CURRENT_PROJECT_VERSION=${{ github.run_number }} CODE_SIGNING_ALLOWED=NO -quiet > build.log 2>&1 || { grep -E "error:|FAILED" build.log | sort -u | head -20; exit 1; }
-          mkdir -p out/Payload && cp -R build/Build/Products/Release-iphoneos/Messages.app out/Payload/ && cd out && zip -qry Messages.ipa Payload && ls -la Messages.ipa
+          A=build/Build/Products/Release-iphoneos/Messages.app
+          # signed by nobody, but saying what the app needs: AltStore reads that when it signs it with your own account
+          codesign -f -s - --entitlements Generated/Widgets.entitlements "$A/PlugIns/MessagesWidgets.appex"
+          codesign -f -s - --entitlements Generated/Share.entitlements "$A/PlugIns/MessagesShare.appex"
+          codesign -f -s - --entitlements Generated/App.entitlements "$A"
+          for b in "$A" "$A"/PlugIns/*.appex; do codesign -d --entitlements - "$b" 2>/dev/null | grep -q application-groups; done
+          mkdir -p out/Payload && cp -R "$A" out/Payload/ && cd out && zip -qry Messages.ipa Payload && ls -la Messages.ipa
       - uses: actions/upload-artifact@v4
         with: { name: Messages-ipa, path: out/Messages.ipa, retention-days: 30 }

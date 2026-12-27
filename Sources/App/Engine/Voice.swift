@@ -4,8 +4,14 @@ import AVFoundation
 /// One player for every recording.
 @MainActor @Observable final class Voice: NSObject, AVAudioPlayerDelegate {
     static let shared = Voice()
-    private(set) var file = "", playing = false, busy = false, at = 0.0, length = 0.0
-    private var player: AVAudioPlayer?, tick: Task<Void, Never>?, wants: [String: Double] = [:]
+    private(set) var file = ""
+    private(set) var playing = false
+    private(set) var busy = false
+    private(set) var at = 0.0
+    private(set) var length = 0.0
+    private var player: AVAudioPlayer?
+    private var tick: Task<Void, Never>?
+    private var wants: [String: Double] = [:]
     static let rates = [1.0, 1.25, 1.5, 2.0]
     var rate: Double { Prefs.shared.rate > 0 ? Prefs.shared.rate : Store.shared.look.rate }
 
