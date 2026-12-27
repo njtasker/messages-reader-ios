@@ -11,7 +11,7 @@ enum NetError: LocalizedError {
 /// Talks to Messages on your own computer, and to nothing else.
 final class Net: @unchecked Sendable {
     static let shared = Net()
-    private(set) var server: Server?
+    private(set) var server: Server? = nil
     private let session: URLSession
     private init() {
         let c = URLSessionConfiguration.default
@@ -86,7 +86,7 @@ final class Net: @unchecked Sendable {
 enum Keys {
     private static let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "messagesreader", kSecAttrAccount as String: "server"]
     static func load() -> Server? {
-        var r: AnyObject?
+        var r: AnyObject? = nil
         guard SecItemCopyMatching(q.merging([kSecReturnData as String: true]) { $1 } as CFDictionary, &r) == errSecSuccess, let d = r as? Data else { return nil }
         return try? JSONDecoder().decode(Server.self, from: d)
     }

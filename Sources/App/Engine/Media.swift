@@ -67,7 +67,7 @@ actor Media {
 struct AvatarView: View {
     let a: Avatar, size: CGFloat
     @Environment(\.displayScale) private var scale
-    @State private var image: UIImage?
+    @State private var image: UIImage? = nil
     var body: some View {
         ZStack {
             if let i = image ?? (a.p.isEmpty ? nil : Media.shared.ready(a.p, size * scale)) { Image(uiImage: i).resizable().scaledToFill().frame(width: size, height: size).clipShape(.circle) } else { Initials(a: a, size: size) }

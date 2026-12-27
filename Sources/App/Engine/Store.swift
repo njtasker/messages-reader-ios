@@ -12,13 +12,13 @@ import WidgetKit
     var link = Link.checking
     var list = ListData()
     var look = Look()
-    var last: Date?                         // when the computer last answered
+    var last: Date? = nil                         // when the computer last answered
     var sync = SyncInfo()
     var changed: [String: Int] = [:]        // conversation file → goes up when it changes (or its draft, or the settings)
     var again = false                       // disconnected by the computer
-    var toast: Toast?
+    var toast: Toast? = nil
     var path: [Place] = []                  // what's open
-    var ways: [String: Bool]?
+    var ways: [String: Bool]? = nil
 
     struct SyncInfo: Equatable { var at: Date?, running = true, laptop = false }
     struct Toast: Equatable { var text: String, id = UUID() }
@@ -178,7 +178,7 @@ import WidgetKit
     func disconnect() async { _ = try? await Net.shared.post("/api/unpair", [:], timeout: 8); await forget(again: false) }
 }
 
-struct Place: Hashable { var file: String, at: Int?; var id = UUID() }
+struct Place: Hashable { var file: String, at: Int? = nil; var id = UUID() }
 
 /// This phone's own choices.
 @MainActor @Observable final class Prefs {

@@ -36,7 +36,7 @@ extension Store {
 @MainActor @Observable final class Lock {
     static let shared = Lock()
     private(set) var locked = Prefs.shared.lock
-    private var left: Date?
+    private var left: Date? = nil
     private var asking = false
     func away() { left = Date() }
     func back() { if Prefs.shared.lock, let l = left, Date().timeIntervalSince(l) > 60 { locked = true }; left = nil; if locked { ask() } }

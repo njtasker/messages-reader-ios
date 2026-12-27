@@ -9,7 +9,7 @@ import AVFoundation
     private(set) var busy = false
     private(set) var at = 0.0
     private(set) var length = 0.0
-    private var player: AVAudioPlayer?
+    private var player: AVAudioPlayer? = nil
     private var tick: Task<Void, Never>?
     private var wants: [String: Double] = [:]
     static let rates = [1.0, 1.25, 1.5, 2.0]
@@ -55,7 +55,7 @@ actor Waves {
         let r = Self.read(u, bars); all[f] = r; return r
     }
     private static func read(_ u: URL, _ bars: Int) -> [Float] {
-        var url = u, temp: URL?
+        var url = u, temp: URL? = nil
         if (try? AVAudioFile(forReading: u)) == nil, let d = try? Data(contentsOf: u), let c = OggOpus.toCaf(d) { let t = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".caf"); try? c.write(to: t); url = t; temp = t }
         defer { if let temp { try? FileManager.default.removeItem(at: temp) } }
         guard let f = try? AVAudioFile(forReading: url), f.length > 0, f.length < 48_000 * 60 * 20 else { return [] }

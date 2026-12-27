@@ -167,7 +167,7 @@ struct QuoteView: View {
 struct Thumb: View {
     let name: String, side: CGFloat
     @Environment(\.displayScale) private var scale
-    @State private var i: UIImage?
+    @State private var i: UIImage? = nil
     var body: some View { ZStack { Theme.card; if let i = i ?? Media.shared.ready(name, 320) { Image(uiImage: i).resizable().scaledToFill() } }.frame(width: side, height: side).clipShape(.rect(cornerRadius: side * 0.2)).task { i = await Media.shared.image(name, 320) } }
 }
 
@@ -231,7 +231,7 @@ struct AttView: View {
 
 struct FileView<C: View>: View {
     let a: Att, chip: C
-    @State private var url: URL?
+    @State private var url: URL? = nil
     @State private var busy = false
     var body: some View {
         Button { busy = true; Task { do { let u = try await Media.shared.file(a.f), n = FileManager.default.temporaryDirectory.appendingPathComponent((a.f as NSString).lastPathComponent); try? FileManager.default.removeItem(at: n); try FileManager.default.copyItem(at: u, to: n); url = n } catch { Store.shared.say(error.localizedDescription) }; busy = false } } label: { chip.overlay(alignment: .trailing) { if busy { ProgressView().padding(.trailing, 10) } } }
@@ -242,7 +242,7 @@ struct FileView<C: View>: View {
 struct PhotoView: View {
     let a: Att, video: Bool, most: CGSize
     @Environment(\.displayScale) private var scale
-    @State private var image: UIImage?
+    @State private var image: UIImage? = nil
     @State private var gone = false
     @State private var tries = 0
     private var side: CGFloat { max(most.width, most.height) * scale }
@@ -264,7 +264,7 @@ struct PhotoView: View {
 }
 struct Moving: View { let name: String; @State private var url: URL?; var body: some View { ZStack { if let url { MovingImage(url: url) } else { ProgressView() } }.task { url = try? await Media.shared.file(name) } } }
 struct Sticker: View {
-    let a: Att; @State private var i: UIImage?
+    let a: Att; @State private var i: UIImage? = nil
     var body: some View { Group { if a.f.lowercased().hasSuffix(".gif") { Moving(name: a.f) } else if let i = i ?? Media.shared.ready(a.f, 480) { Image(uiImage: i).resizable().scaledToFit() } else { Color.clear } }.frame(width: 150, height: 150).accessibilityLabel(a.d).task { i = await Media.shared.image(a.f, 480) } }
 }
 

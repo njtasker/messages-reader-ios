@@ -8,7 +8,7 @@ private struct Bar: ViewModifier {
 extension View { func bar(_ title: String) -> some View { modifier(Bar(title: title)) } }
 
 struct BigButton: View {
-    let t: String; var icon: String?, busy = false, act: () -> Void
+    let t: String; var icon: String? = nil, busy = false, act: () -> Void
     var body: some View { Button(action: act) { HStack(spacing: 8) { if busy { ProgressView().tint(.white) } else if let icon { Image(systemName: icon) }; Text(t) }.font(.headline).frame(maxWidth: .infinity, minHeight: 34) }.buttonStyle(.glassProminent).tint(Theme.solid).disabled(busy) }
 }
 

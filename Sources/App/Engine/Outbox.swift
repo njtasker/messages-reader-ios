@@ -3,13 +3,13 @@ import SwiftUI
 /// Something you've sent from here that hasn't shown up in the conversation yet.
 struct Out: Codable, Identifiable, Equatable {
     var id = Outbox.newID(), batch = "", file = "", app = "", text = "", md = false
-    var reply: Point?, replyWho = "", replyWords = "", ref: String?
+    var reply: Point? = nil, replyWho = "", replyWords = "", ref: String? = nil
     var at = Date().timeIntervalSince1970 * 1000, since = Date().timeIntervalSince1970 * 1000, ended = 0.0, n0 = 0
     var state = "waiting", why = "", known = false, asked = false, lost = false
 }
 
 /// The message box's words for one conversation.
-struct Typed: Codable, Equatable { var t = "", re: ReplyTo?, way: String? }
+struct Typed: Codable, Equatable { var t = "", re: ReplyTo? = nil, way: String? = nil }
 struct ReplyTo: Codable, Equatable { var to: Point, who: String, words: String, way: String, i: Int }
 
 /// Writing. The phone never sends anything itself: it asks Messages on the computer, with an id for each message. The computer

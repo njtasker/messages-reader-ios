@@ -7,7 +7,7 @@ struct ListScreen: View {
     @State private var asked = ""
     @State private var settings = false
     @State private var hiddenOpen = false
-    @State private var details: ConvRow?
+    @State private var details: ConvRow? = nil
     private var searching: Bool { !q.trimmingCharacters(in: .whitespaces).isEmpty }
 
     var body: some View {

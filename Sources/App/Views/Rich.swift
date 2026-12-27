@@ -9,7 +9,7 @@ enum Theme {
 /// The words of a message, with their formatting.
 struct RichView: View {
     let blocks: [Block], size: CGFloat, color: Color
-    var link: Color = .accentColor, spacing: CGFloat = 0.32, tail: Text?
+    var link: Color = .accentColor, spacing: CGFloat = 0.32, tail: Text? = nil
     @Binding var shown: Bool        // spoilers
     var body: some View {
         VStack(alignment: .leading, spacing: size * 0.22) {
@@ -35,7 +35,7 @@ struct RichView: View {
 /// One paragraph: styled words, links, mentions and Discord's own emoji.
 struct Words: View {
     let runs: [Run], size: CGFloat
-    var weight: Font.Weight = .regular, color: Color = Theme.text, link: Color = .accentColor, shown = false, tail: Text?
+    var weight: Font.Weight = .regular, color: Color = Theme.text, link: Color = .accentColor, shown = false, tail: Text? = nil
     @State private var pictures: [String: UIImage] = [:]
     var body: some View {
         text.task(id: runs.compactMap(\.e)) { for e in Set(runs.compactMap(\.e)) where pictures[e] == nil { if let i = await Media.shared.image(e, 128) { pictures[e] = i } } }
@@ -72,7 +72,7 @@ struct Words: View {
 /// A line of plain words with emoji pictures: previews and quotes.
 struct Line: View {
     let runs: [Run], size: CGFloat
-    var color: Color = Theme.dim, lead: Text?
+    var color: Color = Theme.dim, lead: Text? = nil
     var body: some View { if let lead { Text("\(lead) \(Text(plain))").font(.system(size: size)).foregroundStyle(color) } else if runs.contains(where: { $0.e != nil }) { Words(runs: runs, size: size, color: color) } else { Text(plain).font(.system(size: size)).foregroundStyle(color) } }
     private var plain: String { runs.map(\.t).joined() }
 }
@@ -80,7 +80,7 @@ struct Line: View {
 /// A reaction's emoji: the phone's own, or Discord's picture.
 struct EmojiView: View {
     let e: String, img: String, size: CGFloat
-    @State private var ui: UIImage?
+    @State private var ui: UIImage? = nil
     var body: some View {
         if img.isEmpty { Text(e).font(.system(size: size)) } else {
             Group { if let i = ui ?? Media.shared.ready(img, 128) { Image(uiImage: i).resizable().scaledToFit() } else { Color.clear } }.frame(width: size * 1.15, height: size * 1.15).task { ui = await Media.shared.image(img, 128) }.accessibilityLabel(e)

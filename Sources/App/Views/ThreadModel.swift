@@ -3,19 +3,19 @@ import SwiftUI
 /// One open conversation.
 @MainActor @Observable final class ThreadModel {
     let file: String
-    var info: OpenInfo?
+    var info: OpenInfo? = nil
     var rows: [Row] = []                 // oldest first
     var far = false
     var atEnd = true
     var day = ""
     var dayOn = false
-    var flash: String?
+    var flash: String? = nil
     var busy = false
-    var held: Held?                      // the message whose menu is open
-    var sheet: Sheet?
-    var review: Reviewing?
-    var viewer: Viewing?
-    @ObservationIgnored weak var list: ThreadListView?
+    var held: Held? = nil                      // the message whose menu is open
+    var sheet: Sheet? = nil
+    var review: Reviewing? = nil
+    var viewer: Viewing? = nil
+    @ObservationIgnored weak var list: ThreadListView? = nil
     @ObservationIgnored private var from = 0
     @ObservationIgnored private var count = 0
     @ObservationIgnored private var new = -1

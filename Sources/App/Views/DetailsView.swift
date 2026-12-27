@@ -3,7 +3,7 @@ import Charts
 
 struct DetailsView: View {
     let file: String, jump: (Int) -> Void
-    @State private var d: Details?
+    @State private var d: Details? = nil
     @State private var noting = false
     @Environment(\.openURL) private var open
     var body: some View {
@@ -57,7 +57,7 @@ struct NoteRow: View {
 struct GalleryView: View {
     let file: String, jump: (Int) -> Void
     @State private var l: [Pic] = []
-    @State private var view: ThreadModel.Viewing?
+    @State private var view: ThreadModel.Viewing? = nil
     var body: some View {
         ScrollView { LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 2)], spacing: 2) { ForEach(l) { p in
             Color.clear.aspectRatio(1, contentMode: .fit).overlay { Tile(p: p) }.clipped().contentShape(.rect).onTapGesture { let r = Array(l.reversed()); view = .init(pics: r, at: r.firstIndex(of: p) ?? 0) }.accessibilityLabel("\(p.v == 1 ? "Video" : "Photo") from \(p.who), \(p.t)").accessibilityAddTraits(.isButton).accessibilityIdentifier("tile")
@@ -67,7 +67,7 @@ struct GalleryView: View {
     }
 }
 struct Tile: View {
-    let p: Pic; @State private var i: UIImage?
+    let p: Pic; @State private var i: UIImage? = nil
     var body: some View { ZStack { Theme.card; if let i = i ?? Media.shared.ready(p.f, p.v == 1 ? 1 : 320) { Image(uiImage: i).resizable().scaledToFill() }; if p.v == 1 { Image(systemName: "play.fill").foregroundStyle(.white).shadow(radius: 3) } }.task { i = p.v == 1 ? await Media.shared.still(p.f) : await Media.shared.image(p.f, 320) } }
 }
 struct LinksView: View {
@@ -83,7 +83,7 @@ struct LinksView: View {
 
 struct ActivityView: View {
     let file: String
-    @State private var a: Activity?
+    @State private var a: Activity? = nil
     @State private var scroll = Date()
     private struct Bar: Identifiable { var d: Date, who: String, n: Int; var id: String { who + d.description } }
     private var bars: [Bar] { (a?.months ?? []).flatMap { m -> [Bar] in let p = m.m.split(separator: "-").compactMap { Int($0) }; guard p.count == 2, let d = Calendar.current.date(from: DateComponents(year: p[0], month: p[1])) else { return [] }; return [Bar(d: d, who: "You", n: m.me), Bar(d: d, who: a?.them_ ?? "Them", n: m.them)] } }

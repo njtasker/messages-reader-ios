@@ -7,7 +7,7 @@ struct ConnectView: View {
     @State private var why = ""
     @State private var busy = false
     @State private var scan = false
-    @FocusState private var on: Int?
+    @FocusState private var on: Int? = nil
     private var digits: String { String(code.filter(\.isNumber).prefix(8)) }
     private var name: String { UIDevice.current.model + " app" }
     var body: some View {
@@ -29,7 +29,7 @@ struct ConnectView: View {
                 Text("Tailscale needs to be on, on this phone and on the computer. Your messages go straight between the two, and nowhere else.").font(.footnote).foregroundStyle(Theme.dim)
             }.padding(.horizontal, 24).padding(.bottom, 40)
         }.scrollDismissesKeyboard(.interactively).background(Color(.systemBackground))
-        .sheet(isPresented: $scan) { Scanner { t in scan = false; if let u = URL(string: t), let h = u.host(), h.hasSuffix(".ts.net") { address = "https://" + h + (u.port.map { ":\($0)" } ?? ""); on = 2 } else { why = "That code isn’t from Messages Phone." } }.ignoresSafeArea() }
+        .sheet(isPresented: $scan) { CodeScanner { t in scan = false; if let u = URL(string: t), let h = u.host(), h.hasSuffix(".ts.net") { address = "https://" + h + (u.port.map { ":\($0)" } ?? ""); on = 2 } else { why = "That code isn’t from Messages Phone." } }.ignoresSafeArea() }
         .onChange(of: digits) { _, d in if d.count == 8, !address.isEmpty, !busy { go() } }
     }
     private func go() {
@@ -38,7 +38,7 @@ struct ConnectView: View {
     }
 }
 
-struct Scanner: UIViewControllerRepresentable {
+struct CodeScanner: UIViewControllerRepresentable {
     let found: (String) -> Void
     func makeUIViewController(context: Context) -> DataScannerViewController { let v = DataScannerViewController(recognizedDataTypes: [.barcode(symbologies: [.qr])], isHighlightingEnabled: true); v.delegate = context.coordinator; return v }
     func updateUIViewController(_ v: DataScannerViewController, context: Context) { try? v.startScanning() }

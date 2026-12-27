@@ -18,8 +18,8 @@ struct ThreadList: UIViewRepresentable {
 @MainActor final class ThreadListView: UIView, UICollectionViewDelegate, UIGestureRecognizerDelegate {
     let model: ThreadModel
     private var cv: UICollectionView!, data: UICollectionViewDiffableDataSource<Int, String>!
-    private var byID: [String: Row] = [:], order: [String] = [], style = RowStyle(), flash: String?
-    private(set) var insets: EdgeInsets?
+    private var byID: [String: Row] = [:], order: [String] = [], style = RowStyle(), flash: String? = nil
+    private(set) var insets: EdgeInsets? = nil
     private var swipe: (cell: UICollectionViewCell, row: Row, on: Bool)?, icon = UIImageView(image: UIImage(systemName: "arrowshape.turn.up.left.fill"))
     private var dayTask: Task<Void, Never>?, laidOut: CGFloat = 0
 
