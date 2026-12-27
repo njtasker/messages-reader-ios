@@ -36,7 +36,7 @@ struct ReviewView: View {
             if x.quick { Button { answer(.draft) } label: { Text(x.hasDraft ? "Add to the draft" : "Add to a draft").frame(maxWidth: .infinity, minHeight: 30) }.buttonStyle(.glass) }
             Button { answer(.no) } label: { Text(x.quick ? "Cancel" : "Keep editing").frame(maxWidth: .infinity, minHeight: 30) }.buttonStyle(.glass)
         }
-        .padding(22).fitted()
+        .padding(22).fitted().presentationBackground(Color(.systemBackground))
         .onDisappear { answer(.no) }
         .task { left = x.r.wait; while left > 0 { try? await Task.sleep(for: .seconds(1)); if Task.isCancelled { return }; withAnimation { left -= 1 } } }
     }

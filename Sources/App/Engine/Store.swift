@@ -228,5 +228,5 @@ struct Place: Hashable { var file: String, at: Int? = nil, q: String? = nil; var
         WidgetCenter.shared.reloadAllTimelines()
         Testing.note("handout \(Shared.folder?.path ?? "none") \((try? FileManager.default.contentsOfDirectory(atPath: Shared.folder?.path ?? "")) ?? [])")
     }
-    func clear() { UIApplication.shared.shortcutItems = []; indexed = []; Spotlight.clear(); if let u = Shared.folder, let l = try? FileManager.default.contentsOfDirectory(at: u, includingPropertiesForKeys: nil) { for f in l where !f.hasDirectoryPath { try? FileManager.default.removeItem(at: f) } }; WidgetCenter.shared.reloadAllTimelines() }
+    func clear() { UIApplication.shared.shortcutItems = []; indexed = []; Spotlight.clear(); if let u = Shared.folder, let l = try? FileManager.default.contentsOfDirectory(at: u, includingPropertiesForKeys: nil) { for f in l where f.lastPathComponent.hasPrefix("av-") || ["widget.json", "people.json", "inbox.json"].contains(f.lastPathComponent) { try? FileManager.default.removeItem(at: f) } }; WidgetCenter.shared.reloadAllTimelines() }
 }

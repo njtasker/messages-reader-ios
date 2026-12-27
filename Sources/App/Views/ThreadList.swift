@@ -195,10 +195,9 @@ final class RowLayout: UICollectionViewLayout {
     override func shouldInvalidateLayout(forBoundsChange b: CGRect) -> Bool { b.width != width }
     override func shouldInvalidateLayout(forPreferredLayoutAttributes p: UICollectionViewLayoutAttributes, withOriginalAttributes o: UICollectionViewLayoutAttributes) -> Bool {
         let k = id(p.indexPath.item), h = p.frame.height.rounded(.up)
-        if let was = known[k], abs(was - h) < 1 { return false }
-        let n = tries[k, default: 0]; tries[k] = n + 1
-        let same = abs(o.frame.height - h) < 1; if n < 6 { known[k] = h }
-        return n < 6 && !same
+        if abs(o.frame.height - h) < 1 { known[k] = h; return false }
+        let n = tries[k, default: 0]; guard n < 8 else { return false }
+        tries[k] = n + 1; known[k] = h; stale = true; return true
     }
     override func invalidationContext(forPreferredLayoutAttributes p: UICollectionViewLayoutAttributes, withOriginalAttributes o: UICollectionViewLayoutAttributes) -> UICollectionViewLayoutInvalidationContext {
         let c = super.invalidationContext(forPreferredLayoutAttributes: p, withOriginalAttributes: o), d = p.frame.height.rounded(.up) - o.frame.height

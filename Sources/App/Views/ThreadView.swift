@@ -10,12 +10,12 @@ struct ThreadView: View {
     var body: some View {
         GeometryReader { g in
             ThreadList(model: m, rows: m.rows, picked: m.picked, style: RowStyle(look: store.look, size: prefs.size, width: g.size.width, group: m.info?.g == 1), insets: g.safeAreaInsets, flash: m.flash).ignoresSafeArea()
-                .overlay { VStack(spacing: 0) { EdgeFade(up: true).frame(height: g.safeAreaInsets.top + 18); Spacer(minLength: 0); EdgeFade(up: false).frame(height: g.safeAreaInsets.bottom + 10) }.ignoresSafeArea() }
+                .overlay { VStack(spacing: 0) { EdgeFade(up: true).frame(height: g.safeAreaInsets.top + 18); Spacer(minLength: 0) }.ignoresSafeArea() }
                 .overlay { if m.rows.isEmpty, m.info != nil { ContentUnavailableView("No messages yet", systemImage: "bubble.left.and.bubble.right") } }
         }
         .background(Color(.systemBackground))
         .overlay(alignment: .top) { if m.dayOn, !m.day.isEmpty { Text(m.day).font(.footnote.weight(.semibold)).padding(.horizontal, 13).padding(.vertical, 6).glassEffect(.regular, in: .capsule).padding(.top, 6).transition(.opacity.combined(with: .move(edge: .top))).allowsHitTesting(false) } }
-        .safeAreaInset(edge: .bottom, spacing: 0) { if m.picked != nil { PickBar(m: m) } else if m.finding != nil { FindBar(m: m) } else { Composer(m: m) } }
+        .safeAreaInset(edge: .bottom, spacing: 0) { Group { if m.picked != nil { PickBar(m: m) } else if m.finding != nil { FindBar(m: m) } else { Composer(m: m) } }.background { EdgeFade(up: false).padding(.top, -22).ignoresSafeArea() } }
         .overlay(alignment: .bottomTrailing) { if m.far { Button { Buzz.tap(); m.list?.toEnd(true) } label: { Image(systemName: "chevron.down").font(.system(size: 17, weight: .semibold)).frame(width: 44, height: 44) }.glassEffect(.regular.interactive(), in: .circle).padding(.trailing, 14).padding(.bottom, 76).transition(.scale.combined(with: .opacity)).accessibilityLabel("Latest messages") } }
         .animation(.snappy(duration: 0.2), value: m.far)
         .overlay { if m.busy && m.rows.isEmpty { ProgressView() } }
@@ -37,8 +37,8 @@ struct ThreadView: View {
         .onChange(of: store.list) { Task { await m.refresh() } }
         .onChange(of: scene) { _, s in if s == .active { store.front(place.file); Task { await m.seen() } } else if s == .background { store.front(nil, on: false) } }
         .onDisappear { m.stop() }
-        .sheet(item: $m.sheet) { s in
-            switch s {
+        .sheet(item: $m.sheet, onDismiss: { m.showing = false; m.sheetGone() }) { s in
+            Group { switch s {
             case .details: DetailsView(file: place.file, jump: { m.sheet = nil; m.jump($0) })
             case .draft: DraftView(m: m)
             case .find: FindView(file: place.file) { m.sheet = nil; m.find($0) }
@@ -47,7 +47,7 @@ struct ThreadView: View {
             case .comment(let i): CommentView(file: place.file, i: i)
             case .emoji(let i): EmojiSheet(file: place.file, i: i) { e in m.sheet = nil; Task { await m.react(i, e) } }
             case .words(let t): WordsView(text: t)
-            }
+            } }.onAppear { m.showing = true }
         }
         .sheet(item: $m.review) { ReviewView(x: $0) }
         .fullScreenCover(item: $m.viewer) { v in ViewerView(pics: v.pics, at: v.at) { i in m.viewer = nil; m.jump(i) } }

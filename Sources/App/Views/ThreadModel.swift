@@ -135,11 +135,21 @@ import SwiftUI
         NotificationCenter.default.post(name: .write, object: file); Task { await refresh() }
     }
 
+    /// A sheet can only open once the last one has really gone.
+    @ObservationIgnored private var gone: (() -> Void)?
+    func sheetGone() { gone?(); gone = nil }
+    @ObservationIgnored var showing = false
+    private func closed() async {
+        guard showing || sheet != nil else { return }
+        await withCheckedContinuation { c in var told = false; let go = { if !told { told = true; c.resume() } }; gone = go; sheet = nil; Task { try? await Task.sleep(for: .seconds(3)); go() } }
+    }
+
     /* ------------------------------------------------------------ sending */
     private func ask(_ texts: [String], way: String, md: Bool, reacts: [(String, Int)], quick: Bool) async -> Answer {
         guard let r: Review = await core.ask("review", f, .of(texts), .str(way), .arr(reacts.map { .obj(["emoji": .str($0.0), "i": .num(Double($0.1))]) }), .bool(md)) else { return .no }
         if !r.long.isEmpty { store.say(r.long); return .no }
         if r.online == 0 && r.cost == 0 { return .send }
+        await closed()
         return await withCheckedContinuation { c in var told = false; review = Reviewing(r: r, only: texts.isEmpty, way: way, quick: quick, hasDraft: info?.draft != nil) { a in if !told { told = true; c.resume(returning: a) } } }
     }
     func send() async {
@@ -150,7 +160,7 @@ import SwiftUI
         Buzz.tap(); await draw(); list?.toEnd(true)
     }
     func sendDraft(_ d: Draft) async {
-        sheet = nil; try? await Task.sleep(for: .milliseconds(450))
+        await closed()
         let rx = d.reacts.filter { $0.can == 1 && $0.done == 0 && $0.i >= 0 }
         guard !d.way.isEmpty || d.msgs.isEmpty, await ask(d.msgs.map(\.raw), way: d.way, md: d.md == 1, reacts: rx.map { ($0.id, $0.i) }, quick: false) == .send else { return }
         for r in rx {      // its reactions go first
