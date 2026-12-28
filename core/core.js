@@ -630,7 +630,7 @@ const Core = (function () {
     const c = named(f); if (!c) return null; const ms = c.messages, asked = [], calls = [], notes = [];
     for (let i = ms.length - 1; i >= 0 && asked.length < 40; i--) {
       const m = ms[i]; if (m.sender === 'Me' && !m.scheduled) break; if (m.sender === 'System' || m.unsent || m.deleted || c._twinSkip.has(m.uid)) continue;
-      const q = (D.plain(c, m).replace(/https?:\/\/\S+/g, '').match(/[^.!?\n…]*[^.!?\n…\s][^.!?\n…]*\?+/g) || []).map((x) => x.trim()); if (q.length) asked.push({ i, key: m.key, who: D.who(c, m.sender), t: q.join(' '), d: [D.day(m.date), D.time(m.time, m.approx)].filter(Boolean).join(' ') });
+      const q = (D.plain(c, m).replace(/https?:\/\/\S+/g, '').match(/[^.!?\n…]*[^.!?\n…\s][^.!?\n…]*[.!?…]*/g) || []).map((x) => x.trim()).filter((x) => /\?/.test(x) || /\b(tell me|let me know|lmk|send me|show me|remind me)\b/i.test(x)); if (q.length) asked.push({ i, key: m.key, who: D.who(c, m.sender), t: q.join(' '), d: [D.day(m.date), D.time(m.time, m.approx)].filter(Boolean).join(' ') });
     }
     for (let i = ms.length - 1; i >= 0 && calls.length < 2 && ms.length - i < 4000; i--) if (ms[i].summary && ms[i].summary.text) calls.push({ i, t: 'Call', d: D.day(ms[i].date), b: text(ms[i].summary.text), was: { group: '', date: ms[i].date || '', time: '', title: '', text: '' } });
     const from = D.addDays(D.today(), -90);
