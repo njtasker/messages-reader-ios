@@ -48,7 +48,6 @@ import WidgetKit
     /// The conversations are there to be asked for.
     @ObservationIgnored private var handed = false
     func ready() async { while !handed, phase != .connect { try? await Task.sleep(for: .milliseconds(15)) } }
-    private var seenLate: Set<String> = []
     private var minute: Task<Void, Never>?
     private let dir: URL = {
         var u = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("messages", isDirectory: true)
@@ -162,7 +161,7 @@ import WidgetKit
         if Task.isCancelled { throw CancellationError() }
         rev = ok ? j.rev : ""
         last = Date(); UserDefaults.standard.set(last!.timeIntervalSince1970, forKey: "last")
-        if link != .ok { link = .ok; Net.shared.works(); Task { await emojiMap() }; Outbox.shared.pump(); Carrier.shared.pump(); Laters.shared.pump(); Keeper.shared.look(); Task { await Reminders.shared.follow() }; for f in seenLate { sayRead(f) }; Task { await sayUnread() } }
+        if link != .ok { link = .ok; Net.shared.works(); Task { await emojiMap() }; Outbox.shared.pump(); Carrier.shared.pump(); Laters.shared.pump(); Keeper.shared.look(); Task { await Reminders.shared.follow() }; Task { await tell() } }
         return ok
     }
     private func update(_ l: [Entry]) async throws -> Bool {
@@ -221,21 +220,32 @@ import WidgetKit
     }
     func seen(_ f: String) async {
         guard let r: ReadState = await Core.shared.ask("seen", .str(f)) else { return }
-        save(r); await redraw(); sayRead(f)
+        save(r); await redraw(); Task { await tell() }
     }
     /// Unread again, from message i on (nil: their last): here, and on every device and in the app it came from.
     func unseen(_ f: String, from i: Int? = nil) async -> Bool {
         guard let r: Unseen = await Core.shared.ask("unseen", .str(f), i.map { .num(Double($0)) } ?? .null) else { say("There’s nothing of theirs to mark as unread"); return false }
-        save(ReadState(read: r.read)); await redraw(); bump(f); await sayUnread(); return true
+        save(ReadState(read: r.read)); await redraw(); bump(f); Task { await tell() }; return true
     }
     private struct Unseen: Codable { var read: [String: String] }
-    private struct Untold: Codable { var f: String, u: JSONValue }
-    /// Tells the computer what was marked unread here; what doesn't get there is told when there's a connection again.
-    private func sayUnread() async {
-        guard let l: [Untold] = await Core.shared.ask("untold") else { return }
-        for x in l { do { try await Net.shared.post("/api/set", ["what": .str("unread"), "file": .str(x.f), "value": x.u]); if let r: ReadState = await Core.shared.ask("told", .str(x.f)) { save(r) } } catch { return } }
+    private struct Untold: Codable, Hashable { var f: String, u: JSONValue? }
+    @ObservationIgnored private var telling = false
+    /// Tells the computer what was read or marked unread here, and keeps trying until it has heard: also after the app was closed (core.js keeps what's untold).
+    private func tell() async {
+        guard !telling else { return }; telling = true; defer { telling = false }
+        var said = Set<Untold>(), tries = 0
+        while !Task.isCancelled, phase == .ready, let all: [Untold] = await Core.shared.ask("untold") {
+            let l = all.filter { !said.contains($0) }; if l.isEmpty { return }
+            var lost = false
+            for x in l {
+                do {
+                    if let u = x.u { try await Net.shared.post("/api/set", ["what": .str("unread"), "file": .str(x.f), "value": u], timeout: 12) } else { try await Net.shared.post("/api/seen", ["file": .str(x.f)], timeout: 12) }
+                    said.insert(x); if x.u != nil, let r: ReadState = await Core.shared.ask("told", .str(x.f)) { save(r) }
+                } catch NetError.said { said.insert(x) } catch { lost = true; break }
+            }
+            if lost { tries += 1; try? await Task.sleep(for: .seconds(min(60, 3 * tries))) } else { tries = 0 }
+        }
     }
-    private func sayRead(_ f: String) { seenLate.remove(f); Task { do { try await Net.shared.post("/api/seen", ["file": .str(f)]) } catch { seenLate.insert(f) } } }
     /// Tells the computer about something you've said about a conversation: whether it needs a reply, or hiding it.
     func set(_ what: String, _ f: String, _ arg: JSONValue) async {
         guard let b: [String: JSONValue] = await Core.shared.ask(what, .str(f), arg) else { return }

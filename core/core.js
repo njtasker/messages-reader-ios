@@ -162,7 +162,8 @@ const Core = (function () {
   function unseen(f, i) { const c = get(f); if (!c) return null; const ms = c.messages, def = defOf(c), u = Reads.from(ms, def, i == null ? Reads.last(ms, def) : i); if (!u) return null; read[f] = '+' + JSON.stringify(u); return { read, u }; }
   /** The computers know of what was marked unread here. */
   function told(f) { if (read[f] && read[f][0] === '+') read[f] = '=' + read[f].slice(1); return { read }; }
-  const untold = () => Object.keys(read).filter((f) => read[f][0] === '+').map((f) => ({ f, u: JSON.parse(read[f].slice(1)) }));
+  /** What the computers haven't heard yet: [{ f, u }]: unread from there on, or read (u: null; as long as nothing newer has come, which hasn't been read). */
+  const untold = () => Object.keys(read).filter((f) => read[f][0] === '+' || (read[f][0] !== '=' && read[f] === JSON.stringify((prefs.unread || {})[f]))).map((f) => ({ f, u: read[f][0] === '+' ? JSON.parse(read[f].slice(1)) : null }));
   /** How long to look at what's unread before it counts as read (ms), or -1: nothing is, or only when you say so. */
   function lookFor(f, own) {
     const c = get(f), u = c && unread(c), how = own || look().reads; if (!u || how === 'hand') return -1; if (how === 'open') return 0;
