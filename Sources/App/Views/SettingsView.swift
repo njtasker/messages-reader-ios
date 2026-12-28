@@ -16,10 +16,10 @@ struct SettingsView: View {
             }
             Section {
                 Toggle("Lock with Face ID", isOn: Binding { prefs.lock } set: { v in if v { Task { if await Lock.turnOn() { prefs.lock = true } } } else { prefs.lock = false } })
-                Toggle("Vibrate", isOn: $prefs.haptics)
-                Toggle("Show previews of links", isOn: $prefs.links)
-                Toggle("Even out voice messages", isOn: $prefs.even)
-                Toggle("Tone and sounds in transcripts", isOn: $prefs.tones)
+                Toggle("Vibrate", isOn: $prefs.haptics).tint(Theme.toggle)
+                Toggle("Show previews of links", isOn: $prefs.links).tint(Theme.toggle)
+                Toggle("Even out voice messages", isOn: $prefs.even).tint(Theme.toggle)
+                Toggle("Tone and sounds in transcripts", isOn: $prefs.tones).tint(Theme.toggle)
             } footer: { Text("When it’s locked, Messages asks again after a minute away, and widgets don’t show what was said. Evening out makes quiet recordings louder. Tone and sounds are the likes of “laughs” and “um”.") }
             Section("Good to know") {
                 tip("arrowshape.turn.up.left", "Swipe a message right to reply")
@@ -120,9 +120,9 @@ struct StorageView: View {
                 }.padding(.vertical, 6).accessibilityElement(children: .combine).accessibilityIdentifier("storage-state")
             } footer: { Text("Every message is always here, whatever the limit. This is for photos, videos and recordings.") }
             Section {
-                Toggle("Download on Wi-Fi", isOn: $prefs.auto)
+                Toggle("Download on Wi-Fi", isOn: $prefs.auto).tint(Theme.toggle)
                 Picker("Use up to", selection: $prefs.limit) { ForEach(Self.limits, id: \.self) { Text(size(Int64($0 * 1_000_000_000))).tag($0) }; Text("As much as it needs").tag(0.0) }
-                Toggle("Videos too", isOn: $prefs.videos)
+                Toggle("Videos too", isOn: $prefs.videos).tint(Theme.toggle)
                 if keeper.left > 0, keeper.state != .going { Button("Download now") { if wire.state.mobile { anyway = true } else { keeper.now() } } }
             } footer: { Text((keeper.whole > 0 ? "Everything together is \(size(keeper.whole)), and this iPhone has \(size(keeper.room)) free. " : "") + "The latest messages and people you only know online come first. It goes on when the app’s closed, and always leaves 3 GB free.") }
             Section {

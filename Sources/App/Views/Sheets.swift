@@ -120,7 +120,7 @@ struct NoteView: View {
     @State private var busy = false
     var body: some View {
         Form {
-            Section { Picker("Group", selection: $group) { ForEach(groups.isEmpty ? ["Notes"] : groups, id: \.self) { Text($0) } }; Toggle("Has a date", isOn: $dated); if dated { DatePicker("Date", selection: $date, displayedComponents: .date) } }
+            Section { Picker("Group", selection: $group) { ForEach(groups.isEmpty ? ["Notes"] : groups, id: \.self) { Text($0) } }; Toggle("Has a date", isOn: $dated).tint(Theme.toggle); if dated { DatePicker("Date", selection: $date, displayedComponents: .date) } }
             Section { TextField("Title (optional)", text: $title); TextField("What happened, or what you think", text: $text, axis: .vertical).lineLimit(6...18) }
             Section { BigButton(t: "Save note", busy: busy) { busy = true; Task { let c = Calendar.current.dateComponents([.year, .month, .day], from: date); if await Saver.go("note", file, ["group": .str(group), "date": .str(dated ? String(format: "%04d-%02d-%02d", c.year ?? 2000, c.month ?? 1, c.day ?? 1) : ""), "title": .str(title), "text": .str(text)], done: "Note saved") { dismiss() }; busy = false } }.disabled((text + title).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) }.listRowBackground(Color.clear).listRowInsets(EdgeInsets())
         }.bar("New note", written: !text.blank || !title.blank).onAppear { group = groups.first { $0.localizedCaseInsensitiveContains("real") || $0.localizedCaseInsensitiveContains("interaction") } ?? groups.first ?? "Notes" }
