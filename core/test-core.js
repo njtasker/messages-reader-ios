@@ -31,6 +31,7 @@ if (!real) {
     ok('on this day', p.length === 2 && p[0].y === 'A year ago' && p[1].y === '3 years ago' && p[0].l[0].f === 'Lena Fischer.md' && p[0].l[0].t === '3 messages' && p[0].p.length === 1 && p[0].p[0].c === 'Lena Fischer.md' && /museum/.test(p[0].l[0].b + p[0].l[0].z));
     ok('every picture', a.length === 12 && a.every((x) => x.c && x.f) && new Set(a.map((x) => x.c)).size > 3 && a.some((x) => /^You to /.test(x.who)) && a.some((x) => / in Tramping Crew$/.test(x.who)), a.length);
     ok('every comment', s.length > 0 && s.every((x) => x.who && x.b && x.z) && b.said === s.length && b.pics === a.length && b.past === 2);
+    { const i = call('info', 'Maya Lindqvist.md', 700); ok('finds a message again', call('whereIs', 'Maya Lindqvist.md', i.key) === 700 && call('whereIs', 'Maya Lindqvist.md', 'nothing') === -1); }
     ok('a birthday tomorrow', [...l.online, ...l.rest].filter((r) => r.b === 2).map((r) => r.f).join() === 'Theo Okafor.md'); }
   { const c = call('draft', 'Maya Lindqvist.md', null).ch; ok('what changed in a draft', c.length === 2 && c[0].some((x) => x.o === '+') && c[0].some((x) => x.o === '-') && c[1].length === 1 && c[1][0].o === '+' && c.every((m) => m.every((x) => x.t && '=+-'.includes(x.o)))); }
   { const map = fs.readFileSync(path.join(__dirname, '../mock/media/emoji-map.json'), 'utf8'), all = (f) => JSON.stringify(call('rows', f, 0, 9999, -1)); const no = all('Maya Lindqvist.md').includes('emoji/twemoji'); call('setEmoji', map); const yes = all('Maya Lindqvist.md');

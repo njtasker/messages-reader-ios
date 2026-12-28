@@ -84,7 +84,7 @@ const Core = (function () {
   function look() {
     const num = (v, d, lo, hi) => Math.max(lo, Math.min(hi, isFinite(+v) && v != null && v !== '' ? +v : d)), hex = (v) => (/^#[0-9a-f]{6}$/i.test(v || '') ? v : '');
     const theirs = ['transcript', 'aligned', 'classic'].includes(prefs.layout) ? prefs.layout : 'transcript';
-    return { layout: layout || theirs, theirs, gap: num(prefs.messageGap, 45, 0, 400), lines: prefs.msgLines === true, lineOpacity: num(prefs.msgLineOpacity, 5, 0, 100), dateLine: num(prefs.dateLineExtra, 7, 0, 100), names: ['two', 'each'].includes(prefs.nameColors) ? prefs.nameColors : 'plain', meName: hex(prefs.meNameColor), themName: hex(prefs.themNameColor), theme: prefs.theme || 'system', rate: num(prefs.voiceRate, 1, 0.5, 3), times: !!prefs.showTimes, myName: myName() };
+    return { layout: layout || theirs, theirs, gap: num(prefs.messageGap, 45, 0, 400), lines: prefs.msgLines === true, lineOpacity: num(prefs.msgLineOpacity, 5, 0, 100), dateLine: num(prefs.dateLineExtra, 7, 0, 100), names: ['two', 'each'].includes(prefs.nameColors) ? prefs.nameColors : 'plain', meName: hex(prefs.meNameColor), themName: hex(prefs.themNameColor), theme: prefs.theme || 'system', rate: num(prefs.voiceRate, 1, 0.5, 3), times: !!prefs.showTimes, links: prefs.linkPreviews !== false, even: prefs.voiceLevel !== false, tones: prefs.trDetail !== false, myName: myName() };
   }
   function load(file, text) {
     let r; try { r = F.parse(text, { myName: prefs.myName || '' }); } catch (_) { return false; }
@@ -343,6 +343,8 @@ const Core = (function () {
   const draftOf = (c) => { const d = drafts.get(stem(c.file)); return d && d.versions.length ? { d, v: d.versions[d.versions.length - 1] } : null; };
   const held = (c) => { const x = draftOf(c); return x ? (x.v.reacts || []).map((r) => ({ emoji: F.canonEmoji(r.emoji), ref: r.ref, m: Drafts.findRef(c.messages, r.ref, plainRef(c), true) })) : []; };
   /** Everything about one message: what can be done with it, and what's known about it. */
+  /** Where a message is now, by what it's called. */
+  const whereIs = (f, key) => { const c = named(f); return c ? c.messages.findIndex((m) => m.key === key) : -1; };
   function info(f, i) {
     const c = named(f), m = c && c.messages[i]; if (!m) return null;
     const w = canReact(c, m), mine = m.reactions.filter((r) => r.by === 'Me').map((r) => r.emoji), inDraft = held(c).filter((x) => x.m === m).map((x) => x.emoji), any = !!way(c);
@@ -616,7 +618,7 @@ const Core = (function () {
   }
   const people = () => S.convs.filter((c) => c.messages.length && !hidden(c)).sort(newest).map((c) => ({ f: c.file, n: D.nameOf(c), a: avatarOf(c), w: way(c) ? 1 : 0, k: [c.meta.nickname, c.meta.first_name, c.meta.surname].filter(Boolean).join(' ') }));
 
-  const api = { setPrefs, setLayout, look, load, drop, loadDraft, dropDraft, ready, setSend, setRead, setEmoji, list, seen, tidyRead, replyMenu, mark, hide, open, newAt, rows, shown, onDate, days, info, emojis, oneEmoji, review, settle, pending, search, find, filters, copy, details, pics, links, files, media, activity, draft, excerpt, escapeMd, ref, widget, people, past, comments, browse };
+  const api = { setPrefs, setLayout, look, load, drop, loadDraft, dropDraft, ready, setSend, setRead, setEmoji, list, seen, tidyRead, replyMenu, mark, hide, open, newAt, rows, shown, onDate, days, info, emojis, oneEmoji, review, settle, pending, search, find, filters, copy, details, pics, links, files, media, activity, draft, excerpt, escapeMd, ref, widget, people, past, comments, browse, whereIs };
   /** The one way in for Swift: a name and its arguments as JSON. → JSON */
   function call(name, args) { const r = api[name].apply(null, args ? JSON.parse(args) : []); return r === undefined ? 'null' : JSON.stringify(r); }
   return Object.assign({ call, blocksOf }, api);

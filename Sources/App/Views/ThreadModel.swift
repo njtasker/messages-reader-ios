@@ -42,7 +42,7 @@ import SwiftUI
     private var spots: [String: Spot] { get { UserDefaults.standard.data(forKey: "spots").flatMap { try? JSONDecoder().decode([String: Spot].self, from: $0) } ?? [:] } set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: "spots") } }
     struct Finding: Equatable { var q: String, name = "", hits: [Hit], at: Int }
     struct Held: Equatable { var row: Row, frame: CGRect, info: Info? }
-    enum Sheet: Identifiable { case details, photos, draft, find, date, info(Info), comment(Info), emoji(Info), words(String), share(String), file(URL); var id: String { switch self { case .details: "details"; case .photos: "photos"; case .draft: "draft"; case .find: "find"; case .date: "date"; case .info(let i): "i" + i.id; case .comment(let i): "c" + i.id; case .emoji(let i): "e" + i.id; case .words: "words"; case .share: "share"; case .file: "file" } } }
+    enum Sheet: Identifiable { case details, photos, draft, find, date, info(Info), comment(Info), emoji(Info), remind(Info?), words(String), share(String), file(URL); var id: String { switch self { case .details: "details"; case .photos: "photos"; case .draft: "draft"; case .find: "find"; case .date: "date"; case .info(let i): "i" + i.id; case .comment(let i): "c" + i.id; case .emoji(let i): "e" + i.id; case .remind: "remind"; case .words: "words"; case .share: "share"; case .file: "file" } } }
     struct Reviewing: Identifiable { let id = UUID(); var r: Review, only: Bool, way: String, quick: Bool, hasDraft: Bool, done: (Answer) -> Void }
     enum Answer { case send, draft, no }
     struct Viewing: Identifiable { let id = UUID(); var pics: [Pic], at: Int }

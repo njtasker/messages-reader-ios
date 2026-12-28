@@ -22,6 +22,7 @@ struct ThreadView: View {
                     Button("Go to a date", systemImage: "calendar") { m.sheet = .date }
                     Button("Photos and videos", systemImage: "photo.on.rectangle") { Task { if let l: [Pic] = await Core.shared.ask("pics", .str(place.file)), !l.isEmpty { m.sheet = .photos } else { store.say("No photos yet") } } }
                     Button("Details and notes", systemImage: "person.text.rectangle") { m.sheet = .details }
+                    Button("Remind me…", systemImage: "alarm") { m.sheet = .remind(nil) }
                     Button("Reading mode", systemImage: "book") { m.read(true) }
                     Menu("Share a copy, with notes", systemImage: "square.and.arrow.up") { Button("The last 30 days") { m.shareCopy(30) }; Button("The last 6 months") { m.shareCopy(182) }; Button("Everything") { m.shareCopy(0) } }
                 } label: { Image(systemName: "ellipsis") }.accessibilityLabel("More")
@@ -43,6 +44,7 @@ struct ThreadView: View {
             case .info(let i): InfoView(i: i)
             case .comment(let i): CommentView(file: place.file, i: i)
             case .emoji(let i): EmojiSheet(file: place.file, i: i) { e in m.sheet = nil; Task { await m.react(i, e) } }
+            case .remind(let i): RemindView(file: place.file, name: m.info?.n ?? "", key: i?.key ?? "", words: i?.words ?? "")
             case .words(let t): WordsView(text: t)
             case .file(let u): ShareSheet(items: [u]).presentationDetents([.medium, .large])
             case .share(let t): ShareSheet(items: [t]).presentationDetents([.medium, .large])
@@ -230,6 +232,7 @@ struct MessageMenu: View {
         if let u = x.links.first { l.append(Item(t: "Copy link", icon: "link") { UIPasteboard.general.string = u; Store.shared.say("Copied") }) }
         if Foreign.is(x.text) { l.append(Item(t: "Translate", icon: "translate") { m.foreign = x.text }) }
         if x.comment == 1 { l.append(Item(t: "Comment", icon: "text.bubble") { m.sheet = .comment(x) }) }
+        if x.me == 0, held.row.k == "m" { l.append(Item(t: "Remind me", icon: "alarm") { m.sheet = .remind(x) }) }
         if let i = held.row.i, held.row.k == "m" { l.append(Item(t: "Select more", icon: "checkmark.circle") { withAnimation(.snappy) { m.picked = [i] } }) }
         l.append(Item(t: "Info", icon: "info.circle") { m.sheet = .info(x) })
         return l

@@ -256,6 +256,12 @@ final class AppTests: XCTestCase {
         app.descendants(matching: .any)["browse-pics"].firstMatch.tap(); await rest(2); shot("64-pics"); app.descendants(matching: .any)["tile"].firstMatch.tap(); await rest(2); shot("64-pic"); app.buttons["More"].firstMatch.tap(); let go = app.buttons["Go to the message"].firstMatch; XCTAssertTrue(go.waitForExistence(timeout: 5)); go.tap()
         XCTAssertTrue(app.collectionViews["thread"].waitForExistence(timeout: 8)); await rest(1.5); shot("64-gone-there")
     }
+    /// A reminder to get back to someone comes from iOS itself, and tapping it goes to the message it's about.
+    @MainActor func test45Remind() async throws {
+        let board = XCUIApplication(bundleIdentifier: "com.apple.springboard"); start(); open("Aroha Ngata"); await rest(1.5); let t = message("I also washed it"); XCTAssertTrue(t.waitForExistence(timeout: 5)); t.press(forDuration: 0.6); await rest(); shot("65-menu"); app.buttons["Remind me"].firstMatch.tap(); await rest(1.2); shot("65-remind")
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'In a moment'")).firstMatch.tap(); let ok = board.buttons["Allow"].firstMatch; if ok.waitForExistence(timeout: 6) { ok.tap() }; XCTAssertTrue(has("Reminder set", 5)); shot("65-set"); app.navigationBars.buttons.element(boundBy: 0).tap(); await rest(); shot("65-list"); XCUIDevice.shared.press(.home)
+        let n = board.otherElements["NotificationShortLookView"].firstMatch; XCTAssertTrue(n.waitForExistence(timeout: 25)); board.screenshot(); shot("65-notification"); n.tap(); XCTAssertTrue(app.collectionViews["thread"].waitForExistence(timeout: 12)); XCTAssertTrue(message("I also washed it").waitForExistence(timeout: 5)); await rest(); shot("65-tapped")
+    }
     /// Searching also looks in your own notes about people.
     @MainActor func test28Notes() async throws {
         start(); XCTAssertTrue(chat("Dad").waitForExistence(timeout: 20)); let s = app.searchFields.firstMatch; s.tap(); s.typeText("calls run"); let h = app.buttons["note-hit"].firstMatch; XCTAssertTrue(h.waitForExistence(timeout: 10)); shot("46-notes"); h.tap()

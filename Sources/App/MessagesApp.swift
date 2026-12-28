@@ -39,7 +39,7 @@ struct Raised: UIViewRepresentable {
 
 /// Holding the app's icon: the people you'd most likely want next.
 final class IconMenu: NSObject, UIApplicationDelegate {
-    func application(_ a: UIApplication, didFinishLaunchingWithOptions o: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool { Fetcher.shared.wake(); return true }
+    func application(_ a: UIApplication, didFinishLaunchingWithOptions o: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool { Fetcher.shared.wake(); Reminders.shared.wake(); return true }
     /// Pictures that came while the app was closed.
     func application(_ a: UIApplication, handleEventsForBackgroundURLSession id: String, completionHandler done: @escaping () -> Void) { Fetcher.over = done; Fetcher.shared.wake(); Task { await Store.shared.start(); await Keeper.shared.run() } }
     func application(_ a: UIApplication, configurationForConnecting s: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {

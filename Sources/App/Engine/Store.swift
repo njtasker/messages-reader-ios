@@ -221,7 +221,7 @@ import WidgetKit
         try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil).forEach { try? FileManager.default.removeItem(at: $0) }
         tags = [:]; rev = ""; handed = false; list = ListData(); path = []; changed = [:]; last = nil; ways = nil; link = .checking
         for k in ["read", "last", "typed", "out", "sizes", "spots", "can"] { UserDefaults.standard.removeObject(forKey: k) }
-        Outbox.shared.clear(); await Keeper.shared.forget(); await Media.shared.empty(); Meter.shared.forget(); Handout.shared.clear(); Net.shared.set(nil)
+        Outbox.shared.clear(); await Keeper.shared.forget(); await Media.shared.empty(); Meter.shared.forget(); Reminders.shared.forget(); Handout.shared.clear(); Net.shared.set(nil)
         self.again = again; phase = .connect
     }
     func disconnect() async { _ = try? await Net.shared.post("/api/unpair", [:], timeout: 8); await forget(again: false) }
@@ -250,13 +250,17 @@ struct Place: Hashable { var file: String, at: Int? = nil, q: String? = nil; var
 
     var lock: Bool { didSet { d.set(lock, forKey: "lock"); Task { await Handout.shared.write() } } }
     var haptics: Bool { didSet { d.set(haptics, forKey: "haptics") } }
+    /// These follow the computer until they're set differently here (nil: as there), and again once they're set the same.
+    private var links1: Bool? { didSet { d.set(links1, forKey: "links") } }
+    private var even1: Bool? { didSet { d.set(even1, forKey: "even") } }
+    private var tones1: Bool? { didSet { d.set(tones1, forKey: "tones") } }
     /// Links show their page's title and picture.
-    var links: Bool { didSet { d.set(links, forKey: "links"); Store.shared.bump("*") } }
+    var links: Bool { get { links1 ?? Store.shared.theirs.links } set { links1 = newValue == Store.shared.theirs.links ? nil : newValue; Store.shared.bump("*") } }
     /// Quiet voice messages louder, loud ones quieter.
-    var even: Bool { didSet { d.set(even, forKey: "even") } }
-    var rate: Double { didSet { d.set(rate, forKey: "rate") } }
+    var even: Bool { get { even1 ?? Store.shared.theirs.even } set { even1 = newValue == Store.shared.theirs.even ? nil : newValue } }
     /// [laughs] and {um} in what's said in recordings.
-    var tones: Bool { didSet { d.set(tones, forKey: "tones") } }
+    var tones: Bool { get { tones1 ?? Store.shared.theirs.tones } set { tones1 = newValue == Store.shared.theirs.tones ? nil : newValue } }
+    var rate: Double { didSet { d.set(rate, forKey: "rate") } }
 
     /// Fetches everything there's room for, on Wi-Fi; how much that may be, in GB (0: all of it); videos too.
     var auto: Bool { didSet { d.set(auto, forKey: "auto") } }
@@ -267,8 +271,7 @@ struct Place: Hashable { var file: String, at: Int? = nil, q: String? = nil; var
     private init() {
         size = d.object(forKey: "size") as? Double ?? 17; layout = d.string(forKey: "layout") ?? ""; theme = d.string(forKey: "theme") ?? ""
         lines = d.string(forKey: "lines") ?? ""; lineOpacity = d.object(forKey: "lineOpacity") as? Double ?? -1; gap = d.object(forKey: "gap") as? Double ?? -1; names = d.string(forKey: "names") ?? ""; grey = d.bool(forKey: "grey")
-        lock = d.bool(forKey: "lock"); haptics = d.object(forKey: "haptics") as? Bool ?? true; rate = d.double(forKey: "rate"); even = d.object(forKey: "even") as? Bool ?? true; links = d.object(forKey: "links") as? Bool ?? true
-        tones = d.object(forKey: "tones") as? Bool ?? true
+        lock = d.bool(forKey: "lock"); haptics = d.object(forKey: "haptics") as? Bool ?? true; rate = d.double(forKey: "rate"); even1 = d.object(forKey: "even") as? Bool; links1 = d.object(forKey: "links") as? Bool; tones1 = d.object(forKey: "tones") as? Bool
         auto = d.object(forKey: "auto") as? Bool ?? true; limit = d.object(forKey: "limit") as? Double ?? 10; videos = d.object(forKey: "videos") as? Bool ?? true; mobile = d.string(forKey: "mobile") ?? "small"
     }
 }

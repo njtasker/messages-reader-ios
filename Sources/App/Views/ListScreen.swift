@@ -8,6 +8,7 @@ struct ListScreen: View {
     @State private var settings = false
     @State private var hiddenOpen = false
     @State private var details: ConvRow? = nil
+    @State private var remind: ConvRow? = nil
     /// The search field is open. With nothing in it yet, there's everything to look through.
     @State private var looking = false
     @State private var browse: Browsing? = nil
@@ -31,6 +32,7 @@ struct ListScreen: View {
         }
         .sheet(isPresented: $settings) { SettingsView() }
         .onChange(of: store.path) { if !store.path.isEmpty { details = nil; settings = false; browse = nil } }
+        .sheet(item: $remind) { r in RemindView(file: r.f, name: r.n) }
         .sheet(item: $browse) { b in NavigationStack { b.view }.presentationDragIndicator(.visible) }
         .sheet(item: $details) { r in DetailsView(file: r.f) { i in details = nil; store.open(r.f, at: i) } }
     }
@@ -43,12 +45,12 @@ struct ListScreen: View {
     }
     private func head(_ t: String) -> some View { Text(t).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.dim).padding(.top, 10).listRowSeparator(.hidden).listRowInsets(EdgeInsets(top: 6, leading: 14, bottom: 4, trailing: 14)).accessibilityAddTraits(.isHeader) }
     private func row(_ r: ConvRow) -> some View {
-        Button { store.path = [Place(file: r.f, at: nil)] } label: { ConvLine(r: r, failed: Outbox.shared.failed(r.f), typed: Outbox.shared[r.f].t) }.buttonStyle(RowPress())
+        Button { store.path = [Place(file: r.f, at: nil)] } label: { ConvLine(r: r, failed: Outbox.shared.failed(r.f), typed: Outbox.shared[r.f].t, remind: Reminders.shared.of(r.f)?.date) }.buttonStyle(RowPress())
             .listRowInsets(EdgeInsets(top: 0, leading: 14, bottom: 0, trailing: 14)).alignmentGuide(.listRowSeparatorLeading) { _ in 72 }
             .accessibilityIdentifier("chat-" + r.f)
             .swipeActions(edge: .leading) { if r.u == 1 { Button("Read", systemImage: "checkmark") { Task { await store.seen(r.f) } }.tint(Theme.solid) } }
             .swipeActions(edge: .trailing, allowsFullSwipe: false) { hide(r) }
-            .contextMenu { RowMenu(r: r) { details = r } }
+            .contextMenu { RowMenu(r: r, remind: { remind = r }) { details = r } }
     }
     private func hide(_ r: ConvRow) -> some View { Button(r.h == 1 ? "Show" : "Hide", systemImage: r.h == 1 ? "eye" : "eye.slash") { Task { await store.set("hide", r.f, r.h == 1 ? .null : .str("active")) } }.tint(.gray) }
 
@@ -77,11 +79,12 @@ struct ListScreen: View {
 struct RowPress: ButtonStyle { func makeBody(configuration c: Configuration) -> some View { c.label.background { if c.isPressed { Theme.card.padding(.horizontal, -14) } } } }
 
 struct RowMenu: View {
-    let r: ConvRow, details: () -> Void
+    let r: ConvRow, remind: () -> Void, details: () -> Void
     private let store = Store.shared
     var body: some View {
         if r.u == 1 { Button("Mark as read", systemImage: "checkmark") { Task { await store.seen(r.f) } } }
         ForEach(r.m ?? []) { i in Button(i.t, systemImage: i.id == "done" ? "checkmark.circle" : i.id == "needs" ? "arrowshape.turn.up.left" : "bell") { Task { await store.set("mark", r.f, .str(i.id)) } } }
+        Button("Remind me…", systemImage: "alarm", action: remind)
         Button("Details and notes", systemImage: "person.text.rectangle", action: details)
         if r.h == 1 { Button("Show in the list", systemImage: "eye") { Task { await store.set("hide", r.f, .null) } } } else {
             Menu("Hide", systemImage: "eye.slash") { Button("Until there’s a new message") { Task { await store.set("hide", r.f, .str("active")) } }; Button("Until I show it again") { Task { await store.set("hide", r.f, .str("manual")) } } }
@@ -114,6 +117,7 @@ struct NudgeCard: View {
 
 struct ConvLine: View {
     let r: ConvRow, failed: Bool, typed: String
+    var remind: Date? = nil
     @ScaledMetric(relativeTo: .body) private var pic = 50.0
     @ScaledMetric(relativeTo: .subheadline) private var words = 15.0
     @Environment(\.dynamicTypeSize) private var type
@@ -125,6 +129,7 @@ struct ConvLine: View {
                 if type.isAccessibilitySize { name.lineLimit(2); HStack(spacing: 6) { when } } else { HStack(alignment: .firstTextBaseline, spacing: 6) { name.lineLimit(1); Spacer(minLength: 4); when } }
                 HStack(alignment: .top, spacing: 6) {
                     preview.frame(maxWidth: .infinity, alignment: .leading)
+                    if let remind { Image(systemName: "alarm.fill").font(.footnote).foregroundStyle(Theme.dim).accessibilityLabel("Reminder " + Reminders.when(remind)) }
                     if failed { Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Theme.red).accessibilityLabel("Something wasn’t sent") }
                     if r.u == 1 { Group { if r.un > 0 { Text(r.un > 99 ? "99+" : "\(r.un)").font(.caption.weight(.bold)).foregroundStyle(Color(light: "#ffffff", dark: "#111114")).padding(.horizontal, 6).frame(minWidth: 20, minHeight: 20) } else { Color.clear.frame(width: 11, height: 11) } }.background(Theme.accent, in: .capsule).accessibilityLabel(r.un > 0 ? "\(r.un) new" : "New") }
                 }

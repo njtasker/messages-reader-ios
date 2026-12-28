@@ -67,6 +67,7 @@ struct ReplyTo: Codable, Equatable { var to: Point, who: String, words: String, 
     }
     private func change(_ id: String, _ f: (inout Out) -> Void) { if let i = out.firstIndex(where: { $0.id == id }) { f(&out[i]); save() } }
     private func end(_ id: String, _ state: String, _ why: String) {
+        if state == "sent", let f = out.first(where: { $0.id == id })?.file { Reminders.shared.remove(f) }
         change(id) { $0.state = state; $0.why = why; $0.ended = now }
         if state == "sent" { Buzz.good() } else { Buzz.bad() }
     }
