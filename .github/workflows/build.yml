@@ -61,7 +61,10 @@ jobs:
           go() { only=""; for t in $1; do only="$only -only-testing:MessagesUITests/AppTests/$t"; done; TEST_RUNNER_SHOTS="$PWD/out/shots" xcodebuild test-without-building -xctestrun build/Build/Products/*.xctestrun -destination "id=$DEVICE" $only 2>&1 | tee -a out/test.log | grep --line-buffered -E "Test Case|TOOK|error:|core.js|Fatal|\*\*"; }
           go "$T" && exit 0
           again=""; for t in $T; do grep -q "AppTests $t\]' passed" out/test.log || again="$again $t"; done
-          echo "Once more: $again"; [ -n "$again" ] && go "$again"
+          echo "Once more: $again"; [ -n "$again" ] || exit 1
+          # (with a computer that knows nothing of the first try)
+          pkill -f mock/server.js || true; sleep 1; (node mock/server.js 8799 > out/mock2.log 2>&1 &); sleep 2
+          go "$again"
       - name: Crashes
         if: always()
         run: mkdir -p out/crash; cp ~/Library/Logs/DiagnosticReports/Messages* out/crash/ 2>/dev/null || true

@@ -29,10 +29,20 @@ struct WhosWaiting: AppIntent {
         return .result(dialog: "\(l.map { "\($0.n): \($0.chip(now))" }.joined(separator: ". "))")
     }
 }
+/// Something to say to somebody next time. It goes to the computer when the app is next open.
+struct KeepLater: AppIntent {
+    static let title: LocalizedStringResource = "Keep something for later"
+    static let description = IntentDescription("Something to say to somebody next time. It’s never sent: it’s in Things to bring up.")
+    @Parameter(title: "Who for", requestValueDialog: "Who for?") var who: ChatEntity
+    @Parameter(title: "What", requestValueDialog: "What do you want to say later?") var what: String
+    static var parameterSummary: some ParameterSummary { Summary("Keep \(\.$what) for later with \(\.$who)") }
+    @MainActor func perform() async throws -> some IntentResult & ProvidesDialog { Laters.shared.add(who.id, what); return .result(dialog: "Kept for later with \(who.name).") }
+}
 struct MessagesShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(intent: WhosWaiting(), phrases: ["Who’s waiting in \(.applicationName)"], shortTitle: "Who’s waiting", systemImageName: "clock.badge.exclamationmark")
         AppShortcut(intent: OpenChat(), phrases: ["Open \(\.$target) in \(.applicationName)"], shortTitle: "Open a conversation", systemImageName: "bubble.left")
+        AppShortcut(intent: KeepLater(), phrases: ["Keep something for later in \(.applicationName)", "Something for \(\.$who) later in \(.applicationName)"], shortTitle: "Keep for later", systemImageName: "lightbulb")
     }
 }
 enum Spotlight {

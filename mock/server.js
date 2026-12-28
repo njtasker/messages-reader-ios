@@ -61,7 +61,7 @@ function act(b) {
     fs.writeFileSync(p, Drafts.serialize(d, path.basename(b.file, '.md'))); changed();
   } else if (b.kind === 'draft' && b.idea) {
     const p = path.join(ROOT, 'data', 'Drafts', path.basename(b.file)), Drafts = require('../core/lib/drafts.js'), d = fs.existsSync(p) ? Drafts.parse(fs.readFileSync(p, 'utf8')) : { meta: { markup: 'messages', platform: 'Discord' }, versions: [], ideas: [], comments: [] }, t = new Date();
-    if (b.idea.done != null) d.ideas = d.ideas.filter((x) => x.id !== b.idea.done); else d.ideas.push({ id: Drafts.nextId(d.ideas), date: iso(t), time: pad(t.getHours()) + ':' + pad(t.getMinutes()), author: 'You', text: b.idea.text, reply: null, instead: null });
+    if (b.idea.done != null) d.ideas = d.ideas.filter((x) => x.id !== b.idea.done); else if (!d.ideas.some((x) => x.text === b.idea.text)) d.ideas.push({ id: Drafts.nextId(d.ideas), date: iso(t), time: pad(t.getHours()) + ':' + pad(t.getMinutes()), author: 'You', text: b.idea.text, reply: null, instead: null });
     fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, Drafts.serialize(d, path.basename(b.file, '.md'))); changed();
   } else if (b.kind === 'draft' && b.text) {
     const p = path.join(ROOT, 'data', 'Drafts', path.basename(b.file)), Drafts = require('../core/lib/drafts.js'), d = Drafts.parse(fs.readFileSync(p, 'utf8')), t = new Date();

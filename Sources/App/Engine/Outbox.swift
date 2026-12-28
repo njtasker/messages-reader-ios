@@ -46,8 +46,9 @@ struct ReplyTo: Codable, Equatable { var to: Point, who: String, words: String, 
     /// Things shared from other apps wait in the message box: they're never sent by themselves.
     func takeShared() {
         guard let l = Shared.read("inbox.json", as: [ShareItem].self), !l.isEmpty else { return }
-        Shared.remove("inbox.json"); for x in l { put(x.file, x.text) }; keepTyped()
-        if let f = l.last?.file { Store.shared.open(f) }
+        Shared.remove("inbox.json"); for x in l where x.later != true { put(x.file, x.text) }; keepTyped()
+        for x in l where x.later == true { Laters.shared.add(x.file, x.text) }
+        if let f = l.last(where: { $0.later != true })?.file { Store.shared.open(f) } else { Store.shared.say("Kept for later") }
     }
 
     func mine(_ f: String) -> [Out] { out.filter { $0.file == f } }

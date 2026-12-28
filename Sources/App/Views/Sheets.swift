@@ -269,9 +269,8 @@ struct BringView: View {
     let file: String, name: String, write: (String) -> Void, jump: (Int) -> Void, reply: (Asked) -> Void
     @State private var b: Bring? = nil
     @State private var later = ""
-    @State private var busy = false
+    private func keep() { guard !later.blank else { return }; Laters.shared.add(file, later.trimmingCharacters(in: .whitespacesAndNewlines)); later = ""; Buzz.good() }
     /// (The words go twice: Messages Phone wants some with everything about a draft.)
-    private func keep() { guard !later.blank, !busy else { return }; busy = true; let t = later; Task { if await Saver.go("draft", file, ["idea": .obj(["text": .str(t)]), "text": .str(t)], done: "Kept for later") { later = "" }; busy = false } }
     private func said(_ i: Idea) { b?.ideas.removeAll { $0.id == i.id }; Task { if await !Saver.go("draft", file, ["idea": .obj(["done": .num(Double(i.id)), "was": .str(i.raw)]), "text": .str(i.raw)], done: "Put away") { await load() } } }
     private func load() async { b = await Core.shared.ask("bring", .str(file)) ?? Bring() }
     var body: some View {
@@ -284,7 +283,8 @@ struct BringView: View {
                                 .swipeActions { if Store.shared.sync.fixes { Button("Said it", systemImage: "checkmark") { said(i) }.tint(Theme.solid) } }
                                 .contextMenu { Button("Put it in the message box", systemImage: "square.and.pencil") { write(i.t) }; Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = i.t; Store.shared.say("Copied") }; if Store.shared.sync.fixes { Button("Said it: put it away", systemImage: "checkmark") { said(i) } } }
                         }
-                        if Store.shared.sync.fixes { HStack(alignment: .bottom, spacing: 8) { TextField("Something to say later", text: $later, axis: .vertical).lineLimit(1...5).accessibilityIdentifier("later"); if !later.blank { Button { keep() } label: { if busy { ProgressView() } else { Image(systemName: "arrow.up.circle.fill").font(.title2) } }.buttonStyle(.plain).foregroundStyle(Theme.accent).accessibilityLabel("Keep it").accessibilityIdentifier("later-keep") } } }
+                        ForEach(Laters.shared.of(file)) { x in VStack(alignment: .leading, spacing: 3) { Text(x.text); Text(Store.shared.link == .ok ? "On its way to your computer" : "Goes to your computer when it can be reached").font(.caption) }.foregroundStyle(Theme.dim).swipeActions { Button("Remove", systemImage: "trash", role: .destructive) { Laters.shared.remove(x.id) } } }
+                        if Store.shared.sync.fixes { HStack(alignment: .bottom, spacing: 8) { TextField("Something to say later", text: $later, axis: .vertical).lineLimit(1...5).accessibilityIdentifier("later"); if !later.blank { Button { keep() } label: { Image(systemName: "arrow.up.circle.fill").font(.title2) }.buttonStyle(.plain).foregroundStyle(Theme.accent).accessibilityLabel("Keep it").accessibilityIdentifier("later-keep") } } }
                     } header: { Text("For later") } footer: { Text(b.ideas.isEmpty ? "Never sent. It’s kept here and with the ideas on your computer, where Claude sees it too." : "Tap one to put it in the message box. Swipe it away once it’s said.") }
                 }
                 if !b.up.isEmpty { Section { Label(b.up, systemImage: "birthday.cake.fill").foregroundStyle(Theme.cake) } }

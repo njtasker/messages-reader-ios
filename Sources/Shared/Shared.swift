@@ -49,7 +49,7 @@ struct WidgetData: Codable { var online: [WidgetPerson] = [], recent: [WidgetPer
 
 /// Somebody to share something with, and what was shared: it waits in their message box.
 struct SharePerson: Codable, Hashable, Identifiable { var f = "", n = "", a = Avatar(), w = 1, k = ""; var id: String { f } }
-struct ShareItem: Codable { var file: String, text: String, at: Double }
+struct ShareItem: Codable { var file: String, text: String, at: Double, later: Bool? = nil }
 
 extension Color {
     init(hex: String) {

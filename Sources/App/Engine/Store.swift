@@ -155,7 +155,7 @@ import WidgetKit
         if Task.isCancelled { throw CancellationError() }
         rev = ok ? j.rev : ""
         last = Date(); UserDefaults.standard.set(last!.timeIntervalSince1970, forKey: "last")
-        if link != .ok { link = .ok; Net.shared.works(); Task { await emojiMap() }; Outbox.shared.pump(); Carrier.shared.pump(); Keeper.shared.look(); for f in seenLate { sayRead(f) } }
+        if link != .ok { link = .ok; Net.shared.works(); Task { await emojiMap() }; Outbox.shared.pump(); Carrier.shared.pump(); Laters.shared.pump(); Keeper.shared.look(); for f in seenLate { sayRead(f) } }
         return ok
     }
     private func update(_ l: [Entry]) async throws -> Bool {
@@ -236,7 +236,7 @@ import WidgetKit
         try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil).forEach { try? FileManager.default.removeItem(at: $0) }
         tags = [:]; rev = ""; handed = false; list = ListData(); path = []; changed = [:]; last = nil; ways = nil; link = .checking
         for k in ["read", "last", "typed", "out", "sizes", "spots", "can"] { UserDefaults.standard.removeObject(forKey: k) }
-        Outbox.shared.clear(); await Keeper.shared.forget(); await Media.shared.empty(); Meter.shared.forget(); Reminders.shared.forget(); Handout.shared.clear(); Shots.clear(); Net.shared.set(nil)
+        Outbox.shared.clear(); Laters.shared.clear(); await Keeper.shared.forget(); await Media.shared.empty(); Meter.shared.forget(); Reminders.shared.forget(); Handout.shared.clear(); Shots.clear(); Net.shared.set(nil)
         self.again = again; phase = .connect
     }
     func disconnect() async { _ = try? await Net.shared.post("/api/unpair", [:], timeout: 8); await forget(again: false) }

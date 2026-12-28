@@ -36,6 +36,7 @@ struct ShareView: View {
     @State private var q = ""
     @State private var people: [SharePerson] = []
     @State private var put = ""
+    @State private var later = false
     var body: some View {
         NavigationStack {
             List {
@@ -43,7 +44,7 @@ struct ShareView: View {
                     Section { Label(shots.count == 1 ? "1 screenshot for Claude to add" : "\(shots.count) screenshots for Claude to add", systemImage: "text.viewfinder") } footer: { Text("Choose whose conversation it is. It goes to your computer when you next open My Messages, and Claude adds it there when you ask.") }
                     Section { Button { shoot("") } label: { HStack { Label("Somebody new", systemImage: "person.crop.circle.badge.plus"); Spacer(); if put == "new" { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) } } }.disabled(!put.isEmpty) }
                 } else {
-                    Section { TextField("What to put in the message box", text: $text, axis: .vertical).lineLimit(2...5) } footer: { Text("It waits in the message box. Nothing is sent until you send it.") }
+                    Section { TextField("What to share", text: $text, axis: .vertical).lineLimit(2...5); Picker("Where it goes", selection: $later) { Text("Message box").tag(false); Text("For later").tag(true) }.pickerStyle(.segmented) } footer: { Text(later ? "Kept with things to bring up with them. Nothing is sent." : "It waits in the message box. Nothing is sent until you send it.") }
                 }
                 Section { if people.isEmpty { Text("Open My Messages and connect to your computer first.").foregroundStyle(.secondary) }
                     ForEach(people.filter { q.isEmpty || ($0.n + " " + $0.k).localizedCaseInsensitiveContains(q) }) { p in Button { pick(p) } label: { HStack(spacing: 12) { if let i = Shared.picture(p.a) { Image(uiImage: i).resizable().scaledToFill().frame(width: 38, height: 38).clipShape(.circle) } else { Initials(a: p.a, size: 38) }; Text(p.n).foregroundStyle(Color.primary); Spacer(); if put == p.f { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) } } }.disabled(!ready) } }
@@ -53,7 +54,7 @@ struct ShareView: View {
     private func shoot(_ f: String) { guard ready else { return }; put = f.isEmpty ? "new" : f; let l = shots; Task { let n = await Task.detached { Shots.add(l, file: f) }.value; if n == 0 { put = ""; return }; try? await Task.sleep(for: .milliseconds(500)); done() } }
     private func pick(_ p: SharePerson) {
         guard ready else { return }; if claude { shoot(p.f); return }
-        var l = Shared.read("inbox.json", as: [ShareItem].self) ?? []; l.append(ShareItem(file: p.f, text: text, at: Date().timeIntervalSince1970 * 1000))
+        var l = Shared.read("inbox.json", as: [ShareItem].self) ?? []; l.append(ShareItem(file: p.f, text: text, at: Date().timeIntervalSince1970 * 1000, later: later ? true : nil))
         if Shared.write("inbox.json", l) { put = p.f; Task { try? await Task.sleep(for: .milliseconds(500)); done() } }
     }
 }

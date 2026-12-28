@@ -16,6 +16,7 @@ enum News {
         One(icon: "textformat.size", t: "Pinch a conversation", d: "The text gets bigger or smaller."),
     ]
     static let all: [(v: String, l: [One])] = [
+        ("1.4", [One(icon: "square.and.arrow.up", t: "Share something for later", d: "From Safari and other apps: choose For later, and it’s with the things to bring up. Siri can do it too.")]),
         ("1.3", [One(icon: "moon.stars", t: "Night for them?", d: "Before you send, you can choose to be reminded in their morning instead. What you wrote stays in the box.")]),
         ("1.2", [One(icon: "globe", t: "Their time beside their name", d: "For someone in another time zone. Choose where they are in their details, under About."),
                  One(icon: "textformat", t: "Bold, italic and spoilers", d: "The Aa in the message box, on Discord and Instagram."),

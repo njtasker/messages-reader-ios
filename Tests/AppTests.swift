@@ -171,6 +171,10 @@ final class AppTests: XCTestCase {
         for _ in 0..<20 where !a.isHittable { await rest(1) }      // (the sheet takes its time on a slow Mac)
         await rest(1.5); shot("21-sheet"); a.tap(); await rest(4); shot("21-share"); let d = sf.buttons.matching(NSPredicate(format: "label CONTAINS 'Dad'")).firstMatch; XCTAssertTrue(d.waitForExistence(timeout: 20)); d.tap(); await rest(1.5)
         app.activate(); await rest(2); shot("21-shared"); let box = app.textFields["box"].exists ? app.textFields["box"] : app.textViews["box"]; XCTAssertTrue((box.value as? String ?? "").contains("/test/page")); let n = try await log().filter { ($0["b"] as? [String: Any])?["kind"] as? String == "send" && (($0["b"] as? [String: Any])?["text"] as? String ?? "").contains("/test/page") }.count; XCTAssertEqual(n, 0)
+        // or for later, with the things to bring up
+        sf.activate(); await rest(2); for n in ["MoreMenuButton", "More", "Page Menu", "Tab Actions"] where !sf.buttons["Share"].firstMatch.exists { if sf.buttons[n].firstMatch.exists { sf.buttons[n].firstMatch.tap(); _ = sf.buttons["Share"].firstMatch.waitForExistence(timeout: 5) } }
+        sf.buttons["Share"].firstMatch.tap(); XCTAssertTrue(a.waitForExistence(timeout: 25)); for _ in 0..<20 where !a.isHittable { await rest(1) }; await rest(1.5); a.tap(); await rest(3); let later = sf.buttons["For later"].firstMatch; XCTAssertTrue(later.waitForExistence(timeout: 10)); later.tap(); await rest(); shot("21-later"); let p = sf.buttons.matching(NSPredicate(format: "label CONTAINS 'Priya'")).firstMatch; XCTAssertTrue(p.waitForExistence(timeout: 10)); p.tap(); await rest(1.5)
+        app.activate(); await rest(5); let i = try await log().compactMap { ($0["b"] as? [String: Any])?["idea"] as? [String: Any] }; XCTAssertTrue((i.last?["text"] as? String ?? "").contains("/test/page"), "not kept for later"); shot("21-kept")
     }
     /// An archive as big as a real one: opening straight after a start, going a long way back, searching, and a message coming in meanwhile. No JIT, as on a real iPhone.
     @MainActor func test99Large() async throws {
@@ -332,9 +336,12 @@ final class AppTests: XCTestCase {
     /// Something to say later: written down, put in the message box, and put away once it's said.
     @MainActor func test64Later() async throws {
         func bring() async { app.buttons["ways"].tap(); await rest(); app.buttons["Things to bring up"].tap(); await rest(1.5) }
-        start(); open("Theo Okafor"); await rest(1.5); await bring(); let f = app.descendants(matching: .any)["later"].firstMatch; XCTAssertTrue(f.waitForExistence(timeout: 5)); shot("84-empty"); f.tap(); f.typeText("ask about the guitar"); await rest(0.6); shot("84-typed"); app.buttons["later-keep"].firstMatch.tap()
+        func ideas() async throws -> [[String: Any]] { try await log().compactMap { ($0["b"] as? [String: Any])?["idea"] as? [String: Any] } }
+        let had = try await ideas().count; start(); open("Theo Okafor"); await rest(1.5); await bring(); let f = app.descendants(matching: .any)["later"].firstMatch; XCTAssertTrue(f.waitForExistence(timeout: 5)); shot("84-empty"); f.tap(); f.typeText("ask about the guitar"); await rest(0.6); shot("84-typed"); app.buttons["later-keep"].firstMatch.tap()
         let i = app.buttons.matching(NSPredicate(format: "label CONTAINS 'the guitar'")).firstMatch; XCTAssertTrue(i.waitForExistence(timeout: 8), "it isn’t listed"); await rest(1); shot("84-kept"); i.tap(); await rest(1.5); shot("84-box"); let box = app.textFields["box"].exists ? app.textFields["box"] : app.textViews["box"]; XCTAssertEqual(box.value as? String, "ask about the guitar")
-        await bring(); XCTAssertTrue(i.waitForExistence(timeout: 5)); i.swipeLeft(velocity: .slow); await rest(); shot("84-swipe"); app.buttons["Said it"].firstMatch.tap(); await rest(3); XCTAssertFalse(i.exists); shot("84-said"); let a = try await log().compactMap { ($0["b"] as? [String: Any])?["idea"] as? [String: Any] }; XCTAssertEqual(a.count, 2); XCTAssertNotNil(a.last?["done"])
+        await bring(); XCTAssertTrue(i.waitForExistence(timeout: 5)); i.swipeLeft(velocity: .slow); await rest(); shot("84-swipe"); app.buttons["Said it"].firstMatch.tap(); await rest(3); XCTAssertFalse(i.exists); shot("84-said"); let a = try await ideas(); XCTAssertEqual(a.count, had + 2); XCTAssertNotNil(a.last?["done"])
+        // with no computer it waits here, and goes when there is one
+        try await post("/test/set", ["down": true]); await rest(2); f.tap(); f.typeText("and the amp"); app.buttons["later-keep"].firstMatch.tap(); await rest(6); shot("84-waits"); XCTAssertTrue(app.staticTexts["and the amp"].firstMatch.exists); try await post("/test/set", ["down": false]); XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS 'and the amp'")).firstMatch.waitForExistence(timeout: 40), "it never went"); shot("84-went")
     }
     /// A transcript, what a picture shows and what a call was about can be put right here.
     @MainActor func test55Fix() async throws {
