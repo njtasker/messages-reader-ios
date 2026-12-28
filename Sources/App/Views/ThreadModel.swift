@@ -48,7 +48,8 @@ import SwiftUI
     struct Held: Equatable { var row: Row, frame: CGRect, info: Info? }
     enum Sheet: Identifiable { case details, photos, draft, find, date, info(Info), comment(Info), fix(Info), emoji(Info), remind(Info?), words(String), share(String), file(URL), out([URL]), apple([URL]), bring; var id: String { switch self { case .details: "details"; case .photos: "photos"; case .draft: "draft"; case .find: "find"; case .date: "date"; case .info(let i): "i" + i.id; case .comment(let i): "c" + i.id; case .fix(let i): "f" + i.id; case .emoji(let i): "e" + i.id; case .remind: "remind"; case .words: "words"; case .share: "share"; case .file: "file"; case .out: "out"; case .bring: "bring"; case .apple: "apple" } } }
     struct Reviewing: Identifiable { let id = UUID(); var r: Review, only: Bool, way: String, quick: Bool, hasDraft: Bool, done: (Answer) -> Void }
-    enum Answer { case send, draft, no }
+    /// (wait: not now, but in their morning)
+    enum Answer { case send, draft, no, wait }
     struct Viewing: Identifiable { let id = UUID(); var pics: [Pic], at: Int }
 
     init(file: String) { self.file = file }
@@ -209,7 +210,7 @@ import SwiftUI
         if !r.long.isEmpty { store.say(r.long); return .no }
         if r.online == 0 && r.cost == 0 { return .send }
         await closed()
-        return await withCheckedContinuation { c in var told = false; review = Reviewing(r: r, only: texts.isEmpty, way: way, quick: quick, hasDraft: info?.draft != nil) { a in if !told { told = true; c.resume(returning: a) } } }
+        return await withCheckedContinuation { c in var told = false; review = Reviewing(r: r, only: texts.isEmpty, way: way, quick: quick, hasDraft: info?.draft != nil) { [file] a in if !told { told = true; if a == .wait, let t = r.there { Task { _ = await Reminders.shared.set(file, r.short, key: "", at: t.morning) } }; c.resume(returning: a == .wait ? .no : a) } } }
     }
     /// One at a time: a second tap while the first is still being looked over mustn't send it again.
     @ObservationIgnored private var sending = false
@@ -252,7 +253,7 @@ import SwiftUI
         let have = x.mine.contains(e.id)
         if !straight, x.held.contains(e.id) { await hold(x, e, false); return }
         if !straight, !have, x.hasDraft == 1 { await hold(x, e, true); return }
-        if !have { switch await ask([], way: x.react, md: false, reacts: [(e.id, x.i)], quick: true) { case .no: return; case .draft: await hold(x, e, true); return; case .send: break } }
+        if !have { switch await ask([], way: x.react, md: false, reacts: [(e.id, x.i)], quick: true) { case .no, .wait: return; case .draft: await hold(x, e, true); return; case .send: break } }
         // drawn at once; the computer's own copy follows
         if let k = base.firstIndex(where: { $0.i == x.i && $0.k == "m" && $0.id == x.key }) {
             var l = base[k].rx ?? []

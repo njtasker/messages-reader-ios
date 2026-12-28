@@ -226,7 +226,7 @@ const Core = (function () {
     return { f, n: D.nameOf(c), short: convShort(c), sub, a: avatarOf(c), o: ring(c), count: c.messages.length, g: D.isGroup(c) ? 1 : 0, first: (c.messages.find((m) => m.date) || {}).date || '', ways: l.map((x) => Object.assign({ id: x.id, ok: x.ok ? 1 : 0, l: WAYS[x.id].label, cost: WAYS[x.id].cost ? 1 : 0 }, { p: platOf(WAYS[x.id].plat) })), way: w || '', no, apple: apple(c), draft: d ? { n: d.v.n, t: line((d.v.reacts || []).map((r) => D.emoji(D.esc(r.emoji))).join('') + ' ' + D.esc(Markup.toPlain(d.v.messages.join(' ')).replace(/\s+/g, ' ').slice(0, 90))) } : null };
   }
   /** What time it is for them, if it isn't the same as here: { t: '3:40 am', off: '11 h behind', night } */
-  function there(c) { const x = D.isGroup(c) ? null : F.theirTime(c.meta); if (!x) return null; const h = +x.hm.slice(0, 2); return { t: D.time(x.hm), off: F.offWords(x.off) + (x.day ? (x.day > 0 ? ', tomorrow already' : ', still yesterday') : ''), night: h >= 23 || h < 7 ? 1 : 0 }; }
+  function there(c) { const x = D.isGroup(c) ? null : F.theirTime(c.meta); if (!x) return null; const h = +x.hm.slice(0, 2), left = (540 - h * 60 - +x.hm.slice(3) + 1440) % 1440 || 1440; return { up: Math.round((Date.now() + left * 60000) / 60000) * 60000 /* nine in their morning */, t: D.time(x.hm), off: F.offWords(x.off) + (x.day ? (x.day > 0 ? ', tomorrow already' : ', still yesterday') : ''), night: h >= 23 || h < 7 ? 1 : 0 }; }
   /** Where "New" goes: the first of theirs you haven't read. */
   function newAt(f) {
     const c = get(f), u = c && unread(c); if (!u || !u.n) return -1;
@@ -402,6 +402,7 @@ const Core = (function () {
   function oneEmoji(t) { let l; try { l = [...new Intl.Segmenter().segment(t)].map((x) => x.segment); } catch (_) { l = Array.from(t); } const g = l.find((x) => /\p{Extended_Pictographic}|\p{RI}\p{RI}|\u20e3/u.test(x)); return g ? F.canonEmoji(g) : ''; }
 
   /* ------------------------------------------------------------ before sending */
+  function thereIs(f) { const c = named(f); return c ? there(c) : null; }
   function review(f, texts, w, reacts, md) {
     const c = get(f); if (!c) return null;
     const b = WAYS[w] ? texts.map((t) => pending(f, md ? t : spell(t, w), md, w).b) : [];      // as they'll see it
@@ -704,7 +705,7 @@ const Core = (function () {
   }
   const people = () => S.convs.filter((c) => c.messages.length && !hidden(c)).sort(newest).map((c) => ({ f: c.file, n: D.nameOf(c), a: avatarOf(c), w: way(c) ? 1 : 0, k: [c.meta.nickname, c.meta.first_name, c.meta.surname].filter(Boolean).join(' ') }));
 
-  const api = { setPrefs, setLayout, look, load, drop, loadDraft, dropDraft, ready, setSend, setRead, setEmoji, list, draftList, seen, tidyRead, replyMenu, mark, hide, open, newAt, rows, shown, onDate, dayAt, days, info, custom, spell, spellDraft, emojis, oneEmoji, review, settle, pending, search, find, filters, copy, details, pics, links, files, media, activity, draft, excerpt, escapeMd, ref, widget, people, past, comments, bring, everyone, browse, whereIs };
+  const api = { thereIs, setPrefs, setLayout, look, load, drop, loadDraft, dropDraft, ready, setSend, setRead, setEmoji, list, draftList, seen, tidyRead, replyMenu, mark, hide, open, newAt, rows, shown, onDate, dayAt, days, info, custom, spell, spellDraft, emojis, oneEmoji, review, settle, pending, search, find, filters, copy, details, pics, links, files, media, activity, draft, excerpt, escapeMd, ref, widget, people, past, comments, bring, everyone, browse, whereIs };
   /** The one way in for Swift: a name and its arguments as JSON. → JSON */
   function call(name, args) { const r = api[name].apply(null, args ? JSON.parse(args) : []); return r === undefined ? 'null' : JSON.stringify(r); }
   return Object.assign({ call, blocksOf }, api);

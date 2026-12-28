@@ -71,6 +71,7 @@ final class AppTests: XCTestCase {
         start(); open("Jonas Weber")
         let box = app.textFields["box"].exists ? app.textFields["box"] : app.textViews["box"]; box.tap(); box.typeText("ok."); app.buttons["send"].tap()
         let go = app.buttons["review-send"]; XCTAssertTrue(go.waitForExistence(timeout: 5)); shot("08-review"); XCTAssertTrue(has("for Jonas", 2), "it’s night there")
+        app.buttons["review-wait"].firstMatch.tap(); let ok = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"].firstMatch; var told = false; for _ in 0..<10 where !told { if ok.exists { ok.tap() }; told = has("Reminder set", 1) }; XCTAssertTrue(told); shot("08-waits"); XCTAssertEqual(box.value as? String, "ok."); await rest(3); app.buttons["send"].tap(); XCTAssertTrue(go.waitForExistence(timeout: 8))
         let a = try await sent("send", "ok."); XCTAssertEqual(a, 0, "it went before it was reviewed")
         let ready = expectation(for: NSPredicate(format: "enabled == true"), evaluatedWith: go); await fulfillment(of: [ready], timeout: 20); go.tap(); await rest(3)
         let b = try await sent("send", "ok."); XCTAssertEqual(b, 1); shot("08-review-sent")
@@ -289,7 +290,7 @@ final class AppTests: XCTestCase {
     @MainActor func test48Photos() async throws {
         func sends() async throws -> Int { try await log().count { ($0["b"] as? [String: Any])?["kind"] as? String == "send" } }
         start(); let before = try await sends(); open("Maya Lindqvist"); await rest(2); app.buttons["ways"].tap(); await rest(); shot("68-menu"); app.buttons["Send photos or videos"].tap(); await rest(4); shot("68-picker")
-        let p = app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo'")).firstMatch; XCTAssertTrue(p.waitForExistence(timeout: 20), "no photos to choose"); p.tap(); await rest(); app.buttons["Add"].firstMatch.tap(); await rest(4); shot("68-share")
+        let p = app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo'")).firstMatch; XCTAssertTrue(p.waitForExistence(timeout: 20), "no photos to choose"); for _ in 0..<12 where !p.isHittable { await rest(1) }; shot("68-ready"); p.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap(); await rest(); app.buttons["Add"].firstMatch.tap(); await rest(4); shot("68-share")
         XCTAssertTrue(has("Choose Discord", 2) || app.otherElements["ActivityListView"].waitForExistence(timeout: 12), "nothing to share it with"); let n = try await sends(); XCTAssertEqual(n, before, "the computer was asked to send something")
     }
     /// Searching everywhere for one kind of thing, or only yours, with words or without.

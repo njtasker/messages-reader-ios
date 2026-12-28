@@ -59,7 +59,7 @@ struct Fix: Codable, Hashable, Identifiable {
 struct EmojiChoices: Codable { var mine: [Emo] = [], theirs: [Emo] = [] }
 struct ReviewReact: Codable, Hashable { var id = "", e = "", img = "", who = "", words = "" }
 /// What time it is for somebody who lives elsewhere.
-struct There: Codable, Hashable { var t = "", off = "", night = 0 }
+struct There: Codable, Hashable { var t = "", off = "", night = 0, up = 0.0; var morning: Date { Date(timeIntervalSince1970: up / 1000) } }
 struct Review: Codable, Hashable { var b: [[Block]] = [], there: There? = nil, online = 0, cost = 0, long = "", wait = 0, lead = "", flags: [String] = [], short = "", texts: [String] = [], reacts: [ReviewReact] = [] }
 struct PendingLook: Codable { var b: [Block] = [], j = 0, p = Plat(), l = "", a = Avatar(), s = "" }
 

@@ -44,6 +44,7 @@ struct ReviewView: View {
             ForEach(x.r.flags, id: \.self) { warn($0) }
             if let t = x.r.there, t.night == 1 { Label("It’s \(t.t) for \(x.r.short)", systemImage: "moon.fill").font(.subheadline).foregroundStyle(Theme.dim) }
             Button { answer(.send) } label: { Text(left > 0 ? "\(go) · \(left)" : go).font(.headline).monospacedDigit().contentTransition(.numericText()).frame(maxWidth: .infinity, minHeight: 34) }.buttonStyle(.glassProminent).tint(Theme.solid).disabled(left > 0).accessibilityIdentifier("review-send")
+            if let t = x.r.there, t.night == 1, !x.only { Button { answer(.wait) } label: { Text("Remind me in their morning · \(t.morning.formatted(date: .omitted, time: .shortened))").frame(maxWidth: .infinity, minHeight: 30) }.buttonStyle(.glass).accessibilityIdentifier("review-wait") }
             if x.quick { Button { answer(.draft) } label: { Text(x.hasDraft ? "Add to the draft" : "Add to a draft").frame(maxWidth: .infinity, minHeight: 30) }.buttonStyle(.glass) }
             Button { answer(.no) } label: { Text(x.quick ? "Cancel" : "Keep editing").frame(maxWidth: .infinity, minHeight: 30) }.buttonStyle(.glass)
         }
