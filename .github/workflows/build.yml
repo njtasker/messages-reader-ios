@@ -32,21 +32,24 @@ jobs:
           D=$(xcrun simctl list devices available | grep "$PHONE" | tail -1 | grep -oE "[0-9A-F-]{36}")
           if [ -n "$OTHER" ]; then N=$(xcrun simctl create other "$OTHER") && D=$N || xcrun simctl list devicetypes | grep iPhone | tail -20; fi
           echo "DEVICE=$D" >> $GITHUB_ENV
-          (xcrun simctl boot "$D" &) > /dev/null 2>&1
           curl -sL -o $RUNNER_TEMP/x.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
           echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  $RUNNER_TEMP/x.zip" | shasum -a 256 -c -
           unzip -q $RUNNER_TEMP/x.zip -d $RUNNER_TEMP && $RUNNER_TEMP/xcodegen/bin/xcodegen generate
       - name: Build
         run: |
           for i in 1 2 3; do xcodebuild -resolvePackageDependencies -project Messages.xcodeproj -scheme Messages -derivedDataPath build > pkg.log 2>&1 && break; tail -5 pkg.log; sleep 10; done
-          xcodebuild build-for-testing -project Messages.xcodeproj -scheme Messages -destination "generic/platform=iOS Simulator" ARCHS=arm64 COMPILER_INDEX_STORE_ENABLE=NO -derivedDataPath build -quiet IDEBuildingContinueBuildingAfterErrors=YES OTHER_SWIFT_FLAGS='$(inherited) -Xfrontend -warn-long-expression-type-checking=1500' > build.log 2>&1 && ok=1 || ok=0
+          xcodebuild build-for-testing -project Messages.xcodeproj -scheme Messages -destination "generic/platform=iOS Simulator" ARCHS=arm64 COMPILER_INDEX_STORE_ENABLE=NO SWIFT_COMPILATION_MODE=wholemodule ENABLE_DEBUG_DYLIB=NO -derivedDataPath build -quiet IDEBuildingContinueBuildingAfterErrors=YES OTHER_SWIFT_FLAGS='$(inherited) -Xfrontend -warn-long-expression-type-checking=1500' > build.log 2>&1 && ok=1 || ok=0
           grep -E "^/.*(error:|warning: .*(deprecat|never|unused|unreachable|took))|FAILED" build.log | sed "s#$PWD/##" | sort -u | head -120 || true
           [ $ok = 1 ] || { grep -iE "error:|failed" build.log | sort -u | head -40; tail -15 build.log; exit 1; }
+      # not before the build is done: an iPhone starting for the first time takes everything these Macs have, and the build took 13 minutes instead of 1
+      - name: Start the iPhone
+        run: |
+          xcrun simctl bootstatus "$DEVICE" -b > /dev/null
+          for i in $(seq 40); do L=$(sysctl -n vm.loadavg | awk '{print int($2)}'); [ $L -lt 6 ] && break; sleep 5; done; uptime
       - name: Test
         run: |
           set -o pipefail
           mkdir -p out/shots; (node mock/server.js 8799 > out/mock.log 2>&1 &)
-          xcrun simctl bootstatus "$DEVICE" -b > /dev/null
           case ${{ matrix.n }} in
             1) T="test01Connect test02Read test12Search test16Find test03Bubbles test04Big test13Details test14Settings test15Voice test22Video test23Back test24Links test18Widgets" ;;
             2) T="test05Send test06Review test07Fail test08Offline test10Swipe test09Menu test17Pick test11Draft test20SendDraft test19Share" ;;
