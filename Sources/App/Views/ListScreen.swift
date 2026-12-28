@@ -183,6 +183,6 @@ struct ConvLine: View {
     @ViewBuilder private var when: some View { if r.b > 0 { HStack(spacing: 3) { Image(systemName: "birthday.cake.fill"); if r.b == 2 { Text("tomorrow") } }.font(.caption.weight(.semibold)).foregroundStyle(Theme.cake).fixedSize().accessibilityElement(children: .ignore).accessibilityLabel(r.b == 1 ? "Birthday today" : "Birthday tomorrow") }; if let o = r.o, !o.chip.isEmpty { Text(o.chip).font(.caption.weight(.semibold)).padding(.horizontal, 8).padding(.vertical, 2.5).background(Ring.color(o.r).opacity(0.2), in: .capsule).foregroundStyle(Theme.text).lineLimit(1) }; Text(r.t).font(.subheadline).foregroundStyle(r.u == 1 ? Theme.accent : Theme.dim).lineLimit(1).fixedSize() }
     @ViewBuilder private var preview: some View {
         let t = typed.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !t.isEmpty { (Text("Not sent: ").fontWeight(.semibold).foregroundStyle(Theme.accent) + Text(t)).font(.subheadline).foregroundStyle(Theme.dim).lineLimit(2) } else { Line(runs: r.p, size: words, color: r.u == 1 ? Theme.text : Theme.dim, lead: r.d > 0 ? Text("Draft").fontWeight(.semibold).foregroundStyle(Theme.accent) : nil).lineLimit(2) }
+        if !t.isEmpty { Text("\(Text("Not sent: ").fontWeight(.semibold).foregroundStyle(Theme.accent))\(t)").font(.subheadline).foregroundStyle(Theme.dim).lineLimit(2) } else { Line(runs: r.p, size: words, color: r.u == 1 ? Theme.text : Theme.dim, lead: r.d > 0 ? Text("Draft").fontWeight(.semibold).foregroundStyle(Theme.accent) : nil).lineLimit(2) }
     }
 }

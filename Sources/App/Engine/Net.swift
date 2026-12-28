@@ -6,8 +6,9 @@ import os
 struct Server: Codable, Equatable, Identifiable { var url: URL, key: String; var id: String { url.absoluteString }; var name: String { String((url.host() ?? "").prefix { $0 != "." }) } }
 
 enum NetError: LocalizedError {
-    case out, lost, said(String)
-    var errorDescription: String? { switch self { case .out: "This phone isn’t connected to your computer any more."; case .lost: "Can’t reach your computer. Is Tailscale on?"; case .said(let s): s } }
+    /// never: there was no connection at all, so it certainly didn't arrive. lost: it may have.
+    case out, lost, never, said(String)
+    var errorDescription: String? { switch self { case .out: "This phone isn’t connected to your computer any more."; case .lost, .never: "Can’t reach your computer. Is Tailscale on?"; case .said(let s): s } }
 }
 
 /// Talks to Messages on your own computer, and to nothing else. There can be two of them, with the same messages: when one doesn't answer
@@ -36,8 +37,9 @@ final class Net: @unchecked Sendable {
     /// This one works: it's asked first from now on.
     func works() { let l = mine.withLock { m -> [Server]? in guard m.at > 0, m.at < m.l.count else { return nil }; m.l.insert(m.l.remove(at: m.at), at: 0); m.at = 0; return m.l }; if let l { Keys.save(l); Task { @MainActor in Keeper.shared.look() } } }
     /// With two computers: the one that answers first, the one used last with a head start. A sleeping computer doesn't say no, it says nothing.
-    func pick() async {
-        let l = servers; guard l.count > 1 else { return }; let first = server?.id
+    /// false: neither does.
+    @discardableResult func pick() async -> Bool {
+        let l = servers; guard l.count > 1 else { return true }; let first = server?.id
         let won = await withTaskGroup(of: String?.self) { g -> String? in
             for s in l { g.addTask { [session] in
                 if s.id != first { try? await Task.sleep(for: .seconds(1.5)) }
@@ -48,6 +50,7 @@ final class Net: @unchecked Sendable {
             return nil
         }
         if let won { mine.withLock { m in if let i = m.l.firstIndex(where: { $0.id == won }) { m.at = i } } }
+        return won != nil
     }
 
     private static let plain = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.!~*'()")
@@ -71,7 +74,8 @@ final class Net: @unchecked Sendable {
             guard let h = x as? HTTPURLResponse else { throw NetError.lost }
             if h.statusCode == 401 { throw NetError.out }
             return (d, h)
-        } catch let e as NetError { throw e } catch is CancellationError { throw CancellationError() } catch let e as URLError where e.code == .cancelled { throw CancellationError() } catch { throw NetError.lost }
+        } catch let e as NetError { throw e } catch is CancellationError { throw CancellationError() } catch let e as URLError where e.code == .cancelled { throw CancellationError() }
+        catch let e as URLError where [.cannotConnectToHost, .cannotFindHost, .dnsLookupFailed, .notConnectedToInternet, .dataNotAllowed].contains(e.code) { throw NetError.never } catch { throw NetError.lost }
     }
     func get(_ path: String, timeout: TimeInterval = 30) async throws -> Data {
         let (d, h) = try await go(request(path, timeout))
@@ -104,6 +108,15 @@ final class Net: @unchecked Sendable {
             guard (x as? HTTPURLResponse)?.statusCode == 200 else { throw NetError.said("It isn’t on your computer yet.") }
             return u
         } catch let e as NetError { throw e } catch let e as URLError where e.code == .cancelled { throw CancellationError() } catch is CancellationError { throw CancellationError() } catch { throw NetError.lost }
+    }
+    /// A screenshot for Claude: a picture as it is, and beside it where it belongs.
+    func shot(_ u: URL, _ file: String, _ id: String, _ n: Int, _ at: String) async throws {
+        var r = try request("/api/shot", 120); r.httpMethod = "POST"; r.setValue("image/jpeg", forHTTPHeaderField: "Content-Type")
+        r.setValue(file.addingPercentEncoding(withAllowedCharacters: .alphanumerics), forHTTPHeaderField: "X-To"); r.setValue(id, forHTTPHeaderField: "X-Id"); r.setValue("\(n)", forHTTPHeaderField: "X-N"); r.setValue(at, forHTTPHeaderField: "X-At")
+        do {
+            let (d, x) = try await session.upload(for: r, fromFile: u, delegate: Meter.shared); let s = (x as? HTTPURLResponse)?.statusCode ?? 0
+            if s == 400 { throw NetError.said(Self.why(d)) }; if s != 200 { throw NetError.lost }
+        } catch let e as NetError { throw e } catch { throw NetError.lost }
     }
     @discardableResult func post(_ path: String, _ body: [String: JSONValue], timeout: TimeInterval = 35, to: Server? = nil) async throws -> [String: JSONValue] {
         var r = try request(path, timeout, to: to); r.httpMethod = "POST"; r.setValue("application/json", forHTTPHeaderField: "Content-Type"); r.httpBody = try JSONEncoder().encode(body)

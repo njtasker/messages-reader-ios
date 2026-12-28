@@ -18,8 +18,10 @@ struct DetailsPage: View {
                     Button { show(d, d.photos.firstIndex(of: d.a.p) ?? 0) } label: { RingAvatar(a: d.a, o: d.o, size: 104) }.buttonStyle(.plain).disabled(d.a.p.isEmpty).accessibilityLabel("See the picture")
                     Text(d.n).font(.title.bold()).multilineTextAlignment(.center)
                     if let o = d.o, !o.tip.isEmpty { Text(o.tip).font(.subheadline).foregroundStyle(Theme.dim).multilineTextAlignment(.center) }
+                    if d.g == 0, !reach(d).isEmpty {
+                        HStack(spacing: 10) { ForEach(reach(d), id: \.t) { w in Button { open(w.u) } label: { VStack(spacing: 5) { Image(systemName: w.i).font(.system(size: 18)).frame(height: 22); Text(w.t).font(.caption.weight(.medium)).lineLimit(1).minimumScaleFactor(0.7) }.foregroundStyle(Theme.accent).frame(maxWidth: 92).padding(.vertical, 10).background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 16)) }.buttonStyle(.plain).accessibilityIdentifier("reach-" + w.t) } }.padding(.top, 8)
+                    }
                 }.frame(maxWidth: .infinity).listRowBackground(Color.clear).listRowInsets(EdgeInsets())
-                if d.g == 0, !reach(d).isEmpty { HStack(spacing: 10) { ForEach(reach(d), id: \.t) { w in Button { open(w.u) } label: { VStack(spacing: 5) { Image(systemName: w.i).font(.system(size: 18)); Text(w.t).font(.caption.weight(.medium)).lineLimit(1).minimumScaleFactor(0.8) }.foregroundStyle(Theme.accent).frame(maxWidth: .infinity).padding(.vertical, 11).background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 16)) }.buttonStyle(.plain).accessibilityIdentifier("reach-" + w.t) } }.listRowBackground(Color.clear).listRowInsets(EdgeInsets()) }
                 if d.o != nil { ReplySection(f: file) }
                 if !d.about.isEmpty || edits { Section("About") { if !d.about.isEmpty { rich(d.about) }; if edits { Button(d.about.isEmpty ? "Say who they are" : "Edit", systemImage: "pencil") { about = true }.accessibilityIdentifier("edit-about") } } }
                 Section {

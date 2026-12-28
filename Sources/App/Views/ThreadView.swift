@@ -8,8 +8,12 @@ struct ThreadView: View {
     @State private var m: ThreadModel
     /// How tall the message box is, with the draft above it.
     @State private var below: CGFloat = 60
+    /// Screenshots of this conversation in another app.
+    @State private var shooting = false
+    @State private var shots: [PhotosPickerItem] = []
     @Environment(\.scenePhase) private var scene
     private let store = Store.shared, prefs = Prefs.shared
+    private var waiting: [ConvRow] { (store.list.online + store.list.rest).filter { $0.u == 1 && $0.f != place.file } }
     init(place: Place) { self.place = place; _m = State(initialValue: ThreadModel(file: place.file)) }
 
     var body: some View {
@@ -17,6 +21,8 @@ struct ThreadView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) { Button { m.sheet = .details } label: { who }.buttonStyle(.plain).accessibilityHint("Details and notes") }
+            // how many others have something new: straight on to the next of them
+            if !waiting.isEmpty { ToolbarItem(placement: .topBarLeading) { Button { Buzz.tap(); store.open(waiting[0].f) } label: { Text(waiting.count > 99 ? "99+" : "\(waiting.count)").font(.subheadline.weight(.bold)).monospacedDigit().foregroundStyle(Theme.accent).frame(minWidth: 20) }.accessibilityLabel("\(waiting.count) more with something new. Open the next").accessibilityIdentifier("next-new") } }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Button("Search", systemImage: "magnifyingglass") { m.sheet = .find }
@@ -24,18 +30,21 @@ struct ThreadView: View {
                     Button("Photos and videos", systemImage: "photo.on.rectangle") { Task { if let l: [Pic] = await Core.shared.ask("pics", .str(place.file)), !l.isEmpty { m.sheet = .photos } else { store.say("No photos yet") } } }
                     Button("Details and notes", systemImage: "person.text.rectangle") { m.sheet = .details }
                     Button("Remind me…", systemImage: "alarm") { m.sheet = .remind(nil) }
+                    if Carrier.can { Button("Screenshots for Claude to add", systemImage: "text.viewfinder") { shooting = true } }
                     Button("Reading mode", systemImage: "book") { m.read(true) }
                     Menu("Share a copy, with notes", systemImage: "square.and.arrow.up") { Button("The last 30 days") { m.shareCopy(30) }; Button("The last 6 months") { m.shareCopy(182) }; Button("Everything") { m.shareCopy(0) } }
                 } label: { Image(systemName: "ellipsis") }.accessibilityLabel("More")
             }
         }
+        .photosPicker(isPresented: $shooting, selection: $shots, maxSelectionCount: 30, matching: .any(of: [.screenshots, .images]))
+        .onChange(of: shots) { _, l in guard !l.isEmpty else { return }; shots = []; Task { await Carrier.shared.add(await Outgoing.files(l), place.file) } }
         .task { await m.start(at: place.at, place.q) }
         .onChange(of: store.tick(place.file)) { Task { await m.refresh(); if m.atEnd, scene == .active { await store.seen(place.file) } } }
         .onChange(of: Outbox.shared.mine(place.file)) { Task { await m.draw() } }
         .onChange(of: store.list) { Task { await m.refresh() } }
         .onChange(of: scene) { _, s in if s == .active { store.front(place.file); Task { await m.seen() } } else if s == .background { store.front(nil, on: false) } }
         .onDisappear { m.stop() }
-        .sheet(item: $m.sheet, onDismiss: { m.showing = false; m.sheetGone() }) { s in
+        .sheet(item: $m.sheet, onDismiss: { m.showing = false; m.sheetGone(); Carrier.shared.pump() }) { s in
             Group { switch s {
             case .details: DetailsView(file: place.file, jump: { m.sheet = nil; m.jump($0) })
             case .photos: GalleryView(file: place.file) { m.sheet = nil; m.jump($0) }.bar("Photos and videos")
@@ -48,6 +57,7 @@ struct ThreadView: View {
             case .remind(let i): RemindView(file: place.file, name: m.info?.n ?? "", key: i?.key ?? "", words: i?.words ?? "")
             case .words(let t): WordsView(text: t)
             case .file(let u): ShareSheet(items: [u]).presentationDetents([.medium, .large])
+            case .bring: BringView(file: place.file, name: m.info?.short ?? "", jump: { m.sheet = nil; m.jump($0) }) { a in m.sheet = nil; Task { if let i: Info = await Core.shared.ask("info", .str(place.file), .num(Double(a.i))) { m.reply(i) } } }
             case .out(let u): ShareSheet(items: u).presentationDetents([.medium, .large])
             case .apple(let u): AppleWindow(to: m.info?.apple ?? [], files: u) { m.sheet = nil; if $0 { Buzz.good(); store.say("Sent by your iPhone. It shows here once your computer has it.") } }.ignoresSafeArea()
             case .share(let t): ShareSheet(items: [t]).presentationDetents([.medium, .large])
@@ -166,6 +176,7 @@ struct Composer: View {
                 Menu {
                     Picker("Send by", selection: Binding { m.info?.way ?? "" } set: { w in box[m.file].way = w; Task { await m.refresh() } }) { ForEach((m.info?.ways ?? []).filter { $0.ok == 1 }) { w in Text(w.cost == 1 ? w.l + " (may cost you)" : w.l).tag(w.id) } }
                     Divider()
+                    Button("Things to bring up", systemImage: "lightbulb") { m.sheet = .bring }
                     Button("Send photos or videos", systemImage: "photo.on.rectangle.angled") { choosing = true }
                     if UIImagePickerController.isSourceTypeAvailable(.camera) { Button("Take a photo to send", systemImage: "camera") { taking = true } }
                     Divider()

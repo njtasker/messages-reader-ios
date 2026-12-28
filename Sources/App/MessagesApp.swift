@@ -17,7 +17,7 @@ import LocalAuthentication
         }
         .onChange(of: scene) { _, s in
             switch s {
-            case .active: store.follow(); store.hurry(); if store.phase == .ready { Outbox.shared.takeShared(); Outbox.shared.pump() }; lock.back()
+            case .active: store.follow(); store.hurry(); if store.phase == .ready { Outbox.shared.takeShared(); Carrier.shared.pump(); Outbox.shared.pump() }; lock.back()
             case .background: Outbox.shared.keepTyped(); store.pause(); lock.away(); Self.later()
             default: break
             }

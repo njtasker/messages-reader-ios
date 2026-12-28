@@ -260,8 +260,8 @@ final class AppTests: XCTestCase {
     /// A reminder to get back to someone comes from iOS itself, and tapping it goes to the message it's about.
     @MainActor func test45Remind() async throws {
         let board = XCUIApplication(bundleIdentifier: "com.apple.springboard"); start(); open("Aroha Ngata"); await rest(1.5); let t = message("I also washed it"); XCTAssertTrue(t.waitForExistence(timeout: 5)); t.press(forDuration: 0.6); await rest(); shot("65-menu"); app.buttons["Remind me"].firstMatch.tap(); await rest(1.2); shot("65-remind")
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'In a moment'")).firstMatch.tap(); let ok = board.buttons["Allow"].firstMatch; if ok.waitForExistence(timeout: 6) { ok.tap() }; XCTAssertTrue(has("Reminder set", 5)); shot("65-set"); app.navigationBars.buttons.element(boundBy: 0).tap(); await rest(); shot("65-list"); XCUIDevice.shared.press(.home)
-        let n = board.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'NotificationShortLookView' OR label CONTAINS 'wanted to get back'")).firstMatch, came = n.waitForExistence(timeout: 25); shot("65-notification"); XCTAssertTrue(came, "no reminder"); n.tap(); XCTAssertTrue(app.collectionViews["thread"].waitForExistence(timeout: 12)); XCTAssertTrue(message("I also washed it").waitForExistence(timeout: 5)); await rest(); shot("65-tapped")
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'In a moment'")).firstMatch.tap(); let ok = board.buttons["Allow"].firstMatch; var set = false; for _ in 0..<10 where !set { if ok.exists { ok.tap() }; set = has("Reminder set", 1) }; XCTAssertTrue(set); shot("65-set"); app.navigationBars.buttons.element(boundBy: 0).tap(); await rest(); shot("65-list"); XCUIDevice.shared.press(.home)
+        let n = board.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'NotificationShortLookView' OR label CONTAINS 'wanted to get back'")).firstMatch, came = n.waitForExistence(timeout: 25); shot("65-notification"); XCTAssertTrue(came, "no reminder"); await rest(1.2); board.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap(); XCTAssertTrue(app.collectionViews["thread"].waitForExistence(timeout: 12)); XCTAssertTrue(message("I also washed it").waitForExistence(timeout: 5)); await rest(); shot("65-tapped")
     }
     /// Two computers with the same messages: when the one in use stops answering, the other is used, and a message still goes once.
     @MainActor func test46Two() async throws {
@@ -301,8 +301,27 @@ final class AppTests: XCTestCase {
     }
     /// Holding a conversation in the list shows its latest messages, without marking them as read.
     @MainActor func test51Peek() async throws {
-        start(); let c = chat("Maya Lindqvist"); XCTAssertTrue(c.waitForExistence(timeout: 20)); await rest(); c.press(forDuration: 1.2); await rest(2.5); shot("71-peek"); XCTAssertTrue(app.buttons["Details and notes"].waitForExistence(timeout: 5))
-        let n = try await log().count { ($0["p"] as? String) == "/api/seen" }; XCTAssertEqual(n, 0, "it was marked as read")
+        start(); let c = chat("Maya Lindqvist"); XCTAssertTrue(c.waitForExistence(timeout: 20)); await rest(); let had = try await log().count { ($0["p"] as? String) == "/api/seen" }; c.press(forDuration: 1.2); await rest(2.5); shot("71-peek"); XCTAssertTrue(app.buttons["Details and notes"].waitForExistence(timeout: 5))
+        let n = try await log().count { ($0["p"] as? String) == "/api/seen" }; XCTAssertEqual(n, had, "it was marked as read")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.86)).tap(); await rest(1.5); open("Aroha Ngata"); await rest(2); shot("71-next"); let next = app.buttons["next-new"]; XCTAssertTrue(next.waitForExistence(timeout: 5)); next.tap(); await rest(2); shot("71-next-one"); XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Tramping Crew'")).firstMatch.waitForExistence(timeout: 5))
+    }
+    /// Screenshots of another app go to the computer, for Claude.
+    @MainActor func test52Shots() async throws {
+        start(); open("Maya Lindqvist"); await rest(2); app.buttons["More"].firstMatch.tap(); await rest(); shot("72-menu"); app.buttons["Screenshots for Claude to add"].tap(); await rest(4)
+        let l = app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo'")); XCTAssertTrue(l.firstMatch.waitForExistence(timeout: 25), "no photos to choose"); await rest(2); for k in 0..<2 { l.element(boundBy: k).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap(); await rest(0.6) }; shot("72-chosen"); app.buttons["Add"].firstMatch.tap(); XCTAssertTrue(has("Ask Claude to add them", 25)); shot("72-there")
+        let b = try await log().filter { $0["p"] as? String == "/api/shot" }.compactMap { $0["b"] as? [String: Any] }; XCTAssertEqual(b.count, 2); XCTAssertEqual(b.first?["to"] as? String, "Maya Lindqvist.md"); XCTAssertGreaterThan(b.first?["size"] as? Int ?? 0, 10000)
+    }
+    /// A picture shared to this app from anywhere goes to the computer for Claude, under whoever is chosen.
+    @MainActor func test53ShareShot() async throws {
+        start(); open("Maya Lindqvist"); await rest(3); message("Thank you for listening").press(forDuration: 0.6); app.buttons["Select more"].tap(); await rest(0.7); app.buttons["share-picked"].firstMatch.tap(); await rest(); app.buttons["Share a picture"].tap(); await rest(3)
+        let a = app.cells["My Messages"].firstMatch; if !a.waitForExistence(timeout: 20) { shot("73-sheet"); throw XCTSkip("not in the first row") }
+        await rest(1.5); shot("73-sheet"); a.tap(); await rest(5); shot("73-who"); let d = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Dad'")).firstMatch; XCTAssertTrue(d.waitForExistence(timeout: 20), "not everyone is there"); d.tap(); await rest(4); shot("73-done")
+        let b = try await log().filter { $0["p"] as? String == "/api/shot" }.compactMap { $0["b"] as? [String: Any] }.last; XCTAssertEqual(b?["to"] as? String, "Dad.md")
+    }
+    /// Things to bring up: a question tapped there is replied to.
+    @MainActor func test54Bring() async throws {
+        start(); open("Maya Lindqvist"); await rest(2); app.buttons["ways"].tap(); await rest(); app.buttons["Things to bring up"].tap(); await rest(1.5); shot("74-bring"); app.swipeUp(); await rest(); shot("74-bring-down"); app.swipeDown(); await rest()
+        let q = app.buttons["asked"].firstMatch; XCTAssertTrue(q.waitForExistence(timeout: 5)); q.tap(); await rest(1.5); shot("74-replying"); XCTAssertTrue(app.buttons["Not a reply"].waitForExistence(timeout: 5))
     }
     /// Searching also looks in your own notes about people.
     @MainActor func test28Notes() async throws {

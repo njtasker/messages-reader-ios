@@ -9,7 +9,7 @@ const F = require('../core/lib/format.js'), { make, iso, pad } = require('./data
 const PORT = +(process.argv[2] || 8799), ROOT = process.argv[3] || fs.mkdtempSync(path.join(os.tmpdir(), 'messages-mock-'));
 make(ROOT);
 const KEY = 'test-key', asks = new Map(), log = [];
-let can = ['small', 'end']; const got = [];
+let can = ['small', 'end', 'shots']; const got = [];
 let send = { imessage: true, sms: true, discord: true, instagram: true }, waiters = [], answer = 'sent', replies = true, off = false;
 const TYPES = { '.md': 'text/markdown; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.gif': 'image/gif', '.mp4': 'video/mp4', '.caf': 'audio/x-caf', '.ogg': 'audio/ogg', '.json': 'application/json' };
 
@@ -89,8 +89,9 @@ const talk = (first) => (q, r) => {
     if (p === '/test/polls') return json({ n: polls });
     if (p === '/test/log') return json(log);
     if (down) { q.socket.destroy(); return; }
-    if (q.method === 'POST' && (!/^application\/json/.test(q.headers['content-type'] || '') || (!q.headers.origin && q.headers['x-messages'] !== '1'))) return json({ error: 'Not allowed' }, 403);
+    if (q.method === 'POST' && (!/^(application\/json|image\/jpeg)/.test(q.headers['content-type'] || '') || (!q.headers.origin && q.headers['x-messages'] !== '1'))) return json({ error: 'Not allowed' }, 403);
     if (p === '/api/pair') return String(b.code).replace(/\D/g, '') === '12345678' ? json({ ok: true }, 200, { 'Set-Cookie': 'mp_key=' + KEY + '; Path=/; Max-Age=34560000; HttpOnly; SameSite=Strict' }) : json({ error: 'That’s not the code.' }, 403);
+    if (p === '/api/shot' && q.headers.authorization === 'Bearer ' + KEY) { log.push({ p, b: { to: decodeURIComponent(q.headers['x-to'] || ''), id: q.headers['x-id'], n: +q.headers['x-n'], at: q.headers['x-at'], type: q.headers['content-type'], size: +q.headers['content-length'] } }); return json({ ok: true }); }
     if (q.headers.authorization !== 'Bearer ' + KEY && !(q.headers.cookie || '').includes('mp_key=' + KEY)) return json({ error: 'This device isn’t connected' }, 401);
     if (q.method === 'POST') log.push({ p, b });
     if (p === '/api/unpair') return json({ ok: true });

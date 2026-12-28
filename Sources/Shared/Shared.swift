@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import ImageIO
 
 /// What the app, its widgets and the share sheet have in common: a small folder they can all read.
 enum Shared {
@@ -86,5 +87,35 @@ struct Initials: View {
             Circle().fill(Color(hue: Double(a.h) / 360, saturation: 0.55, brightness: 0.64).gradient)
             if a.g == 1 { Image(systemName: "person.2.fill").font(.system(size: size * 0.36, weight: .medium)) } else { Text(a.t).font(.system(size: size * 0.38, weight: .semibold, design: .rounded)) }
         }.foregroundStyle(.white).frame(width: size, height: size)
+    }
+}
+
+/// Screenshots of another app on their way to the computer, where Claude adds them to a conversation. The app and its share sheet both
+/// leave them here, and the app takes them on.
+enum Shots {
+    struct Batch: Codable, Hashable, Identifiable { var id = "", file = "", at = "", n = 0 }
+    static var dir: URL? { Shared.folder?.appendingPathComponent("shots", isDirectory: true) }
+    static func place(_ b: Batch, _ k: Int) -> URL? { dir?.appendingPathComponent(b.id).appendingPathComponent(String(format: "%02d.jpg", k)) }
+    /// file: the conversation they're from ("": somebody who isn't here yet).
+    static func add(_ pics: [URL], file: String) -> Int {
+        let d = DateFormatter(); d.locale = Locale(identifier: "en_US_POSIX"); d.dateFormat = "yyyy-MM-dd HHmm"
+        var b = Batch(id: String((0..<24).map { _ in "abcdefghijkmnpqrstuvwxyz23456789".randomElement()! }), file: file, at: d.string(from: Date()), n: 0)
+        guard let to = dir?.appendingPathComponent(b.id) else { return 0 }; try? FileManager.default.createDirectory(at: to, withIntermediateDirectories: true)
+        for u in pics { autoreleasepool { if let j = jpeg(u), let p = place(b, b.n + 1), (try? j.write(to: p, options: .completeFileProtectionUntilFirstUserAuthentication)) != nil { b.n += 1 } } }
+        // its list comes last: a folder without one isn't finished
+        guard b.n > 0, let d = try? JSONEncoder().encode(b), (try? d.write(to: to.appendingPathComponent("batch.json"), options: .atomic)) != nil else { remove(b); return 0 }
+        return b.n
+    }
+    static func all() -> [Batch] {
+        guard let dir, let l = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) else { return [] }
+        return l.compactMap { (try? Data(contentsOf: $0.appendingPathComponent("batch.json"))).flatMap { try? JSONDecoder().decode(Batch.self, from: $0) } }.sorted { $0.at < $1.at }
+    }
+    static func remove(_ b: Batch) { if let u = dir?.appendingPathComponent(b.id) { try? FileManager.default.removeItem(at: u) } }
+    static func clear() { if let dir { try? FileManager.default.removeItem(at: dir) } }
+    /// Whole screens stay readable; bigger pictures come down to about that.
+    private static func jpeg(_ u: URL) -> Data? {
+        guard let s = CGImageSourceCreateWithURL(u as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
+        let o: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 2900]
+        return CGImageSourceCreateThumbnailAtIndex(s, 0, o as CFDictionary).flatMap { UIImage(cgImage: $0).jpegData(compressionQuality: 0.85) }
     }
 }

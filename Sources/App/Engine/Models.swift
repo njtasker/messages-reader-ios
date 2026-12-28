@@ -63,7 +63,7 @@ struct OnDate: Codable { var i = 0, exact = 1, day = "" }
 struct KV: Codable, Hashable { var k = "", v = "", u = "" }
 /// A note exactly as it's in the file: what the computer needs to find it when it's changed.
 struct NoteWas: Codable, Hashable { var group = "", date = "", time = "", title = "", text = "" }
-struct NoteEntry: Codable, Hashable, Identifiable { var id: String { was.group + was.date + was.time + was.title + String(was.text.count) }; var t = "", d = "", b: [Block] = [], was = NoteWas() }
+struct NoteEntry: Codable, Hashable, Identifiable { var id: String { was.group + was.date + was.time + was.title + String(was.text.count) }; var t = "", d = "", b: [Block] = [], was = NoteWas(), i: Int? = nil /* the message it belongs to, if it does */ }
 struct NoteGroup: Codable, Hashable { var n = "", d = "", e: [NoteEntry] = [] }
 struct Member: Codable, Hashable { var n = "", was = "", a = Avatar(), f = "" }
 struct Details: Codable, Hashable { var f = "", n = "", a = Avatar(), o: RingState? = nil, g = 0, kv: [KV] = [], about: [Block] = [], people: [Member] = [], log: [String] = [], photos: [String] = [], groups: [String] = [], notes: [NoteGroup] = [], aboutT = "", born = "", pics = 0, links = 0, files = 0 }
@@ -72,6 +72,9 @@ struct Pic: Codable, Hashable, Identifiable { var f = "", i = 0, v = 0, who = ""
 struct Past: Codable, Hashable { var y = "", d = "", l: [Hit] = [], p: [Pic] = [] }
 struct Talked: Codable, Hashable { var f = "", n = "", a = Avatar(), me = 0, them = 0 }
 struct Everyone: Codable, Hashable { var me = 0, them = 0, months: [MonthCount] = [], hours: [Int] = [], facts: [KV] = [], people: [Talked] = [] }
+/// Things to bring up with somebody.
+struct Bring: Codable, Hashable { var up = "", asked: [Asked] = [], calls: [NoteEntry] = [], notes: [NoteEntry] = [] }
+struct Asked: Codable, Hashable { var i = 0, key = "", who = "", t = "", d = "" }
 struct Browse: Codable, Hashable { var drafts: Int? = nil, pics = 0, past = 0, said = 0 }
 struct FileItem: Codable, Hashable { var i = 0, a = Att(), who = "", t = "" }
 struct LinkItem: Codable, Hashable { var u = "", i = 0, h = "", r = "", who = "", t = "" }

@@ -42,7 +42,7 @@ import SwiftUI
     private var spots: [String: Spot] { get { UserDefaults.standard.data(forKey: "spots").flatMap { try? JSONDecoder().decode([String: Spot].self, from: $0) } ?? [:] } set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: "spots") } }
     struct Finding: Equatable { var q: String, name = "", hits: [Hit], at: Int }
     struct Held: Equatable { var row: Row, frame: CGRect, info: Info? }
-    enum Sheet: Identifiable { case details, photos, draft, find, date, info(Info), comment(Info), emoji(Info), remind(Info?), words(String), share(String), file(URL), out([URL]), apple([URL]); var id: String { switch self { case .details: "details"; case .photos: "photos"; case .draft: "draft"; case .find: "find"; case .date: "date"; case .info(let i): "i" + i.id; case .comment(let i): "c" + i.id; case .emoji(let i): "e" + i.id; case .remind: "remind"; case .words: "words"; case .share: "share"; case .file: "file"; case .out: "out"; case .apple: "apple" } } }
+    enum Sheet: Identifiable { case details, photos, draft, find, date, info(Info), comment(Info), emoji(Info), remind(Info?), words(String), share(String), file(URL), out([URL]), apple([URL]), bring; var id: String { switch self { case .details: "details"; case .photos: "photos"; case .draft: "draft"; case .find: "find"; case .date: "date"; case .info(let i): "i" + i.id; case .comment(let i): "c" + i.id; case .emoji(let i): "e" + i.id; case .remind: "remind"; case .words: "words"; case .share: "share"; case .file: "file"; case .out: "out"; case .bring: "bring"; case .apple: "apple" } } }
     struct Reviewing: Identifiable { let id = UUID(); var r: Review, only: Bool, way: String, quick: Bool, hasDraft: Bool, done: (Answer) -> Void }
     enum Answer { case send, draft, no }
     struct Viewing: Identifiable { let id = UUID(); var pics: [Pic], at: Int }
@@ -127,7 +127,7 @@ import SwiftUI
         for r in rows {
             if r.k == "d" { day = r } else if r.k == "m", let i = r.i, want.contains(i) {
                 if let d = day { l.append(d); day = nil; was = nil }
-                var x = r; x.cm = nil; if was?.s != r.s || was?.me != r.me { x.fst = 1 }; l.append(x); was = r
+                var x = r; x.cm = nil; if was == nil { x.ru = nil }; if was?.s != r.s || was?.me != r.me { x.fst = 1 }; l.append(x); was = r
             }
         }
         busy = true

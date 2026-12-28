@@ -176,7 +176,7 @@ struct DayHead: View {
                 .padding(.bottom, style.size * 0.2).accessibilityAddTraits(.isHeader)
         } else {
             HStack(spacing: 12) {
-                side; (Text(row.t ?? "").fontWeight(.semibold) + Text(row.tm.map { $0.isEmpty ? "" : "  " + $0 } ?? "")).font(.footnote).foregroundStyle(Theme.dim).multilineTextAlignment(.center).layoutPriority(1); side
+                side; Text("\(Text(row.t ?? "").fontWeight(.semibold))\(row.tm.map { $0.isEmpty ? "" : "  " + $0 } ?? "")").font(.footnote).foregroundStyle(Theme.dim).multilineTextAlignment(.center).layoutPriority(1); side
             }.padding(.top, 22).padding(.bottom, 8).frame(maxWidth: .infinity).accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
         }
     }

@@ -1,6 +1,7 @@
 # One Mac for several rounds in a row. Waiting for a Mac, starting an iPhone and building from nothing take far longer than a round
 # itself, so this one keeps what it has built and goes on with whatever is pushed to the "try" branch next. Its commit message says
-# which tests: "tests: test41Look test44Browse". It stops by itself when nothing has come for a while.
+# which tests: "tests: test41Look test44Browse". With "macs: xcode-27 macos-26" too, the kept Macs share the tests out between them
+# (each kind once), and one that isn't named waits. It stops by itself when nothing has come for a while.
 name: session
 on:
   workflow_dispatch:
@@ -13,6 +14,7 @@ env:
   DEVELOPER_DIR: ${{ inputs.mac == 'xcode-27' && '/Applications/Xcode_27.3.app/Contents/Developer' || inputs.mac == 'macos-26' && '/Applications/Xcode_26.6.app/Contents/Developer' || '/Applications/Xcode_26.3.app/Contents/Developer' }}
   PHONE: ${{ inputs.mac == 'xcode-27' && 'iPhone 18 Pro (' || 'iPhone 17 Pro (' }}
   IDLE: ${{ inputs.idle }}
+  MAC: ${{ inputs.mac }}
 concurrency: { group: "session-${{ inputs.mac }}" }
 jobs:
   rounds:
@@ -39,8 +41,10 @@ jobs:
             const head = () => { try { return sh('git fetch -q --depth 1 origin try && git rev-parse FETCH_HEAD'); } catch (e) { console.log('fetch: ' + e.message.split('\n')[0]); return last; } };
             while (Date.now() - t0 < 215 * 60000 && Date.now() - idle < +process.env.IDLE * 60000) {
               const sha = head(); if (sha === last) { await wait(6); continue; }
-              last = sha; sh('git checkout -q -f ' + sha); const tests = (/^tests: (.*)$/m.exec(sh('git log -1 --format=%B')) || [])[1] || '', id = sha.slice(0, 7);
-              if (tests === 'stop') break;
+              last = sha; if (/^tests: stop$/m.test(sh('git log -1 --format=%B FETCH_HEAD'))) break;
+              sh('git checkout -q -f ' + sha); const said = sh('git log -1 --format=%B'), all = (/^tests: (.*)$/m.exec(said) || [])[1] || '', macs = ((/^macs: (.*)$/m.exec(said) || [])[1] || '').split(' ').filter(Boolean), me = macs.indexOf(process.env.MAC), id = sha.slice(0, 7);
+              if (macs.length && me < 0) { idle = Date.now(); continue; }
+              const tests = macs.length > 1 ? all.split(' ').filter((_, i) => i % macs.length === me).join(' ') : all; if (!tests) { idle = Date.now(); continue; }
               console.log('round ' + id + ': ' + tests); fs.rmSync('out', { recursive: true, force: true }); fs.mkdirSync('out/shots', { recursive: true });
               const run = spawn('bash', ['.github/round.sh', tests], { stdio: 'inherit', detached: true }); let over = false, part = 0, looked = Date.now(); const sent = new Map(); run.on('exit', () => { over = true; });
               const news = () => files('out').filter((f) => sent.get(f) !== fs.statSync(f).mtimeMs && !/test\.log|mock\.log/.test(f) && fs.statSync(f).size && Date.now() - fs.statSync(f).mtimeMs > 4000);

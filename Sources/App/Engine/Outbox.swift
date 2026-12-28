@@ -89,9 +89,9 @@ struct ReplyTo: Codable, Equatable { var to: Point, who: String, words: String, 
                 if out[..<k].contains(where: { $0.batch == x.batch && ($0.state == "failed" || $0.state == "unsure") }) { end(x.id, "failed", "The one before it didn’t go."); continue }
                 let mine = x.asked || x.known || x.lost      // it may have arrived: only the computer that was asked knows
                 if !mine {
-                    // with two computers, wait to see which of them answers
-                    if Net.shared.servers.count > 1, Store.shared.link != .ok { if now - x.since > tryFor { end(x.id, "failed", "Can’t reach either computer. Is Tailscale on?") } else { try? await Task.sleep(for: .seconds(1)) }; continue }
-                    if x.srv != Net.shared.server?.id { change(x.id) { $0.srv = Net.shared.server?.id } }
+                    // with two computers, see which of them answers right now: once one has been asked, only that one can be asked again
+                    if !(await Net.shared.pick()) { if now - x.since > tryFor { end(x.id, "failed", "Can’t reach either computer. Is Tailscale on?") } else { try? await Task.sleep(for: .seconds(1)) }; continue }
+                    if x.srv != Net.shared.server?.id { change(x.id) { $0.srv = Net.shared.server?.id }; Store.shared.other() }
                 }
                 guard let to = mine ? (x.srv.map { Net.shared.of($0) } ?? Net.shared.server) : Net.shared.server else { end(x.id, "unsure", "The computer that was asked isn’t connected any more."); continue }
                 do {
@@ -104,7 +104,7 @@ struct ReplyTo: Codable, Equatable { var to: Point, who: String, words: String, 
                     // no answer: it may or may not have reached the computer. The same id again finds out, or sends it now
                     if case NetError.out = error { return }
                     if now - x.since > tryFor { change(x.id) { $0.lost = true }; end(x.id, x.known ? "unsure" : "failed", x.known ? "Your computer stopped answering." : "Can’t reach your computer. Is Tailscale on?"); continue }
-                    change(x.id) { $0.asked = true }
+                    if case NetError.never = error, !x.asked, !x.known, Net.shared.servers.count > 1 {} else { change(x.id) { $0.asked = true } }
                     try? await Task.sleep(for: .seconds(2.5))
                 }
             }
@@ -153,7 +153,8 @@ enum Asking {
     static func sure(_ kind: String, _ file: String, _ more: [String: JSONValue], giveUp: Double = 45) async -> Answer {
         let e = JSONEncoder(); e.outputFormatting = .sortedKeys
         let what = kind == "note" || kind == "comment" ? kind + "|" + file + "|" + ((try? e.encode(more)).flatMap { String(data: $0, encoding: .utf8) } ?? "") : ""
-        let was = await again(what), id = was?.id ?? Outbox.newID(), srv = was?.srv ?? Net.shared.server, t0 = Date(); var known = false      // (always the same computer, as only that one knows whether it's done)
+        let was = await again(what); if was == nil { await Net.shared.pick() }
+        let id = was?.id ?? Outbox.newID(), srv = was?.srv ?? Net.shared.server, t0 = Date(); var known = false      // (always the same computer, as only that one knows whether it's done)
         while true {
             do {
                 let r = try await once(to: srv, known ? ["id": .str(id), "known": .bool(true)] : more.merging(["id": .str(id), "kind": .str(kind), "file": .str(file)]) { $1 })

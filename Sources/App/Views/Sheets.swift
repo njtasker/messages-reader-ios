@@ -187,6 +187,24 @@ struct AboutView: View {
     }
 }
 
+/// What they've asked, what you've noted lately and what the last calls were about: for a reply that misses nothing, or a new conversation.
+struct BringView: View {
+    let file: String, name: String, jump: (Int) -> Void, reply: (Asked) -> Void
+    @State private var b: Bring? = nil
+    var body: some View {
+        List {
+            if let b {
+                if !b.up.isEmpty { Section { Label(b.up, systemImage: "birthday.cake.fill").foregroundStyle(Theme.cake) } }
+                if !b.asked.isEmpty { Section { ForEach(b.asked, id: \.self) { a in Button { reply(a) } label: { VStack(alignment: .leading, spacing: 3) { Text(a.t).foregroundStyle(Theme.text); Text(a.who + " · " + a.d).font(.caption).foregroundStyle(Theme.dim) }.multilineTextAlignment(.leading) }.accessibilityIdentifier("asked") } } header: { Text("Asked since you wrote") } footer: { Text("Tap one to reply to it.") } }
+                if !b.notes.isEmpty { Section("Your notes lately") { ForEach(b.notes, id: \.self) { NoteRow(e: $0) } } }
+                if !b.calls.isEmpty { Section("The last calls") { ForEach(b.calls, id: \.self) { c in Button { if let i = c.i { jump(i) } } label: { NoteRow(e: c) }.foregroundStyle(Theme.text) } } }
+            }
+        }
+        .overlay { if let b, b.asked.isEmpty, b.notes.isEmpty, b.calls.isEmpty, b.up.isEmpty { ContentUnavailableView("Nothing noted yet", systemImage: "lightbulb", description: Text("Notes you add about \(name), and summaries of your calls, show up here.")) } }
+        .bar("Things to bring up").presentationDetents([.medium, .large]).task { b = await Core.shared.ask("bring", .str(file)) ?? Bring() }
+    }
+}
+
 struct EmojiSheet: View {
     let file: String, i: Info, pick: (Emo) -> Void
     @State private var l = EmojiChoices()

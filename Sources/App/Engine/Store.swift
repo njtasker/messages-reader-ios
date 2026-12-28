@@ -97,6 +97,9 @@ import WidgetKit
         minute?.cancel(); minute = Task { while !Task.isCancelled { try? await Task.sleep(for: .seconds(60)); if !Task.isCancelled { await redraw() } } }
     }
     func pause() { turn += 1; loop?.cancel(); loop = nil; minute?.cancel(); minute = nil }
+    /// Something was given to the computer that answers, and that isn't the one news is being waited for from.
+    func other() { guard phase == .ready, Net.shared.servers.count > 1, following != Net.shared.server?.id else { return }; pause(); link = .checking; follow() }
+    @ObservationIgnored private var following: String?
     /// Tries again now, rather than when it next would.
     func hurry() { guard phase == .ready, link == .offline else { return }; pause(); follow() }
 
@@ -110,6 +113,7 @@ import WidgetKit
         while !Task.isCancelled {
             do {
                 if link != .ok { link = tags.isEmpty ? .first : .checking; await Net.shared.pick() }
+                following = Net.shared.server?.id
                 let asked = Date(), ok = try await once(hold)
                 if Task.isCancelled { return }
                 hold = ok ? 40 : 0; tries = 0; refused = 0
@@ -148,7 +152,7 @@ import WidgetKit
         if Task.isCancelled { throw CancellationError() }
         rev = ok ? j.rev : ""
         last = Date(); UserDefaults.standard.set(last!.timeIntervalSince1970, forKey: "last")
-        if link != .ok { link = .ok; Net.shared.works(); Task { await emojiMap() }; Outbox.shared.pump(); Keeper.shared.look(); for f in seenLate { sayRead(f) } }
+        if link != .ok { link = .ok; Net.shared.works(); Task { await emojiMap() }; Outbox.shared.pump(); Carrier.shared.pump(); Keeper.shared.look(); for f in seenLate { sayRead(f) } }
         return ok
     }
     private func update(_ l: [Entry]) async throws -> Bool {
@@ -229,7 +233,7 @@ import WidgetKit
         try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil).forEach { try? FileManager.default.removeItem(at: $0) }
         tags = [:]; rev = ""; handed = false; list = ListData(); path = []; changed = [:]; last = nil; ways = nil; link = .checking
         for k in ["read", "last", "typed", "out", "sizes", "spots", "can"] { UserDefaults.standard.removeObject(forKey: k) }
-        Outbox.shared.clear(); await Keeper.shared.forget(); await Media.shared.empty(); Meter.shared.forget(); Reminders.shared.forget(); Handout.shared.clear(); Net.shared.set(nil)
+        Outbox.shared.clear(); await Keeper.shared.forget(); await Media.shared.empty(); Meter.shared.forget(); Reminders.shared.forget(); Handout.shared.clear(); Shots.clear(); Net.shared.set(nil)
         self.again = again; phase = .connect
     }
     func disconnect() async { _ = try? await Net.shared.post("/api/unpair", [:], timeout: 8); await forget(again: false) }
@@ -301,7 +305,7 @@ struct Place: Hashable { var file: String, at: Int? = nil, q: String? = nil; var
         if busy { more = true; return }
         busy = true; defer { busy = false }
         repeat {
-            more = false
+            more = false; await Core.shared.all()      // (not only the ones read in so far)
             guard var w: WidgetData = await Core.shared.ask("widget"), let p: [SharePerson] = await Core.shared.ask("people") else { return }
             if Prefs.shared.lock { for i in w.recent.indices { w.recent[i].p = "" }; for i in w.online.indices { w.online[i].p = "" } }      // locked: who and when, not what was said
             IconMenu.write(w)
