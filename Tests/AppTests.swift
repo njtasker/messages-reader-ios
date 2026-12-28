@@ -253,6 +253,7 @@ final class AppTests: XCTestCase {
         start(); XCTAssertTrue(chat("Dad").waitForExistence(timeout: 20)); await rest(); shot("64-birthday"); let s = app.searchFields.firstMatch; s.tap(); let past = app.descendants(matching: .any)["browse-past"].firstMatch; XCTAssertTrue(past.waitForExistence(timeout: 8)); await rest(); shot("64-browse")
         past.tap(); XCTAssertTrue(has("A year ago", 8)); await rest(1.5); shot("64-past"); app.swipeDown(velocity: .fast); await rest(1.5)
         app.descendants(matching: .any)["browse-said"].firstMatch.tap(); await rest(1.5); shot("64-comments"); app.swipeDown(velocity: .fast); await rest(1.5)
+        app.descendants(matching: .any)["browse-everyone"].firstMatch.tap(); await rest(1.5); shot("64-everyone"); app.buttons["Ever"].firstMatch.tap(); await rest(1.2); app.swipeUp(); await rest(); shot("64-everyone-down"); up(); app.swipeDown(velocity: .fast); await rest(1.5)
         app.descendants(matching: .any)["browse-pics"].firstMatch.tap(); await rest(2); shot("64-pics"); app.descendants(matching: .any)["tile"].firstMatch.tap(); await rest(2); shot("64-pic"); app.buttons["More"].firstMatch.tap(); let go = app.buttons["Go to the message"].firstMatch; XCTAssertTrue(go.waitForExistence(timeout: 5)); go.tap()
         XCTAssertTrue(app.collectionViews["thread"].waitForExistence(timeout: 8)); await rest(1.5); shot("64-gone-there")
     }

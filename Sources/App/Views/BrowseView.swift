@@ -1,14 +1,16 @@
 import SwiftUI
+import Charts
 
 /// What there is to look through over every conversation.
 enum Browsing: String, Identifiable {
-    case pics, past, said
+    case pics, past, said, everyone
     var id: String { rawValue }
     @MainActor @ViewBuilder var view: some View {
         switch self {
         case .pics: GalleryView(file: "", jump: { _ in }, open: { p in if let c = p.c { Store.shared.open(c, at: p.i) } })
         case .past: PastView()
         case .said: SaidView()
+        case .everyone: EveryoneView()
         }
     }
 }
@@ -21,6 +23,7 @@ struct BrowseRows: View {
             row("Photos and videos", "photo.on.rectangle.angled", b?.pics, .pics)
             row("On this day", "calendar", b?.past, .past)
             row("Comments", "text.bubble", b?.said, .said)
+            row("Activity with everyone", "chart.bar.xaxis", nil, .everyone)
         }.task { await Core.shared.all(); b = await Core.shared.ask("browse") }
     }
     private func row(_ t: String, _ icon: String, _ n: Int?, _ to: Browsing) -> some View {
@@ -87,4 +90,41 @@ struct Found1: View {
             HStack(alignment: .top, spacing: 12) { AvatarView(a: h.a, size: 40); VStack(alignment: .leading, spacing: 2) { HStack { Text(h.n).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text); Spacer(); Text(h.t).font(.caption).foregroundStyle(Theme.dim) }; HitText(h: h) }.multilineTextAlignment(.leading) }.padding(.vertical, 4).contentShape(.rect)
         }.buttonStyle(.plain)
     }
+}
+
+/// Who you've talked with most, and how much there was.
+struct EveryoneView: View {
+    @State private var days = 365
+    @State private var e: Everyone? = nil
+    private struct Bar: Identifiable { var d: Date, who: String, n: Int; var id: String { who + d.description } }
+    private let mine = Theme.solid, theirs = Color(light: "#0f9488", dark: "#2fb8aa")
+    private var unit: Calendar.Component { days == 30 ? .day : .month }
+    private var bars: [Bar] { (e?.months ?? []).flatMap { m -> [Bar] in let p = m.m.split(separator: "-").compactMap { Int($0) }; guard p.count > 1, let d = Calendar.current.date(from: DateComponents(year: p[0], month: p[1], day: p.count > 2 ? p[2] : 1)) else { return [] }; return [Bar(d: d, who: "You", n: m.me), Bar(d: d, who: "Them", n: m.them)] } }
+    var body: some View {
+        List {
+            Section { Picker("Over", selection: $days) { Text("30 days").tag(30); Text("A year").tag(365); Text("Ever").tag(0) }.pickerStyle(.segmented).listRowInsets(EdgeInsets()).listRowBackground(Color.clear) }
+            if let e {
+                Section { HStack { big(e.me, "You", mine); Divider(); big(e.them, "Them", theirs) }.padding(.vertical, 6); ForEach(e.facts, id: \.self) { LabeledContent($0.k, value: $0.v) } }
+                if !bars.isEmpty { Section(days == 30 ? "Messages each day" : "Messages each month") { chart } }
+                if !e.people.isEmpty { Section("Most messages") { ForEach(e.people, id: \.f) { p in person(p, e.people.first.map { $0.me + $0.them } ?? 1) } } }
+            }
+        }.navigationTitle("Activity with everyone").navigationBarTitleDisplayMode(.inline)
+        .task(id: days) { await Core.shared.all(); if let x: Everyone = await Core.shared.ask("everyone", .num(Double(days))) { withAnimation(e == nil ? nil : .snappy) { e = x } } }
+    }
+    private var chart: some View {
+        Chart(bars) { b in BarMark(x: .value("When", b.d, unit: unit), y: .value("Messages", b.n)).foregroundStyle(by: .value("Who", b.who)) }
+            .chartForegroundStyleScale(domain: ["You", "Them"], range: [mine, theirs]).frame(height: 200).padding(.vertical, 8)
+    }
+    private func person(_ p: Talked, _ most: Int) -> some View {
+        Button { Store.shared.open(p.f) } label: {
+            HStack(spacing: 12) {
+                AvatarView(a: p.a, size: 38)
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack { Text(p.n).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text).lineLimit(1); Spacer(); Text((p.me + p.them).formatted()).font(.subheadline).monospacedDigit().foregroundStyle(Theme.dim) }
+                    GeometryReader { g in let w = g.size.width / CGFloat(max(1, most)); HStack(spacing: 1.5) { Rectangle().fill(mine).frame(width: max(1, w * CGFloat(p.me))); Rectangle().fill(theirs).frame(width: max(1, w * CGFloat(p.them))) }.clipShape(.capsule) }.frame(height: 6)
+                }
+            }.contentShape(.rect)
+        }.buttonStyle(.plain).accessibilityElement(children: .ignore).accessibilityLabel("\(p.n), \(p.me) from you, \(p.them) from them").accessibilityAddTraits(.isButton)
+    }
+    private func big(_ n: Int, _ t: String, _ c: Color) -> some View { VStack(spacing: 2) { Text(n.formatted()).font(.title.bold()).monospacedDigit().contentTransition(.numericText()); HStack(spacing: 5) { Circle().fill(c).frame(width: 8, height: 8); Text(t) }.font(.subheadline).foregroundStyle(Theme.dim) }.frame(maxWidth: .infinity) }
 }

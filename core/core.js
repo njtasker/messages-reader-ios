@@ -608,6 +608,25 @@ const Core = (function () {
     for (const c of S.convs) c.messages.forEach((m, i) => { for (const x of c._twinSkip.has(m.uid) ? [] : m.comments || []) out.push([x.at || '', { f: c.file, i, n: D.nameOf(c), a: avatarOf(c), t: x.at ? D.day(x.at.slice(0, 10)) : '', who: x.by, b: x.text, h: '', z: ((m.sender === 'System' ? '' : D.who(c, m.sender) + ': ') + (D.plain(c, m) || 'Attachment')).replace(/\s+/g, ' ').slice(0, 160) }]); });
     return out.sort((a, b) => (a[0] < b[0] ? 1 : a[0] > b[0] ? -1 : 0)).map((x) => x[1]);
   }
+  /** Who you've talked with over the last so many days (0: ever), and how much. */
+  function everyone(days) {
+    const from = days ? D.addDays(D.today(), -days + 1) : '', people = [], mo = new Map(), dy = new Map(), hr = new Array(24).fill(0); let me = 0, them = 0, calls = 0, mins = 0;
+    for (const c of S.convs) {
+      let a = 0, b = 0;
+      for (let i = c.messages.length - 1; i >= 0; i--) {
+        const m = c.messages[i]; if (!m.date || m.scheduled || c._twinSkip.has(m.uid)) continue; if (m.date < from) break;
+        if (m.sender === 'System') { const x = D.call(m); if (x && !c._callSkip.has(m.uid)) { calls++; mins += x.mins || c._callLen.get(m.uid) || 0; } continue; }
+        const mine = m.sender === 'Me', k = days && days <= 92 ? m.date : m.date.slice(0, 7), o = mo.get(k) || [0, 0]; o[mine ? 0 : 1]++; mo.set(k, o); if (mine) a++; else b++;
+        dy.set(m.date, (dy.get(m.date) || 0) + 1); if (m.time) hr[+m.time.slice(0, 2)]++;
+      }
+      me += a; them += b; if (a + b) people.push({ f: c.file, n: D.nameOf(c), a: avatarOf(c), me: a, them: b });
+    }
+    people.sort((x, y) => y.me + y.them - x.me - x.them);
+    const facts = [], fact = (k, v) => facts.push({ k, v, u: '' }), top = [...dy].sort((a, b) => b[1] - a[1])[0], span = days || (dy.size ? Math.round((Date.parse(D.today()) - Date.parse([...dy.keys()].sort()[0])) / DAYMS) + 1 : 1);
+    fact('People and groups', people.length.toLocaleString('en-NZ')); if (me + them) { fact('Messages a day', ((me + them) / span).toFixed(me + them < span * 10 ? 1 : 0)); fact('Busiest day', dateLong(top[0]) + ' · ' + top[1].toLocaleString('en-NZ')); }
+    if (calls) fact('Calls', calls.toLocaleString('en-NZ') + (mins ? ' · ' + dur(mins) : ''));
+    return { me, them, months: [...mo].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([k, v]) => ({ m: k, me: v[0], them: v[1] })), hours: hr, facts, people: people.slice(0, 30) };
+  }
   /** How many of each there are. */
   const browse = () => ({ pics: pics('').length, past: past().reduce((n, y) => n + y.l.length, 0), said: comments().length });
 
@@ -618,7 +637,7 @@ const Core = (function () {
   }
   const people = () => S.convs.filter((c) => c.messages.length && !hidden(c)).sort(newest).map((c) => ({ f: c.file, n: D.nameOf(c), a: avatarOf(c), w: way(c) ? 1 : 0, k: [c.meta.nickname, c.meta.first_name, c.meta.surname].filter(Boolean).join(' ') }));
 
-  const api = { setPrefs, setLayout, look, load, drop, loadDraft, dropDraft, ready, setSend, setRead, setEmoji, list, seen, tidyRead, replyMenu, mark, hide, open, newAt, rows, shown, onDate, days, info, emojis, oneEmoji, review, settle, pending, search, find, filters, copy, details, pics, links, files, media, activity, draft, excerpt, escapeMd, ref, widget, people, past, comments, browse, whereIs };
+  const api = { setPrefs, setLayout, look, load, drop, loadDraft, dropDraft, ready, setSend, setRead, setEmoji, list, seen, tidyRead, replyMenu, mark, hide, open, newAt, rows, shown, onDate, days, info, emojis, oneEmoji, review, settle, pending, search, find, filters, copy, details, pics, links, files, media, activity, draft, excerpt, escapeMd, ref, widget, people, past, comments, everyone, browse, whereIs };
   /** The one way in for Swift: a name and its arguments as JSON. → JSON */
   function call(name, args) { const r = api[name].apply(null, args ? JSON.parse(args) : []); return r === undefined ? 'null' : JSON.stringify(r); }
   return Object.assign({ call, blocksOf }, api);

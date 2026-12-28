@@ -68,6 +68,8 @@ struct Details: Codable, Hashable { var f = "", n = "", a = Avatar(), o: RingSta
 struct Pic: Codable, Hashable, Identifiable { var f = "", i = 0, v = 0, who = "", t = "", d = "", m: String? = nil /* its month */, c: String? = nil /* its conversation, when looking through all of them */; var id: String { "\(i)|\(f)" } }
 /// This day in an earlier year.
 struct Past: Codable, Hashable { var y = "", d = "", l: [Hit] = [], p: [Pic] = [] }
+struct Talked: Codable, Hashable { var f = "", n = "", a = Avatar(), me = 0, them = 0 }
+struct Everyone: Codable, Hashable { var me = 0, them = 0, months: [MonthCount] = [], hours: [Int] = [], facts: [KV] = [], people: [Talked] = [] }
 struct Browse: Codable, Hashable { var pics = 0, past = 0, said = 0 }
 struct FileItem: Codable, Hashable { var i = 0, a = Att(), who = "", t = "" }
 struct LinkItem: Codable, Hashable { var u = "", i = 0, h = "", r = "", who = "", t = "" }
