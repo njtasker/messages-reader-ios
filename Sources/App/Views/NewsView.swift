@@ -18,7 +18,8 @@ enum News {
     ]
     static let all: [(v: String, l: [One])] = [
         ("1.6", [One(icon: "clock", t: "Send later", d: "Hold the send button, or tap the clock by a draft. Your computer sends it then, even if your phone is off, and not if they write first."),
-                One(icon: "bubble.left", t: "When they usually write", d: "One of the times to choose from, worked out from their own messages.")]),
+                One(icon: "bubble.left", t: "When they usually write", d: "One of the times to choose from, worked out from their own messages."),
+                One(icon: "sparkles", t: "Ask Claude to check it", d: "In the last look before sending to someone online only. What you wrote stays in the box.")]),
         ("1.5", [One(icon: "photo.on.rectangle.angled", t: "Photos by Discord", d: "Choose them with the + beside the message box, or share them from Photos. Your computer sends them with what you’ve written, and where they were taken is left out."),
                 One(icon: "dial.medium", t: "Which Claude answers", d: "Choose the model and how hard it thinks, under the box where you ask. It only ever uses your Claude plan, never anything paid extra.")]),
         ("1.4", [One(icon: "sparkles", t: "Ask Claude", d: "About anyone, or for help with a reply. It runs on your computer with your notes and what’s been said, and drafts are one tap from the message box."),

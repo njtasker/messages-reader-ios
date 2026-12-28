@@ -299,9 +299,12 @@ function onlineReact(conv, m, emoji, on, canDraft) {
   if (!on) return confirmDialog('Take off your ' + (/^</.test(emoji) ? 'reaction' : emoji) + '?', esc(convShort(conv)) + ' may have seen it already, and may wonder why it’s gone.', 'Take it off');
   return onlinePause(conv, [], null, [{ emoji, m }], { quick: true, canDraft });
 }
+/** The next nine in the morning where they are. */
+const onlMorning = (conv) => (remindTimes(conv).find((x) => x.t === 'In their morning') || {}).at || 0;
 /**
  * Shows what's about to go to someone online only, and waits. → true (send) | false. Others: true at once.
  * reacts (2.44): the reactions going with it, [{ emoji, m }]. o.quick: just a reaction, sent as you chose it (onlineReact).
+ * o.later (2.48): when it's night for them, it can go in their morning instead → 'morning' (onlMorning says when that is).
  */
 function onlinePause(conv, texts, apps, reacts, o) {
   texts = texts.map((t) => String(t || '').trim()).filter(Boolean);
@@ -312,6 +315,7 @@ function onlinePause(conv, texts, apps, reacts, o) {
   if (!o.quick && ONL.okd && ONL.okd.sig === sig && Date.now() - ONL.okd.at < 10 * 60000) return Promise.resolve(true);   // read already (it failed, and you're trying again)
   const n = convShort(conv), only = !texts.length && !pics.length, go = o.go || (only ? 'React' : 'Send');
   const flags = (texts.length ? onlFlags(texts) : []).concat(onlRxFlags(reacts.map((r) => ({ emoji: r.emoji, text: plainTextOf(conv, r.m), theirs: r.m.sender !== 'Me' })), only, only && onlAsked(conv)));
+  const there = only || o.go || isGroup(conv) ? null : F.theirTime(conv.meta), night = !!there && (+there.hm.slice(0, 2) >= 23 || +there.hm.slice(0, 2) < 7), dawn = night && o.later && !pics.length && laterCan() ? onlMorning(conv) : 0;
   let left = onlWait(texts, conv.meta);
   const prevEmo = Emoji.use(Emoji.styleForAll(apps || [F.defaultService(conv.meta)], conv));   // as they'll see it
   const msgs = reacts.map((r) => onlRxHTML(conv, r)).join('') + (pics.length ? pxHTML(pics) : '') + texts.map((t) => '<div class="onl-msg">' + Emoji.html(t) + '</div>').join('');
@@ -322,9 +326,10 @@ function onlinePause(conv, texts, apps, reacts, o) {
       title: only ? 'React to ' + (reacts.length > 1 ? 'these ' + reacts.length + ' messages' : reacts[0].m.sender === 'Me' ? 'your own message' : n + '’s message') + '?' : 'Read it once more, as ' + n, cls: 'onl-dialog',
       body: '<p class="lead">' + esc(only ? ONL_ASK_RX[Math.floor(Math.random() * ONL_ASK_RX.length)] : ONL_ASK[Math.floor(Math.random() * ONL_ASK.length)]) + '</p>' +
         '<div class="onl-msgs">' + msgs + '</div>' +
-        (flags.length ? '<div class="callout warn">' + ICON.alert + '<span>' + flags.map(esc).join('<br>') + '</span></div>' : ''),
+        (flags.length ? '<div class="callout warn">' + ICON.alert + '<span>' + flags.map(esc).join('<br>') + '</span></div>' : '') +
+        (night ? '<p class="onl-night">' + Emoji.html('🌙') + '<span>It’s ' + esc(fmtTime(there.hm)) + ' for ' + esc(n) + '</span>' + (dawn ? '<button type="button" class="btn" data-x="morning" data-tip="It goes by itself then, unless they write first">Send it in their morning · ' + esc(remindWhen(dawn)) + '</button>' : '') + '</p>' : ''),
       footer: (o.quick ? (o.canDraft ? '<button type="button" class="btn ghost" data-x="draft" data-tip="Keep it with your draft and send it later">' + ICON.compose + 'Add to ' + (draftHas(conv) ? 'the' : 'a') + ' draft</button>' : '')
-        : '<button type="button" class="btn ghost" data-x="ask" data-tip="Copies a request to paste to Claude; what you wrote stays here">' + ICON.sparkle + 'Ask Claude to check it</button>') + '<span class="grow"></span>' +
+        : '<button type="button" class="btn ghost" data-x="ask" data-tip="' + (clCan() === 'ok' ? 'Beside the conversation; what you wrote stays in the box' : 'Copies a request to paste to Claude; what you wrote stays here') + '">' + ICON.sparkle + 'Ask Claude to check it</button>') + '<span class="grow"></span>' +
         '<button type="button" class="btn" data-x="no">' + (o.quick ? 'Cancel' : 'Keep editing') + '</button><button type="button" class="btn primary" data-x="yes"' + (left > 0 ? ' disabled>' + go + ' · ' + left : '>' + go) + '</button>',
       onOpen: (el) => {
         const yes = $('[data-x="yes"]', el);
@@ -338,10 +343,12 @@ function onlinePause(conv, texts, apps, reacts, o) {
           const b = e.target.closest('[data-x]');
           if (!b || b.disabled) return;
           if (b.dataset.x === 'ask') {
-            H.copyText('Check this before I send it to ' + convName(conv) + ' (online only; follow the draft-reply skill’s “Online only” check). Could any of it be misread or come across as cold? Keep it sounding like me, and keep it fun. If something should change, suggest the smallest change.\n\n' + reacts.map((r) => 'React: ' + r.emoji + ' · ' + draftRefOf(conv, r.m) + '\n').join('') + (reacts.length ? '\n' : '') + texts.map((t) => '> ' + t.replace(/\n/g, '\n> ')).join('\n\n'));
-            toast('Copied: paste it to Claude');
+            // (beside the conversation Claude knows who it's about, and what to look out for: Claude.cs)
+            const here = clCan() === 'ok' && S.cur === conv && !clGoing(conv.file), q = ('Check this before I send it' + (here ? '. ' : ' to ' + convName(conv) + ' (online only; follow the draft-reply skill’s “Online only” check). ') + 'Could any of it be misread or come across as cold? Keep it sounding like me' + (here ? '. If something should change, suggest the smallest change.' : ', and keep it fun. If something should change, suggest the smallest change.') + '\n\n' + reacts.map((r) => 'React: ' + r.emoji + ' · ' + draftRefOf(conv, r.m) + '\n').join('') + (reacts.length ? '\n' : '') + texts.map((t) => '> ' + t.replace(/\n/g, '\n> ')).join('\n\n'));
+            if (here) { res(false); Modal.close(entry); clToggle(true); clAsk(conv, q); return; }
+            H.copyText(q); toast('Copied: paste it to Claude');
           }
-          const ok = b.dataset.x === 'draft' ? 'draft' : b.dataset.x === 'yes';
+          const ok = b.dataset.x === 'draft' || b.dataset.x === 'morning' ? b.dataset.x : b.dataset.x === 'yes';
           if (ok === true) ONL.okd = { sig, at: Date.now() };
           res(ok); Modal.close(entry);
         });

@@ -78,6 +78,7 @@ let faces = 0; const notes = [];
 /* Claude, as Messages Phone has it answer (phone/source/Claude.cs): bit by bit, then kept in data/Claude */
 let claude = 'ok'; const talks = new Map(), nap = (ms) => new Promise((f) => setTimeout(f, ms));
 const ANSWERS = [
+  [/check this before/i, 'It reads warm to me, and it sounds like you. One small thing: “finally” could land as if you’d been waiting on her.\n\n```draft\n> aw i’m so glad 💛 can’t wait to hear all of it\n```'],
   [/waiting/i, '**Jonas** has waited longest: he asked whether you’d finished the level (yesterday).\n\n**Lena** wanted to know which weekend suits, but she’s in no hurry.'],
   [/draft|reply|say next|yes to/i, 'Keeping it light, and saying yes to Saturday:\n\n```draft\n> yes!! saturday works 🎉\n\n> want me to bring the good speakers?\n```\nShe asked about the speakers twice, on the 12th and again yesterday.\n\n```note\nHas a new flat and wants to have people over in January.\n```'],
   [/short/i, 'Shorter:\n\n```draft\n> yes!! saturday works *for sure* 🎉\n```'],

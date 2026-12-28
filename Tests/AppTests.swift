@@ -421,6 +421,14 @@ final class AppTests: XCTestCase {
         // no connection: the computer has to hear of it
         try await post("/test/set", ["down": true]); write("later maybe"); await rest(); app.buttons["send"].press(forDuration: 0.8); app.buttons["Send later…"].firstMatch.tap(); await rest(1.2); choose("Tomorrow evening"); XCTAssertTrue(has("Can’t reach your computer", 45)); XCTAssertEqual(box.value as? String, "later maybe"); try await post("/test/set", ["down": false])
     }
+    /// The last look before sending: Claude can look at it first, and what's written stays in the box.
+    @MainActor func test73Check() async throws {
+        func el(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
+        try await post("/test/set", ["claude": "ok"]); start(); open("Maya Lindqvist"); await rest(1.5); let box = app.textFields["box"].exists ? app.textFields["box"] : app.textViews["box"]; box.tap(); box.typeText("finally! tell me everything"); await rest(); app.buttons["send"].tap()
+        let check = app.buttons["review-check"]; XCTAssertTrue(check.waitForExistence(timeout: 8)); await rest(); shot("93-review"); check.tap(); await rest(3); shot("93-asked"); XCTAssertTrue(has("reads warm", 15)); await rest(1.5); shot("93-answer")
+        let l = try await log(); XCTAssertTrue(l.contains { ($0["p"] as? String) == "/api/claude" && (($0["b"] as? [String: Any])?["text"] as? String ?? "").contains("> finally! tell me everything") }); XCTAssertFalse(l.contains { ($0["p"] as? String) == "/api/ask" && (($0["b"] as? [String: Any])?["text"] as? String ?? "").contains("finally") }, "it was sent")
+        app.navigationBars.buttons.element(boundBy: 0).tap(); await rest(1.2); XCTAssertEqual(box.value as? String, "finally! tell me everything")
+    }
     /// A draft for later: all of its messages, in order, after it's been read once more.
     @MainActor func test72LaterDraft() async throws {
         func el(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }

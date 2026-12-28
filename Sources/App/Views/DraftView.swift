@@ -34,7 +34,7 @@ struct DraftView: View {
             }
         }
         .scrollDismissesKeyboard(.interactively)
-        .safeAreaBar(edge: .bottom) { if let d, edit == nil, !on { foot(d) } }
+        .safeAreaBar(edge: .bottom) { if let d, edit == nil, !on { foot(d) } }.scrollEdgeEffectStyle(.hard, for: .bottom)
         .toolbar { if edit == nil { ToolbarItem(placement: .topBarTrailing) { Button("Ask Claude", systemImage: "sparkles") { m.sheet = .claude }.accessibilityIdentifier("draft-ask") } } }
         .bar("Draft", written: changed || !say.blank)
         .task(id: Store.shared.tick(m.file)) { let x: Draft? = await Core.shared.ask("draft", .str(m.file), .str(m.info?.way ?? "")); if let x { d = x } else if d != nil { m.sheet = nil } }
