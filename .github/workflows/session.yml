@@ -1,0 +1,47 @@
+# One Mac for several rounds in a row. Waiting for a Mac, starting an iPhone and building from nothing take far longer than a round
+# itself, so this one keeps what it has built and goes on with whatever is pushed to the "try" branch next. Its commit message says
+# which tests: "tests: test41Look test44Browse". It stops by itself when nothing has come for a while.
+name: session
+on:
+  workflow_dispatch:
+    inputs:
+      mac: { description: "Which kind of Mac", type: choice, options: [xcode-27, macos-26, macos-15], default: xcode-27 }
+      idle: { description: "Stops after this many minutes with nothing to do", type: string, default: "15" }
+permissions:
+  contents: read
+env:
+  DEVELOPER_DIR: ${{ inputs.mac == 'xcode-27' && '/Applications/Xcode_27.3.app/Contents/Developer' || inputs.mac == 'macos-26' && '/Applications/Xcode_26.6.app/Contents/Developer' || '/Applications/Xcode_26.3.app/Contents/Developer' }}
+  PHONE: ${{ inputs.mac == 'xcode-27' && 'iPhone 18 Pro (' || 'iPhone 17 Pro (' }}
+  IDLE: ${{ inputs.idle }}
+concurrency: { group: "session-${{ inputs.mac }}" }
+jobs:
+  rounds:
+    runs-on: ${{ inputs.mac }}
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: try }
+      - name: Get ready
+        run: |
+          echo "DEVICE=$(xcrun simctl list devices available | grep "$PHONE" | tail -1 | grep -oE "[0-9A-F-]{36}")" >> $GITHUB_ENV
+          curl -sL -o $RUNNER_TEMP/x.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  $RUNNER_TEMP/x.zip" | shasum -a 256 -c -
+          unzip -q $RUNNER_TEMP/x.zip -d $RUNNER_TEMP
+          npm i --silent --no-save --prefix $RUNNER_TEMP/up @actions/artifact@2.3.2
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const { execSync, spawnSync } = require('child_process'), fs = require('fs'), path = require('path');
+            const { DefaultArtifactClient } = require(process.env.RUNNER_TEMP + '/up/node_modules/@actions/artifact'), up = new DefaultArtifactClient();
+            const sh = (c) => execSync(c, { encoding: 'utf8' }).trim(), wait = (s) => new Promise((r) => setTimeout(r, s * 1000)), t0 = Date.now(); let last = '', idle = Date.now();
+            const files = (d) => (fs.existsSync(d) ? fs.readdirSync(d, { withFileTypes: true }).flatMap((f) => (f.isDirectory() ? files(path.join(d, f.name)) : [path.join(d, f.name)])) : []);
+            while (Date.now() - t0 < 215 * 60000 && Date.now() - idle < +process.env.IDLE * 60000) {
+              let sha = last; try { sha = sh('git fetch -q --depth 1 origin try && git rev-parse FETCH_HEAD'); } catch (e) { console.log('fetch: ' + e.message.split('\n')[0]); }
+              if (sha === last) { await wait(6); continue; }
+              last = sha; sh('git checkout -q -f ' + sha); const say = sh('git log -1 --format=%B'), tests = (/^tests: (.*)$/m.exec(say) || [])[1] || '';
+              if (tests === 'stop') break;
+              console.log('::group::round ' + sha.slice(0, 7) + ': ' + tests); fs.rmSync('out', { recursive: true, force: true }); fs.mkdirSync('out/shots', { recursive: true });
+              spawnSync('bash', ['.github/round.sh', tests], { stdio: 'inherit' }); console.log('::endgroup::');
+              const l = files('out').filter((f) => fs.statSync(f).size); for (let i = 0; i < 3; i++) try { await up.uploadArtifact('round-' + sha.slice(0, 7), l, 'out', { retentionDays: 3 }); break; } catch (e) { console.log('upload: ' + e.message); await wait(5); }
+              idle = Date.now();
+            }
