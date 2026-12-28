@@ -108,7 +108,7 @@ struct DraftView: View {
             HStack(spacing: 20) {
                 if t.done == 0 { Button("Answer") { to = t.root.id; about = nil; on = true }.accessibilityIdentifier("answer-\(t.id)") }
                 if Store.shared.sync.drafts { Button(t.done == 1 ? "Open it again" : "Done") { settle(t) }.accessibilityIdentifier("done-\(t.id)") }
-            }.font(.subheadline.weight(.semibold))
+            }.font(.subheadline.weight(.semibold)).buttonStyle(Easy()).padding(.vertical, 4)
         }
     }
     /// (The words go too: Messages Phone wants some with everything about a draft.)
@@ -221,8 +221,8 @@ struct DraftView: View {
     }
     private func commenter(_ d: Draft) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let about, d.msgs.indices.contains(about) { HStack { Text("About: " + d.msgs[about].w).lineLimit(1); Spacer(); Button("Cancel") { self.about = nil } }.font(.footnote).foregroundStyle(Theme.dim) }
-            if let to { HStack { Text("Answering: " + (d.threads.first { $0.root.id == to }?.root.t ?? "")).lineLimit(1); Spacer(); Button("Cancel") { self.to = nil } }.font(.footnote).foregroundStyle(Theme.dim) }
+            if let about, d.msgs.indices.contains(about) { HStack { Text("About: " + d.msgs[about].w).lineLimit(1); Spacer(); Button("Cancel") { self.about = nil }.buttonStyle(Easy()) }.font(.footnote).foregroundStyle(Theme.dim) }
+            if let to { HStack { Text("Answering: " + (d.threads.first { $0.root.id == to }?.root.t ?? "")).lineLimit(1); Spacer(); Button("Cancel") { self.to = nil }.buttonStyle(Easy()) }.font(.footnote).foregroundStyle(Theme.dim) }
             HStack(alignment: .bottom, spacing: 8) {
                 TextField("Comment for Claude, or for later", text: $say, axis: .vertical).lineLimit(1...6).focused($on).padding(12).background(Theme.card, in: .rect(cornerRadius: 16)).accessibilityIdentifier("draft-comment")
                 Button { busy = true; let t = say, k = about; Task { if await Saver.go("draft", m.file, ["text": .str(t), "replyTo": to.map { .num(Double($0)) } ?? .null, "on": k.map { .obj(["v": .num(Double(d.n)), "m": .num(Double($0))]) } ?? .null], done: "Comment saved") { say = ""; to = nil; about = nil; on = false }; busy = false } } label: { Image(systemName: "arrow.up").fontWeight(.bold).frame(width: 30, height: 30) }.buttonStyle(.glassProminent).tint(Theme.solid).buttonBorderShape(.circle).disabled(busy || say.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty).accessibilityLabel("Save comment")

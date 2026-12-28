@@ -7,6 +7,11 @@ enum Theme {
     static let names: [Color] = [("#b42318", "#ff9a8f"), ("#0f766e", "#5fd4c8"), ("#9a4a00", "#ffb170"), ("#1d5fbf", "#8dbcff"), ("#8a2f9e", "#e29cf2"), ("#3f6b12", "#a8d86a"), ("#a3195b", "#ff9bc6"), ("#5b4bc4", "#b9b0ff")].map { Color(light: $0.0, dark: $0.1) }
 }
 
+/// Words to tap: they take up no more room than the words, but there's enough around them for a finger.
+struct Easy: ButtonStyle {
+    func makeBody(configuration c: Configuration) -> some View { c.label.foregroundStyle(Theme.accent).opacity(c.isPressed ? 0.5 : 1).padding(.vertical, 13).padding(.horizontal, 9).contentShape(.rect).padding(.vertical, -13).padding(.horizontal, -9) }
+}
+
 extension Theme {
     /// The lines between messages, p from 0 to 1. The same amount of white is much harder to see on black than on the computer's dark grey, so there it's stronger.
     static func hair(_ p: Double) -> Color {

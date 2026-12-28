@@ -81,7 +81,7 @@ struct NoteRow: View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(alignment: .firstTextBaseline) { Text(e.t).font(.headline); Spacer(); if !e.d.isEmpty { Text(e.d).font(.caption).foregroundStyle(Theme.dim) } }
             RichView(blocks: long && !open ? Array(e.b.prefix(2)) : e.b, size: Prefs.shared.size, color: Theme.text, shown: .constant(true)).frame(maxHeight: long && !open ? 150 : nil, alignment: .top).clipped()
-            if long { Button(open ? "Show less" : "Show all") { withAnimation { open.toggle() } }.font(.footnote.weight(.semibold)).buttonStyle(.borderless) }
+            if long { Button(open ? "Show less" : "Show all") { withAnimation { open.toggle() } }.font(.footnote.weight(.semibold)).buttonStyle(Easy()) }
         }.padding(.vertical, 3)
     }
 }
@@ -136,7 +136,7 @@ struct FilesView: View {
     var body: some View {
         List(l ?? [], id: \.self) { x in
             VStack(alignment: .leading, spacing: 6) {
-                HStack { Text("\(x.who) · \(x.t)").font(.footnote).foregroundStyle(Theme.dim).lineLimit(1); Spacer(); Button("Go to it") { jump(x.i) }.font(.footnote.weight(.semibold)).buttonStyle(.borderless) }
+                HStack { Text("\(x.who) · \(x.t)").font(.footnote).foregroundStyle(Theme.dim).lineLimit(1); Spacer(); Button("Go to it") { jump(x.i) }.font(.footnote.weight(.semibold)).buttonStyle(Easy()) }
                 AttView(a: x.a, row: Row(), style: RowStyle(look: Store.shared.look, size: 16), act: RowActions())
             }.padding(.vertical, 3).listRowSeparator(.hidden)
         }.listStyle(.plain).navigationTitle("Voice messages and files").navigationBarTitleDisplayMode(.inline).task { l = await Core.shared.ask("files", .str(file)) ?? [] }
