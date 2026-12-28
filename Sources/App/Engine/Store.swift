@@ -11,7 +11,9 @@ import WidgetKit
     var phase = Phase.starting
     var link = Link.checking
     var list = ListData()
-    var look = Look()
+    /// How conversations look on the computer, and here: the same, but for what you've chosen on this phone.
+    private(set) var theirs = Look()
+    var look: Look { Prefs.shared.over(theirs) }
     var last: Date? = nil                         // when the computer last answered
     var sync = SyncInfo()
     var changed: [String: Int] = [:]        // conversation file → goes up when it changes (or its draft, or the settings)
@@ -25,6 +27,11 @@ import WidgetKit
 
     private var tags: [String: String] = [:]
     private var rev = ""
+    /// Changes when anything in the archive does.
+    var listing: String { rev }
+    /// The last picture or recording that was fetched ahead.
+    var got = ""
+    func arrived(_ f: String) { got = f }
     private var loop: Task<Void, Never>?
     private var turn = 0
     /// The conversations are there to be asked for.
@@ -53,7 +60,7 @@ import WidgetKit
         guard Net.shared.server != nil else { phase = .connect; return }
         // the list as it was last time, at once; then the conversations themselves
         if let d = try? Data(contentsOf: dir.appendingPathComponent("list")), let l = try? JSONDecoder().decode(ListData.self, from: d) { list = l }
-        if let d = try? Data(contentsOf: dir.appendingPathComponent("look")), let l = try? JSONDecoder().decode(Look.self, from: d) { look = l }
+        if let d = try? Data(contentsOf: dir.appendingPathComponent("look")), let l = try? JSONDecoder().decode(Look.self, from: d) { theirs = l }
         if let d = try? Data(contentsOf: dir.appendingPathComponent("tags")), let t = try? JSONDecoder().decode([String: String].self, from: d) { tags = t }
         let t = UserDefaults.standard.double(forKey: "last"); if t > 0 { last = Date(timeIntervalSince1970: t) }
         Outbox.shared.load(); phase = .ready
@@ -82,6 +89,7 @@ import WidgetKit
         guard phase == .ready, loop == nil else { return }
         turn += 1; let mine = turn
         loop = Task { await run(); if turn == mine { loop = nil } }
+        Keeper.shared.look()
         minute?.cancel(); minute = Task { while !Task.isCancelled { try? await Task.sleep(for: .seconds(60)); if !Task.isCancelled { await redraw() } } }
     }
     func pause() { turn += 1; loop?.cancel(); loop = nil; minute?.cancel(); minute = nil }
@@ -90,7 +98,7 @@ import WidgetKit
 
     private struct Entry: Decodable { var p: String, s: Int64, t: Int64; var tag: String { "\(s)-\(t)" } }
     private struct Sync: Decodable { var at: Double?, laptop: Bool?, running: Bool?, send: [String: Bool]? }
-    private struct Listing: Decodable { var rev: String, files: [Entry]?, sync: Sync? }
+    private struct Listing: Decodable { var rev: String, files: [Entry]?, sync: Sync?, can: [String]? }
 
     private func run() async {
         var hold = 0, tries = 0, refused = 0, quick = 0, missed = 0
@@ -125,12 +133,13 @@ import WidgetKit
             sync = SyncInfo(at: (s.at ?? 0) > 0 ? Date(timeIntervalSince1970: s.at! / 1000) : nil, running: s.running ?? true, laptop: s.laptop ?? false)
             if s.send != ways { ways = s.send; await Core.shared.setSend((try? JSONEncoder().encode(s.send)).flatMap { String(data: $0, encoding: .utf8) } ?? "null"); bumpAll() }
         }
+        if Set(j.can ?? []) != Net.shared.can { Net.shared.can = Set(j.can ?? []); UserDefaults.standard.set(j.can ?? [], forKey: "can") }
         var ok = true
-        if let l = j.files { ok = try await update(l) }
+        if let l = j.files { ok = try await update(l); Keeper.shared.look() }
         if Task.isCancelled { throw CancellationError() }
         rev = ok ? j.rev : ""
         last = Date(); UserDefaults.standard.set(last!.timeIntervalSince1970, forKey: "last")
-        if link != .ok { link = .ok; Outbox.shared.pump(); for f in seenLate { sayRead(f) } }
+        if link != .ok { link = .ok; Outbox.shared.pump(); Keeper.shared.look(); for f in seenLate { sayRead(f) } }
         return ok
     }
     private func update(_ l: [Entry]) async throws -> Bool {
@@ -139,7 +148,7 @@ import WidgetKit
         var missed = false
         for part in stride(from: 0, to: todo.count, by: 8).map({ Array(todo[$0..<min($0 + 8, todo.count)]) }) {
             let got: [(Entry, Data?)] = try await withThrowingTaskGroup(of: (Entry, Data?).self) { g in
-                for e in part { g.addTask { do { return (e, try await Net.shared.get(Net.path(e.p))) } catch NetError.said { return (e, nil) } } }
+                for e in part { let had = file(e.p); g.addTask { do { return (e, try await Net.shared.newer(Net.path(e.p), than: try? Data(contentsOf: had))) } catch NetError.said { return (e, nil) } } }
                 return try await g.reduce(into: []) { $0.append($1) }
             }
             try Task.checkCancellation()
@@ -174,7 +183,7 @@ import WidgetKit
     private func save(_ r: ReadState) { if let d = try? JSONEncoder().encode(r.read) { UserDefaults.standard.set(String(data: d, encoding: .utf8), forKey: "read") } }
     func redraw(all: Bool = false) async {
         await Core.shared.all()
-        if all, let l: Look = await Core.shared.ask("look") { if l != look { look = l; if let d = try? JSONEncoder().encode(l) { keep(d, dir.appendingPathComponent("look")) } } }
+        if all, let l: Look = await Core.shared.ask("look") { if l != theirs { theirs = l; if let d = try? JSONEncoder().encode(l) { keep(d, dir.appendingPathComponent("look")) } } }
         if let l: ListData = await Core.shared.ask("list"), l != list { withAnimation(.snappy(duration: 0.25)) { list = l }; if let d = try? JSONEncoder().encode(l) { keep(d, dir.appendingPathComponent("list")) }; Task { await Handout.shared.write() } }
     }
     func seen(_ f: String) async {
@@ -201,8 +210,8 @@ import WidgetKit
         let names = Array(tags.keys); await Core.shared.load([], gone: names)
         try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil).forEach { try? FileManager.default.removeItem(at: $0) }
         tags = [:]; rev = ""; handed = false; list = ListData(); path = []; changed = [:]; last = nil; ways = nil; link = .checking
-        for k in ["read", "last", "typed", "out", "sizes", "spots"] { UserDefaults.standard.removeObject(forKey: k) }
-        Outbox.shared.clear(); await Media.shared.empty(); Handout.shared.clear(); Net.shared.set(nil)
+        for k in ["read", "last", "typed", "out", "sizes", "spots", "can"] { UserDefaults.standard.removeObject(forKey: k) }
+        Outbox.shared.clear(); await Keeper.shared.forget(); await Media.shared.empty(); Meter.shared.forget(); Handout.shared.clear(); Net.shared.set(nil)
         self.again = again; phase = .connect
     }
     func disconnect() async { _ = try? await Net.shared.post("/api/unpair", [:], timeout: 8); await forget(again: false) }
@@ -210,13 +219,25 @@ import WidgetKit
 
 struct Place: Hashable { var file: String, at: Int? = nil, q: String? = nil; var id = UUID() }
 
-/// This phone's own choices.
+/// This phone's own choices. For how conversations look, nothing chosen means as on the computer.
 @MainActor @Observable final class Prefs {
     static let shared = Prefs()
     private let d = UserDefaults.standard
     var size: Double { didSet { d.set(size, forKey: "size") } }
     var layout: String { didSet { d.set(layout, forKey: "layout"); Task { await Core.shared.tell("setLayout", .str(layout)); await Store.shared.redraw(all: true); Store.shared.bump("*") } } }
     var theme: String { didSet { d.set(theme, forKey: "theme") } }
+    /// "on", "off", or as on the computer; and how strong they are, in % (-1: as there).
+    var lines: String { didSet { d.set(lines, forKey: "lines") } }
+    var lineOpacity: Double { didSet { d.set(lineOpacity, forKey: "lineOpacity") } }
+    /// The space between messages, in % of the text's size (-1: as on the computer).
+    var gap: Double { didSet { d.set(gap, forKey: "gap") } }
+    var names: String { didSet { d.set(names, forKey: "names") } }
+    /// Dark grey rather than black, in the dark.
+    var grey: Bool { didSet { d.set(grey, forKey: "grey") } }
+    func over(_ l: Look) -> Look { var l = l; if !lines.isEmpty { l.lines = lines == "on" }; if lineOpacity >= 0 { l.lineOpacity = lineOpacity }; if gap >= 0 { l.gap = gap }; if !names.isEmpty { l.names = names }; return l }
+    var own: Bool { !layout.isEmpty || !theme.isEmpty || !lines.isEmpty || lineOpacity >= 0 || gap >= 0 || !names.isEmpty }
+    func asThere() { layout = ""; theme = ""; lines = ""; lineOpacity = -1; gap = -1; names = "" }
+
     var lock: Bool { didSet { d.set(lock, forKey: "lock"); Task { await Handout.shared.write() } } }
     var haptics: Bool { didSet { d.set(haptics, forKey: "haptics") } }
     /// Links show their page's title and picture.
@@ -224,9 +245,18 @@ struct Place: Hashable { var file: String, at: Int? = nil, q: String? = nil; var
     /// Quiet voice messages louder, loud ones quieter.
     var even: Bool { didSet { d.set(even, forKey: "even") } }
     var rate: Double { didSet { d.set(rate, forKey: "rate") } }
+
+    /// Fetches everything there's room for, on Wi-Fi; how much that may be, in GB (0: all of it); videos too.
+    var auto: Bool { didSet { d.set(auto, forKey: "auto") } }
+    var limit: Double { didSet { d.set(limit, forKey: "limit") } }
+    var videos: Bool { didSet { d.set(videos, forKey: "videos") } }
+    /// Pictures on mobile data: "small", "all" of them as they are, or only with a "tap".
+    var mobile: String { didSet { d.set(mobile, forKey: "mobile") } }
     private init() {
         size = d.object(forKey: "size") as? Double ?? 17; layout = d.string(forKey: "layout") ?? ""; theme = d.string(forKey: "theme") ?? ""
+        lines = d.string(forKey: "lines") ?? ""; lineOpacity = d.object(forKey: "lineOpacity") as? Double ?? -1; gap = d.object(forKey: "gap") as? Double ?? -1; names = d.string(forKey: "names") ?? ""; grey = d.bool(forKey: "grey")
         lock = d.bool(forKey: "lock"); haptics = d.object(forKey: "haptics") as? Bool ?? true; rate = d.double(forKey: "rate"); even = d.object(forKey: "even") as? Bool ?? true; links = d.object(forKey: "links") as? Bool ?? true
+        auto = d.object(forKey: "auto") as? Bool ?? true; limit = d.object(forKey: "limit") as? Double ?? 10; videos = d.object(forKey: "videos") as? Bool ?? true; mobile = d.string(forKey: "mobile") ?? "small"
     }
 }
 

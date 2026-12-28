@@ -9,6 +9,7 @@ const F = require('../core/lib/format.js'), { make, iso, pad } = require('./data
 const PORT = +(process.argv[2] || 8799), ROOT = process.argv[3] || fs.mkdtempSync(path.join(os.tmpdir(), 'messages-mock-'));
 make(ROOT);
 const KEY = 'test-key', asks = new Map(), log = [];
+let can = ['small', 'end']; const got = [];
 let send = { imessage: true, sms: true, discord: true, instagram: true }, waiters = [], answer = 'sent', replies = true, down = false;
 const TYPES = { '.md': 'text/markdown; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.gif': 'image/gif', '.mp4': 'video/mp4', '.caf': 'audio/x-caf', '.ogg': 'audio/ogg', '.json': 'application/json' };
 
@@ -63,7 +64,7 @@ http.createServer((q, r) => {
   const json = (o, s, h) => { r.writeHead(s || 200, Object.assign({ 'Content-Type': 'application/json' }, h)); r.end(JSON.stringify(o)); };
   let body = ''; q.on('data', (d) => { body += d; }); q.on('end', async () => {
     let b = {}; try { b = JSON.parse(body || '{}'); } catch (_) { /* not JSON */ }
-    if (p === '/test/set') { if (b.answer) answer = b.answer; if ('replies' in b) replies = b.replies; if (b.send) { send = b.send; changed(); } if ('down' in b) { down = b.down; changed(); } return json({ ok: true }); }
+    if (p === '/test/set') { if (b.answer) answer = b.answer; if ('replies' in b) replies = b.replies; if (b.can) can = b.can; if (b.send) { send = b.send; changed(); } if ('down' in b) { down = b.down; changed(); } return json({ ok: true }); }
     if (p === '/test/incoming') { incoming(b.file, b.text); return json({ ok: true }); }
     if (p === '/test/big') { require('./big.js')(ROOT); changed(); return json({ ok: true }); }
     if (p === '/test/page') { r.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return r.end('<title>A page to share</title><h1>A page to share</h1>'); }
@@ -77,6 +78,7 @@ http.createServer((q, r) => {
       if (b.do === 'enroll') setTimeout(() => console.log('FACE', say('simctl', 'spawn', process.env.DEVICE || 'booted', 'notifyutil', '-g', 'com.apple.BiometricKit.enrollmentChanged').trim(), '|', say('simctl', 'help').split('\n').filter((x) => /bio|face|auth|enrol/i.test(x)).join(';')), 1500);
       return json({ said: b.do === 'enroll' ? go('-s', 'com.apple.BiometricKit.enrollmentChanged', '1') + go('-p', 'com.apple.BiometricKit.enrollmentChanged') : go('-p', 'com.apple.BiometricKit_Sim.pearl.' + b.do) });
     }
+    if (p === '/test/got') return json(b.clear ? got.splice(0) : got);
     if (p === '/test/polls') return json({ n: polls });
     if (p === '/test/log') return json(log);
     if (down) { q.socket.destroy(); return; }
@@ -91,7 +93,7 @@ http.createServer((q, r) => {
       const have = u.searchParams.get('have'), wait = Math.min(50, +(u.searchParams.get('wait') || 0)), t0 = Date.now(); let l = list(), w = JSON.stringify(send);
       while (have && l.rev === have && Date.now() - t0 < wait * 1000 && !r.destroyed && w === JSON.stringify(send)) { await new Promise((f) => { waiters.push(f); setTimeout(f, 1000); }); l = list(); }
       const text = l.files.filter((e) => u.searchParams.get('all') === '1' || /^data\/(Conversations|Drafts)\/|^data\/(Me\.md|prefs\.json)$/.test(e.p));
-      return down ? q.socket.destroy() : json({ rev: l.rev, files: have === l.rev ? null : text, sync: { at: Date.now() - 60000, laptop: true, other: true, linked: true, running: true, send }, now: Date.now(), version: 'mock' });
+      return down ? q.socket.destroy() : json({ rev: l.rev, files: have === l.rev ? null : text, can, sync: { at: Date.now() - 60000, laptop: true, other: true, linked: true, running: true, send }, now: Date.now(), version: 'mock' });
     }
     if (p === '/api/seen') { const x = prefs(); delete x.unread[b.file]; savePrefs(x); return json({ ok: true }); }
     if (p === '/api/set') { const x = prefs(), k = b.what === 'reply' ? 'replyMarks' : 'hiddenConvs'; if (b.value) x[k][b.file] = b.value; else delete x[k][b.file]; savePrefs(x); return json({ ok: true }); }
@@ -102,10 +104,15 @@ http.createServer((q, r) => {
       return json({ state: asks.get(b.id), why: asks.get(b.id) === 'sent' ? '' : 'This is a pretend problem.' });
     }
     if (p === '/data/prefs.json') return json(prefs());
+    if (p.startsWith('/data/')) got.push({ f: p.slice(6), small: u.searchParams.get('small') || '', have: q.headers['x-have'] ? 1 : 0 });
     const f = path.join(ROOT, p); if (!p.startsWith('/data/') || p.includes('..') || !fs.existsSync(f)) return json({ error: 'Not found' }, 404);
     const type = TYPES[path.extname(f).toLowerCase()] || 'application/octet-stream', all = fs.readFileSync(f), rg = /^bytes=(\d*)-(\d*)$/.exec(q.headers.range || '');
     if (rg) console.log('RANGE', p.split('/').pop(), rg[0]);
     if (rg) { const a = rg[1] ? +rg[1] : all.length - +rg[2], z = rg[1] && rg[2] ? Math.min(+rg[2], all.length - 1) : all.length - 1; r.writeHead(206, { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Content-Range': `bytes ${a}-${z}/${all.length}`, 'Content-Length': z - a + 1 }); return r.end(all.subarray(a, z + 1)); }
-    r.writeHead(200, { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Content-Length': all.length }); r.end(all);
+    // only what's after the part that hasn't changed, as Messages Phone does
+    const sha = (x) => crypto.createHash('sha256').update(x).digest('hex'), have = can.includes('end') && String(q.headers['x-have'] || '').split(',').map((x) => x.split(':')).filter((x) => +x[0] > 0 && +x[0] <= all.length).sort((x, y) => y[0] - x[0]).find((x) => sha(all.subarray(0, +x[0])) === x[1]);
+    if (have) { const z = all.subarray(+have[0]); r.writeHead(200, { 'Content-Type': type, 'X-From': have[0], 'X-Hash': sha(all), 'Content-Length': z.length }); return r.end(z); }
+    const n = +u.searchParams.get('small'); if (n && can.includes('small') && /\.(png|jpe?g)$/i.test(f)) { const to = path.join(os.tmpdir(), 'small-' + n + '-' + crypto.createHash('md5').update(f).digest('hex') + '.jpg'); if (!fs.existsSync(to)) require('child_process').spawnSync('sips', ['-Z', n, '-s', 'format', 'jpeg', f, '--out', to]); if (fs.existsSync(to)) { const z = fs.readFileSync(to); r.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': z.length }); return r.end(z); } }
+    r.writeHead(200, { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Content-Length': all.length, ETag: '"' + all.length + '"' }); r.end(all);
   });
 }).listen(PORT, '127.0.0.1', () => console.log('A pretend computer on http://localhost:' + PORT + ' (' + ROOT + ')'));

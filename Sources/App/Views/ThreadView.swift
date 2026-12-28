@@ -173,7 +173,7 @@ struct MenuWindow: UIViewRepresentable {
     func updateUIView(_ v: UIView, context: Context) {
         let c = context.coordinator
         if let h = m.held, c.window == nil, let s = v.window?.windowScene {
-            let w = UIWindow(windowScene: s); w.windowLevel = .alert - 1; w.backgroundColor = .clear; w.overrideUserInterfaceStyle = v.window?.overrideUserInterfaceStyle ?? .unspecified; w.tintColor = v.tintColor
+            let w = UIWindow(windowScene: s); w.windowLevel = .alert - 1; w.backgroundColor = .clear; w.overrideUserInterfaceStyle = v.window?.overrideUserInterfaceStyle ?? .unspecified; if Prefs.shared.grey { w.traitOverrides.userInterfaceLevel = .elevated }; w.tintColor = v.tintColor
             let style = RowStyle(look: Store.shared.look, size: Prefs.shared.size, width: h.frame.width, group: m.info?.g == 1, links: Prefs.shared.links)
             let host = UIHostingController(rootView: MessageMenu(m: m, held: h, style: style)); host.view.backgroundColor = .clear; w.rootViewController = host; w.isHidden = false; c.window = w
         } else if m.held == nil, let w = c.window { c.window = nil; UIView.animate(withDuration: 0.16, animations: { w.alpha = 0 }) { _ in w.isHidden = true } }

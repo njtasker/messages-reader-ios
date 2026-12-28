@@ -1,6 +1,5 @@
 import SwiftUI
 import LinkPresentation
-import Network
 
 /// What a link's page says about itself: its title and picture, read once and kept on this phone. As on the PC, links that could sign
 /// someone in, confirm or use something up just by being visited are never opened by themselves (core.js decides: LinkRef.c).
@@ -11,7 +10,6 @@ import Network
     private var had: [String: Look] = [:], going: [String: Task<Look?, Never>] = [:], busy = 0, line: [CheckedContinuation<Void, Never>] = []
     func ready(_ u: String) -> Look? { had[u] }
 
-    private let net: NWPathMonitor = { let m = NWPathMonitor(); m.start(queue: .global()); return m }()
     /// How many cards on screen are waiting for each.
     private var want: [String: Int] = [:]
 
@@ -33,7 +31,7 @@ import Network
         } onCancel: { Task { @MainActor in if let n = self.want[u] { self.want[u] = n - 1 } } }
     }
     private func get(_ u: String) async -> Look? {
-        guard let url = URL(string: u), !net.currentPath.isConstrained else { return nil }      // (not in Low Data Mode)
+        guard let url = URL(string: u), Wire.now.free || Prefs.shared.mobile == "all" && !Wire.now.saving else { return nil }      // (a whole web page is a lot for mobile data)
         let page = await Media.shared.beside("links/" + u, "page.json"), pic = await Media.shared.beside("links/" + u, "page.jpg")
         // two at a time: each one opens the page
         if busy >= 2 { await withCheckedContinuation { line.append($0) } } else { busy += 1 }
@@ -83,7 +81,7 @@ struct LinkCard: View {
                 Spacer(minLength: 0)
             }.frame(maxWidth: 420).frame(height: side).background(Theme.card).clipShape(.rect(cornerRadius: size * 0.85, style: .continuous)).contentShape(.rect)
         }.buttonStyle(.plain).accessibilityLabel("Link: \(t.isEmpty ? l.h + " " + l.p : t + ", " + l.h)").accessibilityIdentifier("link")
-        .task(id: l.u) {
+        .task(id: l.u + (Wire.shared.state.free ? "" : " ")) {
             guard l.c == 0, look == nil else { return }
             if let x = await Links.shared.kept(l.u) { look = x; return }
             try? await Task.sleep(for: .milliseconds(450)); if !Task.isCancelled { look = await Links.shared.look(l.u) }      // (not for one that's only scrolled past)

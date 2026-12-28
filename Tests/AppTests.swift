@@ -9,7 +9,7 @@ final class AppTests: XCTestCase {
     private let env = ProcessInfo.processInfo.environment
 
     override func setUp() async throws { continueAfterFailure = false; _ = try? await post("/test/set", ["answer": "sent", "replies": false, "down": false, "send": ["imessage": true, "sms": true, "discord": true, "instagram": true]]) }
-    @MainActor private func start(connected: Bool = true, layout: String = "transcript", size: String = "17", dark: Bool = false, reset: Bool = true, more: [String: String] = [:]) {
+    @MainActor private func start(connected: Bool = true, layout: String = "transcript", size: String = "17", dark: Bool = true, reset: Bool = true, more: [String: String] = [:]) {
         XCUIDevice.shared.appearance = dark ? .dark : .light
         app = XCUIApplication()
         app.launchEnvironment = ["TEST_LAYOUT": layout, "TEST_SIZE": size, "TEST_THEME": dark ? "dark" : "light"]
@@ -55,11 +55,11 @@ final class AppTests: XCTestCase {
         for n in ["Theo Okafor", "Jonas Weber", "Tramping Crew", "Dad", "Lena Fischer"] { open(n); await rest(1.5); shot("04-" + n.replacingOccurrences(of: " ", with: "-")); app.navigationBars.buttons.element(boundBy: 0).tap(); await rest(0.7) }
     }
     @MainActor func test03Bubbles() async throws {
-        start(layout: "bubbles", dark: true); await rest(2); shot("05-dark-list"); open("Maya Lindqvist"); await rest(2); shot("05-dark-bubbles")
+        start(layout: "bubbles"); await rest(2); shot("05-dark-list"); open("Maya Lindqvist"); await rest(2); shot("05-dark-bubbles")
         app.collectionViews["thread"].swipeDown(); await rest(); shot("05-dark-bubbles-up")
         app.navigationBars.buttons.element(boundBy: 0).tap(); open("Tramping Crew"); await rest(1.5); shot("05-dark-group")
     }
-    @MainActor func test04Big() async throws { start(size: "26", dark: true); open("Theo Okafor"); await rest(1.5); shot("06-big") }
+    @MainActor func test04Big() async throws { start(size: "26"); open("Theo Okafor"); await rest(1.5); shot("06-big") }
     @MainActor func test05Send() async throws {
         start(); open("Dad")
         let box = app.textFields["box"].exists ? app.textFields["box"] : app.textViews["box"]; box.tap(); box.typeText("On my way"); await rest(0.5); shot("07-typing")
@@ -215,6 +215,37 @@ final class AppTests: XCTestCase {
         for (t, h) in heights() { if let w = small[t] { XCTAssertGreaterThan(h, w * 1.15, "still small when reading: \(t)") } }
         l.press(forDuration: 1); await rest(); XCTAssertFalse(app.buttons["Info"].exists, "holding did something"); app.buttons["leave-reading"].tap(); await rest(1.5); shot("47-left"); XCTAssertTrue(app.buttons["send"].exists)
     }
+    /// In the light: the list, a conversation in both layouts, and settings.
+    @MainActor func test40Light() async throws {
+        start(dark: false); await rest(2); shot("60-list"); open("Maya Lindqvist"); await rest(2); shot("60-thread"); app.navigationBars.buttons.element(boundBy: 0).tap(); await rest(); app.buttons["settings"].tap(); await rest(1.5); shot("60-settings")
+        app.terminate(); start(layout: "bubbles", dark: false); open("Tramping Crew"); await rest(1.5); shot("60-bubbles")
+    }
+    /// How conversations look can be chosen here, over what the computer says, and be put back.
+    @MainActor func test41Look() async throws {
+        start(layout: ""); XCTAssertTrue(chat("Dad").waitForExistence(timeout: 20)); app.buttons["settings"].tap(); await rest(); shot("61-settings"); app.descendants(matching: .any)["look"].firstMatch.tap(); await rest(1.5); shot("61-look"); app.swipeUp(); await rest(); shot("61-look-down")
+        let s = app.sliders["Space between messages"].firstMatch; XCTAssertTrue(s.waitForExistence(timeout: 5)); s.adjust(toNormalizedSliderPosition: 0.9); await rest(); let b = app.buttons["Everything as on the computer"].firstMatch; for _ in 0..<4 where !(b.exists && b.isHittable) { app.swipeUp(); await rest(0.5) }; XCTAssertTrue(b.exists)
+        app.swipeDown(velocity: .fast); app.swipeDown(velocity: .fast); await rest(); shot("61-far-apart"); for _ in 0..<4 where !(b.exists && b.isHittable) { app.swipeUp(); await rest(0.5) }; b.tap(); await rest(); XCTAssertFalse(b.exists); shot("61-back")
+        app.swipeDown(velocity: .fast); app.swipeDown(velocity: .fast); await rest(); app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'In the dark'")).firstMatch.tap(); await rest(); app.buttons["Dark grey"].firstMatch.tap(); await rest(1.5); shot("61-grey")
+        app.navigationBars.buttons.element(boundBy: 0).tap(); await rest(); app.buttons["Close"].firstMatch.tap(); await rest(); shot("61-grey-list"); open("Maya Lindqvist"); await rest(2); shot("61-grey-thread")
+    }
+    /// On Wi-Fi everything there's room for is fetched ahead, also while the app is closed; then it all opens with no connection. Over the limit, what matters least goes.
+    @MainActor func test42Keep() async throws {
+        try await post("/test/got", ["clear": true]); start(more: ["TEST_KEEP": "1"]); XCTAssertTrue(chat("Dad").waitForExistence(timeout: 20)); await rest(1.5); XCUIDevice.shared.press(.home); await rest(15)
+        let away = try await fetched(); print("AWAY", away.count); app.activate(); await rest(); app.buttons["settings"].tap(); await rest(); shot("62-settings"); app.descendants(matching: .any)["storage"].firstMatch.tap()
+        XCTAssertTrue(has("Everything’s here", 90)); await rest(); shot("62-storage"); app.swipeUp(); await rest(); shot("62-storage-down")
+        let all = try await fetched(); XCTAssertTrue(all.contains { $0.hasSuffix("clip.mp4") } && all.contains { $0.hasSuffix("walk-7.png") } && all.contains { $0.hasSuffix("voice.ogg") }, "not everything came"); XCTAssertEqual(all.count, Set(all).count, "something was fetched twice")
+        try await post("/test/set", ["down": true]); app.navigationBars.buttons.element(boundBy: 0).tap(); await rest(); app.buttons["Close"].firstMatch.tap(); await rest(); open("Aroha Ngata"); await rest(2.5); shot("62-offline-pictures"); try await post("/test/set", ["down": false])
+    }
+    /// On mobile data pictures come smaller, the rest waits for a tap, and a long conversation that has grown by a message doesn't come whole again.
+    @MainActor func test43Mobile() async throws {
+        try await post("/test/got", ["clear": true]); start(more: ["TEST_KEEP": "1", "TEST_NET": "mobile"]); open("Priya Raman"); await rest(3); shot("63-video"); app.navigationBars.buttons.element(boundBy: 0).tap(); await rest()
+        open("Maya Lindqvist"); await rest(3); shot("63-small"); try await post("/test/incoming", ["file": "Maya Lindqvist.md", "text": "a little more"]); XCTAssertTrue(has("a little more", 15))
+        let l = try await JSONSerialization.jsonObject(with: post("/test/got", [:])) as? [[String: Any]] ?? []; func f(_ x: [String: Any]) -> String { x["f"] as? String ?? "" }
+        XCTAssertFalse(l.contains { f($0).hasSuffix(".mp4") }, "a video on mobile data"); XCTAssertFalse(l.contains { f($0).contains("harbour") && $0["small"] as? String == "" }, "a whole picture on mobile data"); XCTAssertTrue(l.contains { f($0).contains("harbour") && $0["small"] as? String == "1200" })
+        XCTAssertEqual(l.last { f($0).hasSuffix("Maya Lindqvist.md") }?["have"] as? Int, 1, "the conversation came whole again")
+        app.navigationBars.buttons.element(boundBy: 0).tap(); await rest(); app.buttons["settings"].tap(); await rest(); app.descendants(matching: .any)["storage"].firstMatch.tap(); await rest(1.5); shot("63-storage"); XCTAssertTrue(has("on Wi-Fi")); app.swipeUp(); await rest(); shot("63-storage-down")
+    }
+    private func fetched() async throws -> [String] { let l = try await JSONSerialization.jsonObject(with: post("/test/got", [:])) as? [[String: Any]] ?? []; return l.compactMap { $0["f"] as? String }.filter { !$0.hasSuffix(".md") } }
     /// Searching also looks in your own notes about people.
     @MainActor func test28Notes() async throws {
         start(); XCTAssertTrue(chat("Dad").waitForExistence(timeout: 20)); let s = app.searchFields.firstMatch; s.tap(); s.typeText("calls run"); let h = app.buttons["note-hit"].firstMatch; XCTAssertTrue(h.waitForExistence(timeout: 10)); shot("46-notes"); h.tap()

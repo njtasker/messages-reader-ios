@@ -1,5 +1,7 @@
 import Foundation
 import Security
+import CryptoKit
+import os
 
 struct Server: Codable, Equatable { var url: URL, key: String }
 
@@ -36,7 +38,7 @@ final class Net: @unchecked Sendable {
     }
     private func go(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
         do {
-            let (d, x) = try await session.data(for: r)
+            let (d, x) = try await session.data(for: r, delegate: Meter.shared)
             guard let h = x as? HTTPURLResponse else { throw NetError.lost }
             if h.statusCode == 401 { throw NetError.out }
             return (d, h)
@@ -47,19 +49,32 @@ final class Net: @unchecked Sendable {
         guard h.statusCode == 200 else { throw h.statusCode >= 500 ? NetError.lost : NetError.said(Self.why(d)) }
         return d
     }
-    /// A photo, recording or video, straight to a file.
-    func download(_ name: String, wifi: Bool = false) async throws -> URL {
+    /// What this computer's Messages Phone can do beyond the first version: "small" pictures, only the "end" of a file that has grown.
+    var can: Set<String> { get { box.withLock { $0 } } set { box.withLock { $0 = newValue } } }
+    private let box = OSAllocatedUnfairLock<Set<String>>(initialState: Set(UserDefaults.standard.stringArray(forKey: "can") ?? []))
+    /// A text file that's here already, but older: only what changed at its end is fetched, if the computer can do that. (A new message in a
+    /// long conversation would otherwise bring all of it again.)
+    func newer(_ path: String, than old: Data?) async throws -> Data {
+        guard let old, old.count > 6000, can.contains("end") else { return try await get(path) }
+        // where it may still be the same up to: a little before the end, more, and a lot
+        let cuts = [4_000, 24_000, 120_000].map { old.count - $0 }.filter { $0 > 1000 }
+        guard !cuts.isEmpty else { return try await get(path) }
+        var r = try request(path, 30); r.setValue(cuts.map { "\($0):" + Self.hash(old.prefix($0)) }.joined(separator: ","), forHTTPHeaderField: "X-Have")
+        let (d, h) = try await go(r)
+        guard h.statusCode == 200 else { throw h.statusCode >= 500 ? NetError.lost : NetError.said(Self.why(d)) }
+        guard let from = h.value(forHTTPHeaderField: "X-From").flatMap(Int.init), from <= old.count else { return d }
+        let whole = old.prefix(from) + d
+        return Self.hash(whole) == h.value(forHTTPHeaderField: "X-Hash") ? Data(whole) : try await get(path)
+    }
+    private static func hash(_ d: Data) -> String { SHA256.hash(data: d).map { String(format: "%02x", $0) }.joined() }
+    /// A photo, recording or video, straight to a file. small: no more than this many pixels each way, if it's a picture the computer can make smaller.
+    func download(_ name: String, small: Int? = nil) async throws -> URL {
         do {
-            var r = try request(Self.path("data/" + name), 120); if wifi { r.allowsExpensiveNetworkAccess = false; r.allowsConstrainedNetworkAccess = false }
-            let (u, x) = try await session.download(for: r)
+            let r = try request(Self.path("data/" + name) + (small.map { "?small=\($0)" } ?? ""), 120)
+            let (u, x) = try await session.download(for: r, delegate: Meter.shared)
             guard (x as? HTTPURLResponse)?.statusCode == 200 else { throw NetError.said("It isn’t on your computer yet.") }
             return u
         } catch let e as NetError { throw e } catch let e as URLError where e.code == .cancelled { throw CancellationError() } catch is CancellationError { throw CancellationError() } catch { throw NetError.lost }
-    }
-    /// How big a file is, without fetching it.
-    func size(_ name: String) async -> Int64? {
-        guard var r = try? request(Self.path("data/" + name), 20) else { return nil }; r.httpMethod = "HEAD"
-        guard let (_, h) = try? await go(r), h.statusCode == 200 else { return nil }; return h.expectedContentLength > 0 ? h.expectedContentLength : nil
     }
     @discardableResult func post(_ path: String, _ body: [String: JSONValue], timeout: TimeInterval = 35) async throws -> [String: JSONValue] {
         var r = try request(path, timeout); r.httpMethod = "POST"; r.setValue("application/json", forHTTPHeaderField: "Content-Type"); r.httpBody = try JSONEncoder().encode(body)

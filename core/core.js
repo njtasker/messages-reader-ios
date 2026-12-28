@@ -84,7 +84,7 @@ const Core = (function () {
   function look() {
     const num = (v, d, lo, hi) => Math.max(lo, Math.min(hi, isFinite(+v) && v != null && v !== '' ? +v : d)), hex = (v) => (/^#[0-9a-f]{6}$/i.test(v || '') ? v : '');
     const theirs = ['transcript', 'aligned', 'classic'].includes(prefs.layout) ? prefs.layout : 'transcript';
-    return { layout: layout || theirs, theirs, gap: num(prefs.messageGap, 45, 0, 400), lines: prefs.msgLines === true, lineOpacity: num(prefs.msgLineOpacity, 5, 0, 100), names: ['two', 'each'].includes(prefs.nameColors) ? prefs.nameColors : 'plain', meName: hex(prefs.meNameColor), themName: hex(prefs.themNameColor), theme: prefs.theme || 'system', rate: num(prefs.voiceRate, 1, 0.5, 3), times: !!prefs.showTimes, myName: myName() };
+    return { layout: layout || theirs, theirs, gap: num(prefs.messageGap, 45, 0, 400), lines: prefs.msgLines === true, lineOpacity: num(prefs.msgLineOpacity, 5, 0, 100), dateLine: num(prefs.dateLineExtra, 7, 0, 100), names: ['two', 'each'].includes(prefs.nameColors) ? prefs.nameColors : 'plain', meName: hex(prefs.meNameColor), themName: hex(prefs.themNameColor), theme: prefs.theme || 'system', rate: num(prefs.voiceRate, 1, 0.5, 3), times: !!prefs.showTimes, myName: myName() };
   }
   function load(file, text) {
     let r; try { r = F.parse(text, { myName: prefs.myName || '' }); } catch (_) { return false; }
@@ -304,16 +304,17 @@ const Core = (function () {
       const m = ms[i]; if (skip(m)) continue;
       const a = near(i, -1), z = near(i, 1);
       if (i === fresh) out.push({ k: 'n', id: 'new' });
+      let rule = a && a.date === m.date && a.sender !== 'System' && i !== fresh ? 1 : 0;      // a line above it, if there are lines: 2 when a long gap is above it too
       if (!a || a.date !== m.date) out.push({ k: 'd', id: 'd' + m.date, t: D.day(m.date), tm: D.time(m.time, m.approx), i });
-      else if (gap(a, m) >= 60) out.push({ k: 't', id: 't' + m.key, t: D.time(m.time, m.approx), i });
+      else if (gap(a, m) >= 60) { out.push({ k: 't', id: 't' + m.key, t: D.time(m.time, m.approx), i }); if (rule) rule = 2; }
       if (m.sender === 'System') { out.push(system(c, m)); continue; }
       let first = !joins(c, a, m) || i === fresh;
       if (D.tx) {
         const p = D.platOf(c, m), def = F.defaultService(c.meta); let b = null;
         for (let j = i - 1; j >= 0 && j > i - 40; j--) if (!skip(ms[j]) && ms[j].sender !== 'System') { b = ms[j]; break; }
-        if (b ? !F.samePlatform(p, D.platOf(c, b)) || (b.date !== m.date && !F.samePlatform(p, def)) : !F.samePlatform(p, def)) { out.push({ k: 'p', id: 'p' + m.key, p: platOf(p), i }); first = true; }
+        if (b ? !F.samePlatform(p, D.platOf(c, b)) || (b.date !== m.date && !F.samePlatform(p, def)) : !F.samePlatform(p, def)) { out.push({ k: 'p', id: 'p' + m.key, p: platOf(p), i, ru: (out[out.length - 1] || {}).k === 'd' ? -1 : 0 }); first = true; rule = 0; }
       }
-      const o = message(c, m, first, !joins(c, m, z)); o.day = D.day(m.date); out.push(o);
+      const o = message(c, m, first, !joins(c, m, z)); o.day = D.day(m.date); o.ru = rule || (/^[dpn]$/.test((out[out.length - 1] || {}).k) ? -1 : 0); out.push(o);      // (-1: straight under a heading)
     }
     return out;
   }
@@ -472,6 +473,25 @@ const Core = (function () {
     for (let i = c.messages.length - 1; i >= 0; i--) { const m = c.messages[i]; if (c._twinSkip.has(m.uid)) continue; for (const a of m.attachments) { const k = D.kindOf(a); if (k === 'image' || k === 'video') out.push({ f: a.file, i, m: month(m.date), v: k === 'video' ? 1 : 0, who: D.who(c, m.sender), t: [D.day(m.date), D.time(m.time, m.approx)].filter(Boolean).join(', '), d: (a.description && a.description.text) || a.desc || '' }); } }
     return out;
   }
+  /**
+   * Every picture, recording, video, sticker and emoji the conversations have, and how much each one matters: a, its age in days, counted
+   * as less for people you only know online and as more for groups. The lowest come first. k: p picture, v video, s sound, e emoji or sticker, f file
+   */
+  function media() {
+    const all = new Map(), now = Date.now(), put = (f, k, a) => { if (!f) return; const x = all.get(f); if (!x) all.set(f, { f, k, a: Math.round(a * 10) / 10 }); else if (a < x.a) x.a = Math.round(a * 10) / 10; };
+    if (prefs.myPhoto) put(prefs.myPhoto, 'p', 0);
+    for (const c of S.convs) {
+      const much = isOnl(c) ? 0.4 : D.isGroup(c) ? 1.4 : 1, days = (m) => (m.date ? Math.max(0, now - Date.parse(m.date + 'T12:00')) / 86400000 : 900) * much, last = c.last ? days(c.last) : 400, away = hidden(c) ? 200 : 0;
+      put(c.meta.photo, 'p', Math.min(3, last / 20) + away / 10); for (const f of F.photoList(c.meta)) put(f, 'p', 120 + last + away);
+      for (const m of c.messages) {
+        const d = days(m) + away;
+        for (const a of m.attachments) { const k = D.kindOf(a); put(a.file, k === 'image' ? 'p' : k === 'video' ? 'v' : k === 'audio' ? 's' : k === 'sticker' || k === 'lottie' ? 'e' : 'f', d); }
+        if (m.text && m.text.includes('<')) for (const x of m.text.matchAll(/<(a?):\w{1,40}:(\d{5,25})>/g)) put('Emoji/Discord/' + x[2] + (x[1] ? '.gif' : '.png'), 'e', d / 4);
+        for (const r of m.reactions) if (r.emoji[0] === '<') { const x = /^<(a?):\w+:(\d+)>$/.exec(r.emoji); if (x) put('Emoji/Discord/' + x[2] + (x[1] ? '.gif' : '.png'), 'e', d / 4); }
+      }
+    }
+    return [...all.values()].sort((x, y) => x.a - y.a);
+  }
   /** Voice messages, recordings of calls, and files: the newest first. */
   function files(f) {
     const c = get(f), out = []; if (!c) return out;
@@ -550,7 +570,7 @@ const Core = (function () {
   }
   const people = () => S.convs.filter((c) => c.messages.length && !hidden(c)).sort(newest).map((c) => ({ f: c.file, n: D.nameOf(c), a: avatarOf(c), w: way(c) ? 1 : 0, k: [c.meta.nickname, c.meta.first_name, c.meta.surname].filter(Boolean).join(' ') }));
 
-  const api = { setPrefs, setLayout, look, load, drop, loadDraft, dropDraft, ready, setSend, setRead, list, seen, tidyRead, replyMenu, mark, hide, open, newAt, rows, shown, onDate, days, info, emojis, oneEmoji, review, settle, pending, search, find, filters, copy, details, pics, links, files, activity, draft, excerpt, escapeMd, ref, widget, people };
+  const api = { setPrefs, setLayout, look, load, drop, loadDraft, dropDraft, ready, setSend, setRead, list, seen, tidyRead, replyMenu, mark, hide, open, newAt, rows, shown, onDate, days, info, emojis, oneEmoji, review, settle, pending, search, find, filters, copy, details, pics, links, files, media, activity, draft, excerpt, escapeMd, ref, widget, people };
   /** The one way in for Swift: a name and its arguments as JSON. → JSON */
   function call(name, args) { const r = api[name].apply(null, args ? JSON.parse(args) : []); return r === undefined ? 'null' : JSON.stringify(r); }
   return Object.assign({ call, blocksOf }, api);

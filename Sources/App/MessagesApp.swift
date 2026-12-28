@@ -7,11 +7,11 @@ import LocalAuthentication
     @UIApplicationDelegateAdaptor private var icon: IconMenu
     @Environment(\.scenePhase) private var scene
     @State private var lock = Lock.shared
-    private let store = Store.shared, prefs = Prefs.shared
+    private let store = Store.shared, prefs = Prefs.shared, wire = Wire.shared
     var body: some Scene {
         WindowGroup {
             RootView().tint(Theme.accent)
-                .preferredColorScheme(scheme)
+                .preferredColorScheme(scheme).background { Raised(on: prefs.grey) }
                 .task { Trouble.shared.begin(); await store.start() }
                 .onOpenURL { u in if u.host() == "c", let f = u.path(percentEncoded: true).dropFirst().removingPercentEncoding, !f.isEmpty { store.open(f) } }
         }
@@ -29,8 +29,19 @@ import LocalAuthentication
     @MainActor static func later() { let r = BGAppRefreshTaskRequest(identifier: "app.messagesreader.refresh"); r.earliestBeginDate = Date(timeIntervalSinceNow: 20 * 60); try? BGTaskScheduler.shared.submit(r) }
 }
 
+/// Dark grey instead of black: iOS's own lighter dark, for the whole window.
+struct Raised: UIViewRepresentable {
+    let on: Bool
+    final class V: UIView { var on = false { didSet { put() } }; override func didMoveToWindow() { super.didMoveToWindow(); put() }; private func put() { if on { window?.traitOverrides.userInterfaceLevel = .elevated } else if window?.traitOverrides.contains(UITraitUserInterfaceLevel.self) == true { window?.traitOverrides.remove(UITraitUserInterfaceLevel.self) } } }
+    func makeUIView(context: Context) -> V { let v = V(); v.isHidden = true; return v }
+    func updateUIView(_ v: V, context: Context) { if v.on != on { v.on = on } }
+}
+
 /// Holding the app's icon: the people you'd most likely want next.
 final class IconMenu: NSObject, UIApplicationDelegate {
+    func application(_ a: UIApplication, didFinishLaunchingWithOptions o: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool { Fetcher.shared.wake(); return true }
+    /// Pictures that came while the app was closed.
+    func application(_ a: UIApplication, handleEventsForBackgroundURLSession id: String, completionHandler done: @escaping () -> Void) { Fetcher.over = done; Fetcher.shared.wake(); Task { await Store.shared.start(); await Keeper.shared.run() } }
     func application(_ a: UIApplication, configurationForConnecting s: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
         if let i = options.shortcutItem { Self.go(i) }
         let c = UISceneConfiguration(name: nil, sessionRole: s.role); c.delegateClass = Taps.self; return c
@@ -47,7 +58,7 @@ final class IconMenu: NSObject, UIApplicationDelegate {
 extension Store {
     func background() async {
         await start(); guard phase == .ready, UIApplication.shared.applicationState == .background else { return }
-        pause(); _ = try? await once(0); await Handout.shared.write()
+        pause(); _ = try? await once(0); await Handout.shared.write(); await Keeper.shared.run()
         if UIApplication.shared.applicationState != .background { follow() }      // (you opened it meanwhile)
     }
 }
@@ -160,11 +171,12 @@ struct LockScreen: View {
         if let t = e["TEST_TROUBLE"] { Trouble.shared.note(t); Task { try? await Task.sleep(for: .seconds(5)); note("trouble " + ((try? String(contentsOf: Trouble.shared.file, encoding: .utf8)) ?? "none").replacingOccurrences(of: "\n", with: " / ")) } } else { Trouble.shared.clear() }
         guard e["TEST_RESET"] == "1" else { return }
         if let id = Bundle.main.bundleIdentifier { UserDefaults.standard.removePersistentDomain(forName: id) }
-        for (d, n) in [(FileManager.SearchPathDirectory.applicationSupportDirectory, "messages"), (.cachesDirectory, "media")] { if let u = FileManager.default.urls(for: d, in: .userDomainMask).first?.appendingPathComponent(n), let l = try? FileManager.default.contentsOfDirectory(at: u, includingPropertiesForKeys: nil) { l.forEach { try? FileManager.default.removeItem(at: $0) } } }
+        for (d, n) in [(FileManager.SearchPathDirectory.applicationSupportDirectory, "messages"), (.applicationSupportDirectory, "media")] { if let u = FileManager.default.urls(for: d, in: .userDomainMask).first?.appendingPathComponent(n), let l = try? FileManager.default.contentsOfDirectory(at: u, includingPropertiesForKeys: nil) { l.forEach { try? FileManager.default.removeItem(at: $0) } } }
         Handout.shared.clear()
         Net.shared.set(e["TEST_SERVER"].flatMap { URL(string: $0) }.map { Server(url: $0, key: "test-key") })
         if let t = e["TEST_THEME"] { UserDefaults.standard.set(t, forKey: "theme") }
         if let l = e["TEST_LAYOUT"] { UserDefaults.standard.set(l, forKey: "layout") }
+        UserDefaults.standard.set(e["TEST_KEEP"] == "1", forKey: "auto")      // (nothing is fetched ahead, but where that's what's tested)
         if let s = e["TEST_SIZE"].flatMap(Double.init) { UserDefaults.standard.set(s, forKey: "size") }
         #endif
     }

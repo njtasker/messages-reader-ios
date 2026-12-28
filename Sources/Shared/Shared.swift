@@ -55,7 +55,9 @@ extension Color {
         var n: UInt64 = 0; Scanner(string: hex.replacingOccurrences(of: "#", with: "")).scanHexInt64(&n)
         self.init(.sRGB, red: Double((n >> 16) & 255) / 255, green: Double((n >> 8) & 255) / 255, blue: Double(n & 255) / 255)
     }
-    init(light: String, dark: String) { self.init(uiColor: UIColor { UIColor(Color(hex: $0.userInterfaceStyle == .dark ? dark : light)) }) }
+    /// raised: in the dark, on a sheet or the dark grey background (iOS makes those lighter, so what's on them has to be too).
+    init(light: String, dark: String, raised: String? = nil) { self.init(uiColor: UIColor { UIColor(Color(hex: $0.userInterfaceStyle != .dark ? light : $0.userInterfaceLevel == .elevated ? raised ?? dark : dark)) }) }
+    static let back = Color(uiColor: .systemBackground)
 }
 
 /// The ring round someone you only know online: green, then yellow half way to the time you aim to reply in, then red.

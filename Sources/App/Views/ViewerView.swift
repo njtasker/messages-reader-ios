@@ -10,18 +10,20 @@ struct ViewerView: View {
     @State private var getting = false
     @State private var drag: CGFloat = 0
     @Environment(\.dismiss) private var dismiss
+    @State private var whole = 0
     init(pics: [Pic], at: Int, go: ((Int) -> Void)?) { self.pics = pics; self.go = go; _at = State(initialValue: at) }
     private var p: Pic { pics[min(at, pics.count - 1)] }
     var body: some View {
         ZStack {
             Color.black.opacity(1 - min(0.6, drag / 500)).ignoresSafeArea()
             TabView(selection: $at) { ForEach(Array(pics.enumerated()), id: \.offset) { i, p in
-                Group { if abs(i - at) > 1 { Color.clear } else if p.v == 1 { VideoPage(name: p.f, on: i == at) } else { ZoomPage(name: p.f, d: p.d, tap: tapped, pull: pulled) } }.tag(i)
+                Group { if abs(i - at) > 1 { Color.clear } else if p.v == 1 { VideoPage(name: p.f, on: i == at) } else { ZoomPage(name: p.f, d: p.d, again: i == at ? whole : 0, tap: tapped, pull: pulled) } }.tag(i)
             } }.tabViewStyle(.page(indexDisplayMode: .never)).ignoresSafeArea().offset(y: drag).scaleEffect(1 - min(0.2, drag / 1500))
             if bars {
                 VStack {
                     HStack { round("xmark", "Close") { dismiss() }; Spacer(); VStack(spacing: 1) { Text(p.who).font(.subheadline.weight(.semibold)); Text(p.t).font(.caption).opacity(0.8) }.foregroundStyle(.white); Spacer(); Menu { if let go { Button("Go to the message", systemImage: "arrow.right") { go(p.i) } }; Button("Save to Photos", systemImage: "square.and.arrow.down") { save() }; Button("Share", systemImage: "square.and.arrow.up") { get { share = try await Media.shared.named(p.f) } } } label: { Group { if getting { ProgressView().tint(.white) } else { Image(systemName: "ellipsis").font(.system(size: 17, weight: .semibold)).foregroundStyle(.white) } }.frame(width: 44, height: 44) }.glassEffect(.regular.interactive(), in: .circle).accessibilityLabel("More") }.padding(.horizontal, 14)
                     Spacer()
+                    if p.v == 0, Wire.shared.state.mobile, whole >= 0, Media.shared.partly(p.f) { Button { get { _ = try await Media.shared.file(p.f); whole += 1 } } label: { Text("Full size" + (Keeper.size(p.f).map { " · " + $0.formatted(.byteCount(style: .file)) } ?? "")).font(.subheadline.weight(.semibold)).foregroundStyle(.white).padding(.horizontal, 16).padding(.vertical, 10) }.buttonStyle(.plain).glassEffect(.regular.interactive(), in: .capsule).accessibilityIdentifier("full-size") }
                     if !p.d.isEmpty, p.v == 0 { Text(p.d).font(.footnote).foregroundStyle(.white).lineLimit(4).padding(12).frame(maxWidth: .infinity, alignment: .leading).background(.black.opacity(0.5), in: .rect(cornerRadius: 14)).padding(14) }
                 }.transition(.opacity).opacity(drag > 0 ? 0 : 1)
             }
@@ -52,11 +54,16 @@ struct VideoPage: View {
     var body: some View {
         ZStack { if let player { VideoPlayer(player: player) } else if !why.isEmpty { Text(why).foregroundStyle(.white).multilineTextAlignment(.center).padding(40) } else { ProgressView().tint(.white) } }
             .task { await play() }
-            .onChange(of: on) { if on { player?.play() } else { player?.pause() } }.onDisappear { player?.pause() }
+            .onChange(of: on) { if on { player?.play() } else { player?.pause() } }.onDisappear { player?.pause(); count() }
     }
 }
 
 extension VideoPage {
+    /// What it used, roughly: how much of it was fetched to play it. (iOS doesn't say.)
+    fileprivate func count() {
+        guard Media.shared.kept(name) == nil, let i = player?.currentItem, let n = Keeper.size(name), i.duration.seconds > 0 else { return }
+        Meter.shared.add(Int64(Double(n) * min(1, i.loadedTimeRanges.reduce(0) { $0 + $1.timeRangeValue.duration.seconds } / i.duration.seconds)), mobile: Wire.now.mobile)
+    }
     fileprivate func play() async {
         guard player == nil else { return }
         do {
@@ -71,13 +78,13 @@ extension VideoPage {
 
 /// A photo you can pinch, double-tap, and pull down to close.
 struct ZoomPage: UIViewRepresentable {
-    let name: String, d: String, tap: () -> Void, pull: (CGFloat, Bool) -> Void
+    let name: String, d: String, again: Int, tap: () -> Void, pull: (CGFloat, Bool) -> Void
     func makeUIView(context: Context) -> ZoomView { ZoomView(tap: tap, pull: pull) }
-    func updateUIView(_ v: ZoomView, context: Context) { v.accessibilityLabel = d; v.load(name) }
+    func updateUIView(_ v: ZoomView, context: Context) { v.accessibilityLabel = d; v.load(name, again) }
 }
 final class ZoomView: UIScrollView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
     private let image = UIImageView(), spin = UIActivityIndicatorView(style: .large), tap: () -> Void, pull: (CGFloat, Bool) -> Void
-    private var name = ""
+    private var name = "", again = 0
     init(tap: @escaping () -> Void, pull: @escaping (CGFloat, Bool) -> Void) {
         self.tap = tap; self.pull = pull; super.init(frame: .zero)
         delegate = self; maximumZoomScale = 5; showsVerticalScrollIndicator = false; showsHorizontalScrollIndicator = false; contentInsetAdjustmentBehavior = .never; image.contentMode = .scaleAspectFit; addSubview(image); spin.color = .white; spin.hidesWhenStopped = true; addSubview(spin); isAccessibilityElement = true; accessibilityTraits = .image
@@ -86,9 +93,18 @@ final class ZoomView: UIScrollView, UIScrollViewDelegate, UIGestureRecognizerDel
         let p = UIPanGestureRecognizer(target: self, action: #selector(pulled)); p.delegate = self; addGestureRecognizer(p)
     }
     required init?(coder: NSCoder) { fatalError() }
-    func load(_ n: String) {
-        guard n != name else { return }; name = n; spin.startAnimating()
-        Task { let gif = n.lowercased().hasSuffix(".gif"); if gif, let u = try? await Media.shared.file(n) { CGAnimateImageAtURLWithBlock(u as CFURL, nil) { [weak self] _, i, stop in if self == nil || self?.name != n { stop.pointee = true } else { self?.image.image = UIImage(cgImage: i) } } } else { image.image = await Media.shared.image(n, 3200) }; spin.stopAnimating(); setNeedsLayout() }
+    func load(_ n: String, _ k: Int) {
+        guard n != name || k != again else { return }; let other = n != name; name = n; again = k; if other { image.image = nil }; spin.startAnimating()
+        Task {
+            if n.lowercased().hasSuffix(".gif") {
+                if let u = try? await Media.shared.file(n) { CGAnimateImageAtURLWithBlock(u as CFURL, nil) { [weak self] _, i, stop in if self == nil || self?.name != n { stop.pointee = true } else { self?.image.image = UIImage(cgImage: i) } } }
+            } else {
+                // what's here at once, however small, then as good as it gets
+                if image.image == nil, let i = Media.shared.ready(n, 1125) ?? Media.shared.ready(n, 320) { image.image = i; setNeedsLayout() }
+                let i = await Media.shared.image(n, 3200, asked: true); if let i, name == n { image.image = i }
+            }
+            if name == n { spin.stopAnimating() }; setNeedsLayout()
+        }
     }
     override func layoutSubviews() { super.layoutSubviews(); if zoomScale == 1 { image.frame = bounds; contentSize = bounds.size }; spin.center = CGPoint(x: bounds.midX, y: bounds.midY) }
     func viewForZooming(in s: UIScrollView) -> UIView? { image }

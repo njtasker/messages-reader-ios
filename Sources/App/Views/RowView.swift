@@ -12,7 +12,11 @@ struct RowStyle: Hashable {
     var look = Look(), size: CGFloat = 17, width: CGFloat = 390, group = false, links = true, quiet = false
     var transcript: Bool { look.layout == "transcript" }
     var aligned: Bool { look.layout == "aligned" }
-    var gap: CGFloat { transcript ? size * look.gap / 100 : look.gap <= 45 ? 2 * look.gap / 45 : 2 + size * (look.gap - 45) / 100 }
+    var gap: CGFloat { transcript ? size * look.gap / 100 : look.gap <= 45 ? base * look.gap / 45 : base + size * (look.gap - 45) / 100 }
+    private var base: CGFloat { look.lines ? 8 : 2 }      // (bubbles start closer together, less so with a line to fit in)
+    /// The lines between messages, and the date's, which is stronger.
+    var line: Color { Theme.text.opacity(look.lineOpacity / 100) }
+    var dateLine: Color { look.lines ? Theme.text.opacity(min(1, (look.lineOpacity + look.dateLine) / 100)) : Theme.line }
     func name(_ r: Row) -> Color {
         switch look.names {
         case "two": return r.mine ? (look.meName.isEmpty ? Color(light: "#4f46e5", dark: "#a5a0ff") : Color(hex: look.meName)) : (look.themName.isEmpty ? Color(light: "#0f766e", dark: "#5fd4c8") : Color(hex: look.themName))
@@ -29,10 +33,10 @@ struct RowView: View {
         Group {
             switch row.k {
             case "m", "o": MessageView(row: row, style: style, act: act)
-            case "d": (Text(row.t ?? "").fontWeight(.semibold) + Text(row.tm.map { $0.isEmpty ? "" : "  " + $0 } ?? "")).font(.footnote).foregroundStyle(Theme.dim).padding(.top, 22).padding(.bottom, 8).frame(maxWidth: .infinity).accessibilityAddTraits(.isHeader)
+            case "d": DayHead(row: row, style: style)
             case "t" where style.transcript: Color.clear.frame(height: style.size * 0.7)      // (the time is beside the name)
             case "t": Text(row.t ?? "").font(.footnote).foregroundStyle(Theme.dim).padding(.top, 14).padding(.bottom, 6).frame(maxWidth: .infinity)
-            case "p": HStack(spacing: 6) { Circle().fill(Color(hex: row.p?.c ?? "#888888")).frame(width: 7, height: 7); Text(row.p?.n ?? "") }.font(.caption.weight(.medium)).foregroundStyle(Theme.dim).padding(.top, 16).padding(.bottom, 2).frame(maxWidth: .infinity, alignment: style.transcript ? .leading : .center)
+            case "p": HStack(spacing: 6) { Circle().fill(Color(hex: row.p?.c ?? "#888888")).frame(width: 7, height: 7); Text(row.p?.n ?? "") }.font(.caption.weight(.medium)).foregroundStyle(Theme.dim).padding(.top, row.ru == -1 ? 2 : style.transcript ? style.size * 1.1 : 16).padding(.bottom, 2).frame(maxWidth: .infinity, alignment: style.transcript ? .leading : .center)
             case "n": HStack(spacing: 10) { Rectangle().fill(Theme.accent.opacity(0.5)).frame(height: 1); Text("New").font(.caption.weight(.semibold)).foregroundStyle(Theme.accent); Rectangle().fill(Theme.accent.opacity(0.5)).frame(height: 1) }.padding(.top, 16).padding(.bottom, 2)
             case "s": VStack(spacing: 4) { Text((row.t ?? "") + (row.tm.map { $0.isEmpty ? "" : " · " + $0 } ?? "")).multilineTextAlignment(.center); Notes(l: row.cm ?? [], size: style.size) }.font(.footnote).foregroundStyle(Theme.dim).padding(.vertical, 10).padding(.horizontal, 24).frame(maxWidth: .infinity)
             case "c": CallView(row: row, style: style, act: act)
@@ -81,10 +85,13 @@ struct MessageView: View {
             under
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.top, row.first ? max(size * 1.1, style.gap + size * 0.35) : max(2, style.gap))
-        .overlay(alignment: .top) { if style.look.lines && !row.first { Rectangle().fill(Theme.text.opacity(style.look.lineOpacity / 100)).frame(height: 1).offset(y: style.gap / 2) } }
+        .padding(.top, above)
+        .overlay(alignment: .top) { if style.look.lines, let r = row.ru, r > 0 { Rectangle().fill(style.line).frame(height: 1).offset(y: max(0, (above + (row.first ? 0 : size * 0.31) - size * (r == 2 ? 0.94 : 0.24)) / 2 - 0.5)).accessibilityHidden(true) } }
         .onTapGesture { if spoiler { withAnimation { shown.toggle() } } }
     }
+    /// The space above a message. A line in it goes halfway between the letters above and below (or the picture beside the name), not between
+    /// their boxes: a line of text has more room above its letters than under them.
+    private var above: CGFloat { row.ru == -1 ? size * 0.5 : row.first ? max(size * 1.1, style.gap + size * 0.35) : max(2, style.gap) }
     private var time: Text? { style.look.times && !row.first ? row.tm.map { Text($0).font(.system(size: size * 0.66)).foregroundStyle(Theme.dim) } : nil }
     private var faded: Double { row.gone == 1 ? 0.55 : row.sch == 1 || row.st == "waiting" || row.st == "sending" ? 0.6 : 1 }
 
@@ -114,9 +121,11 @@ struct MessageView: View {
             }.frame(maxWidth: min(560, style.width * 0.8), alignment: right ? .trailing : .leading)
             if !right { Spacer(minLength: 0) }
         }
-        .padding(.top, row.first ? max(9, style.gap + 7) : style.gap)
+        .padding(.top, apart)
+        .overlay(alignment: .top) { if style.look.lines, row.ru == 1 { Rectangle().fill(style.line).frame(height: 1).offset(y: apart / 2 - 0.5).accessibilityHidden(true) } }
         .onTapGesture { if spoiler { withAnimation { shown.toggle() } } }
     }
+    private var apart: CGFloat { row.first ? max(9, style.gap + 7) : style.gap }
     private var fill: AnyShapeStyle { row.mine ? AnyShapeStyle(LinearGradient(colors: [Color(hex: row.p?.c2 ?? "#0A7CFF"), Color(hex: row.p?.c ?? "#0A7CFF")], startPoint: .top, endPoint: .bottom)) : AnyShapeStyle(Theme.them) }
     private var shape: UnevenRoundedRectangle {
         let r = size * 1.12, s = size * 0.4
@@ -154,6 +163,24 @@ struct MessageView: View {
         if row.k == "o", let id = row.out { OutState(id: id, state: row.st ?? "", why: row.t ?? "", right: right, act: act) }
         Notes(l: row.cm ?? [], size: size)
     }
+}
+
+/// The date. In one column it's on the left with a line under it, as on the computer; among bubbles it's in the middle.
+struct DayHead: View {
+    let row: Row, style: RowStyle
+    var body: some View {
+        if style.transcript {
+            Text(row.t ?? "").font(.system(size: max(13, style.size * 0.82), weight: .semibold)).foregroundStyle(Theme.text)
+                .padding(.top, style.size * 1.5).padding(.bottom, style.size * 0.45).frame(maxWidth: .infinity, alignment: .leading)
+                .overlay(alignment: .bottom) { Rectangle().fill(style.dateLine).frame(height: 1).accessibilityHidden(true) }
+                .padding(.bottom, style.size * 0.2).accessibilityAddTraits(.isHeader)
+        } else {
+            HStack(spacing: 12) {
+                side; (Text(row.t ?? "").fontWeight(.semibold) + Text(row.tm.map { $0.isEmpty ? "" : "  " + $0 } ?? "")).font(.footnote).foregroundStyle(Theme.dim).multilineTextAlignment(.center).layoutPriority(1); side
+            }.padding(.top, 22).padding(.bottom, 8).frame(maxWidth: .infinity).accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
+        }
+    }
+    @ViewBuilder private var side: some View { if style.look.lines { Rectangle().fill(style.dateLine).frame(height: 1).frame(maxWidth: .infinity) } }
 }
 
 struct OutState: View {
@@ -264,18 +291,19 @@ struct GridPicture: View {
     let a: Att, side: CGFloat
     @Environment(\.displayScale) private var scale
     @State private var i: UIImage? = nil
+    @State private var held = false
     private var video: Bool { a.k == "video" }
     private var most: CGFloat { video ? 1 : (side * scale * 1.5).rounded() }      // (filled, so the longer side is bigger)
     var body: some View {
         ZStack {
             Theme.card
             if let i = i ?? Media.shared.ready(a.f, most) { Image(uiImage: i).resizable().scaledToFill() }
-            if video { Image(systemName: "play.fill").font(.footnote).foregroundStyle(.white).padding(9).background(.black.opacity(0.45), in: .circle) }
+            if video { Image(systemName: "play.fill").font(.footnote).foregroundStyle(.white).padding(9).background(.black.opacity(0.45), in: .circle) } else if held { Image(systemName: "arrow.down.circle").font(.title2).foregroundStyle(Theme.dim).onChange(of: Store.shared.got) { _, f in if f == a.f { Task { await load() } } } }
         }.frame(width: side, height: side).clipped().contentShape(.rect).accessibilityElement(children: .ignore).accessibilityLabel(a.ds ?? a.d).accessibilityAddTraits(.isButton)
         .onChange(of: Store.shared.link) { _, s in if s == .ok, i == nil { Task { await load() } } }
         .task { await load() }
     }
-    private func load() async { i = video ? await Media.shared.still(a.f) : await Media.shared.image(a.f, most) }
+    private func load() async { i = video ? await Media.shared.still(a.f) : await Media.shared.image(a.f, most); if i == nil, !video { held = await Media.shared.held(a.f) } else { held = false } }
 }
 
 struct FileView<C: View>: View {
@@ -293,23 +321,40 @@ struct PhotoView: View {
     @Environment(\.displayScale) private var scale
     @State private var image: UIImage? = nil
     @State private var gone = false
+    /// Not here, and it doesn't come by itself on mobile data: a tap fetches it.
+    @State private var held = false
+    @State private var asked = false
+    @State private var play = false
     @State private var tries = 0
-    private var side: CGFloat { max(most.width, most.height) * scale }
+    private var gif: Bool { !video && a.f.lowercased().hasSuffix(".gif") }
+    private var side: CGFloat { min(1200, max(most.width, most.height) * scale) }
     private var ready: UIImage? { image ?? Media.shared.ready(a.f, video ? 1 : side) }
     private var box: CGSize {
         guard let s = Shapes.shared[a.f] ?? ready?.size else { return CGSize(width: most.width, height: most.width * 0.75) }
         let k = min(most.width / s.width, most.height / s.height, max(1, 120 / s.width)); return CGSize(width: max(70, s.width * k), height: max(50, s.height * k))
     }
+    private var weight: String { Keeper.size(a.f).map { " · " + $0.formatted(.byteCount(style: .file)) } ?? "" }
     var body: some View {
         ZStack {
             Theme.card
-            if a.f.lowercased().hasSuffix(".gif"), !video { Moving(name: a.f) } else if let i = ready { Image(uiImage: i).resizable().scaledToFill() } else if gone { Button { tries += 1 } label: { Label(Store.shared.link == .ok ? "Not available yet" : "Needs a connection", systemImage: "arrow.clockwise").font(.footnote).foregroundStyle(Theme.dim).padding(10) } } else { ProgressView() }
-            if video { Image(systemName: "play.fill").font(.title2).foregroundStyle(.white).padding(16).background(.black.opacity(0.45), in: .circle) }
+            if gif, play { Moving(name: a.f) } else if let i = ready { Image(uiImage: i).resizable().scaledToFill() } else if held, !video { Button { asked = true; tries += 1 } label: { hint("arrow.down.circle", "Tap to load" + weight) }.buttonStyle(.plain).accessibilityIdentifier("load") } else if gone, !video || Store.shared.link != .ok { Button { tries += 1 } label: { hint("arrow.clockwise", Store.shared.link == .ok ? "Not available yet" : "Needs a connection") }.buttonStyle(.plain) } else if !gone { ProgressView() }
+            if video, !(gone && Store.shared.link != .ok && !held) { VStack(spacing: 8) { Image(systemName: "play.fill").font(.title2).foregroundStyle(.white).padding(16).background(.black.opacity(0.45), in: .circle); if held { Text("Video" + weight).font(.footnote).foregroundStyle(Theme.dim) } } }
         }
         .frame(width: box.width, height: box.height).clipShape(.rect(cornerRadius: 16, style: .continuous)).contentShape(.rect)
         .accessibilityLabel(a.ds ?? a.d)
         .onChange(of: Store.shared.link) { _, l in if l == .ok, gone { tries += 1 } }
-        .task(id: tries) { gone = false; let i = video ? await Media.shared.still(a.f) : await Media.shared.image(a.f, side); if let i { Shapes.shared.set(a.f, i.size); image = i } else if !Task.isCancelled { gone = true } }
+        .background { if held || gone { Color.clear.onChange(of: Store.shared.got) { _, f in if f == a.f { tries += 1 } }.onChange(of: Wire.shared.state.free) { _, f in if f { tries += 1 } } } }
+        .task(id: tries) { await load() }
+    }
+    private func hint(_ i: String, _ t: String) -> some View { VStack(spacing: 6) { Image(systemName: i).font(.title2); Text(t).font(.footnote).multilineTextAlignment(.center) }.foregroundStyle(Theme.dim).padding(10).frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(.rect) }
+    private func load() async {
+        gone = false; held = false
+        if gif {
+            let may = await Media.may(a.f); if asked || may || Media.shared.kept(a.f) != nil { if (try? await Media.shared.file(a.f)) != nil { play = true; if let i = await Media.shared.image(a.f, side) { Shapes.shared.set(a.f, i.size) }; return } } else { held = true; return }
+            if !Task.isCancelled { gone = true }; return
+        }
+        let i = video ? await Media.shared.still(a.f) : await Media.shared.image(a.f, side, asked: asked)
+        if let i { Shapes.shared.set(a.f, i.size); image = i } else if !Task.isCancelled { let h = asked ? false : await Media.shared.held(a.f); held = h; gone = !h || video }
     }
 }
 struct Moving: View { let name: String; @State private var url: URL?; var body: some View { ZStack { if let url { MovingImage(url: url) } else { ProgressView() } }.task { url = try? await Media.shared.file(name) } } }

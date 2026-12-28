@@ -27,6 +27,9 @@ for (const f of files) {
 t = performance.now(); const s = call('search', 'the'); const tFind = performance.now() - t;
 console.log(JSON.stringify({ conversations: files.length, messages: msgs, kinds, loadMs: Math.round(tLoad), listMs: Math.round(tList), searchMs: Math.round(tFind), slowestPerMessageMs: +slow.toFixed(3), hits: s.hits.length }));
 if (!real) {
+  { const J = call('rows', 'Maya Lindqvist.md', 1300, 9999, 1409), T = J.map((r, i) => [r, J[i - 1]]).filter(([r, a]) => r.k === 'm' && a);
+    ok('a line between messages, and not under a heading', T.every(([r, a]) => (a.k === 'm' ? r.ru === 1 : a.k === 't' ? r.ru === 2 || r.ru === 0 : /^[dpn]$/.test(a.k) ? r.ru === -1 : r.ru === 0)) && T.some(([r]) => r.ru === 1) && T.some(([r]) => r.ru === 2));
+    const M = call('media'), w = (f) => M.findIndex((x) => x.f === f); ok('what matters first', M.length > 15 && M.every((x) => x.a >= 0 && 'pvsef'.includes(x.k)) && new Set(M.map((x) => x.f)).size === M.length && w('Attachments/Maya Lindqvist/harbour.png') >= 0 && w('Attachments/Maya Lindqvist/harbour.png') < w('Attachments/Aroha Ngata/walk-1.png') && M[w('Attachments/Priya Raman/clip.mp4')].k === 'v' && M[w('Emoji/Discord/stickers/222222222222222222.json')].k === 'e' && w('Emoji/Discord/111111111111111111.png') >= 0); }
   const L = call('rows', 'Lena Fischer.md', 0, 99, -1).filter((r) => r.ln);
   ok('link cards', L.length === 3 && L[0].lo === 1 && L[0].ln[0].h === 'example.com' && !L[1].lo && L[1].ln[0].p === 'wiki/Kea' && L[1].ln[0].c === 0 && L[2].ln[0].c === 1);
   const F = (q) => call('find', 'Lena Fischer.md', q, '', '').length, mk = (q) => JSON.stringify(call('rows', 'Lena Fischer.md', 0, 99, -1, q)).match(/"t":"[^"]*","hl":1|"hl":1[^}]*"t":"[^"]*"/g) || [];

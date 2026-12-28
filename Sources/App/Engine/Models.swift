@@ -18,7 +18,7 @@ struct PlatCount: Codable, Hashable { var p = Plat(), n = "" }
 struct Row: Codable, Hashable, Identifiable {
     var k = "m", id = "", i: Int? = nil
     var me: Int? = nil, s: String? = nil, fst: Int? = nil, lst: Int? = nil, a: Avatar? = nil, hue: Int? = nil, p: Plat? = nil, aw: Int? = nil, tm: String? = nil, day: String? = nil
-    var b: [Block]? = nil, j: Int? = nil, none: String? = nil, at: [Att]? = nil, re: Quote? = nil, rx: [Reaction]? = nil, sub: String? = nil, bad: Int? = nil, gone: Int? = nil, sch: Int? = nil, cm: [SideNote]? = nil, ln: [LinkRef]? = nil, lo: Int? = nil /* the message is only a link */
+    var b: [Block]? = nil, j: Int? = nil, none: String? = nil, at: [Att]? = nil, re: Quote? = nil, rx: [Reaction]? = nil, sub: String? = nil, bad: Int? = nil, gone: Int? = nil, sch: Int? = nil, cm: [SideNote]? = nil, ln: [LinkRef]? = nil, lo: Int? = nil /* the message is only a link */, ru: Int? = nil /* a line above it; 2: and a long gap; -1: straight under a heading */
     var t: String? = nil, sum: String? = nil, miss: Int? = nil, vid: Int? = nil, n: String? = nil, ps: [PlatCount]? = nil
     var out: String? = nil, st: String? = nil
     var mine: Bool { me == 1 }
@@ -81,7 +81,7 @@ struct DraftThread: Codable, Hashable { var root = DraftNote(), re: [DraftNote] 
 struct Draft: Codable, Hashable { var n = 0, by = "", at = "", note = "", plat = "", way = "", wayL = "", md = 0, msgs: [DraftMsg] = [], reacts: [DraftReact] = [], older: [DraftVersion] = [], ideas: [DraftNote] = [], threads: [DraftThread] = [] }
 
 /// How conversations look, as set in Messages on the computer.
-struct Look: Codable, Hashable { var layout = "transcript", theirs = "transcript", gap = 45.0, lines = false, lineOpacity = 5.0, names = "plain", meName = "", themName = "", theme = "system", rate = 1.0, times = false, myName = "" }
+struct Look: Codable, Hashable { var layout = "transcript", theirs = "transcript", gap = 45.0, lines = false, lineOpacity = 5.0, dateLine = 7.0, names = "plain", meName = "", themName = "", theme = "system", rate = 1.0, times = false, myName = "" }
 
 /// JSON as it comes, for the few things passed straight on to the computer.
 enum JSONValue: Codable, Hashable {
