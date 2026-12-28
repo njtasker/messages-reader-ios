@@ -17,6 +17,9 @@ enum News {
         One(icon: "textformat.size", t: "Pinch a conversation", d: "The text gets bigger or smaller."),
     ]
     static let all: [(v: String, l: [One])] = [
+        ("1.8", [One(icon: "message.badge", t: "Read and unread, everywhere", d: "What you read here is read on your computers, in iMessage, Discord and Instagram, and the other way round. Swipe a conversation right, or hold a message, to mark it as unread. No read receipts."),
+                 One(icon: "person.text.rectangle", t: "You", d: "In Settings: what you’ve written about yourself, to read and change. Claude uses it for drafts that sound like you."),
+                 One(icon: "sparkles", t: "Claude remembers things about you", d: "Tell it something about yourself, and it can offer to keep it there.")]),
         ("1.7", [One(icon: "pencil", t: "Change what you’ve sent", d: "On Discord: hold your message to change it, or delete it for everyone. What it said is kept here."),
                  One(icon: "lightbulb", t: "Ideas in your drafts", d: "Tap an idea beside a draft to put it in, or move part of the draft to the ideas. Comment on one message, or discard the draft."),
                  One(icon: "sparkles", t: "Ask Claude from anywhere", d: "Add it to Control Center, the Lock Screen or the Action button, or ask Siri."),

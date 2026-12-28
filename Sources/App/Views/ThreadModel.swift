@@ -69,7 +69,7 @@ import SwiftUI
         if let i { jump(i) } else if new < 0, let s = spots[file], s.i < count - 5, Date().timeIntervalSince1970 - s.at < 7 * 86400 {
             withAnimation(.snappy) { back = s }; Task { try? await Task.sleep(for: .seconds(9)); withAnimation { back = nil } }
         }
-        await seen()
+        look()
         store.front(file); Voice.shared.following = { [weak self] f in self?.afterwards(f) }
     }
     private func afterwards(_ f: String) -> String? {
@@ -168,9 +168,26 @@ import SwiftUI
         let day = c.year.map { String(format: "%04d-%02d-%02d", $0, c.month ?? 1, c.day ?? 1) } ?? String(s)
         Task { if let r: OnDate = await core.ask("onDate", f, .str(day)) { jump(r.i); if r.exact == 0 { store.say("Nothing on that day. This is " + r.day) } } }
     }
-    func seen() async { if atEnd || rows.isEmpty { await store.seen(file) } }
-    func reachedEnd() { fresh = 0; Task { await store.seen(file) } }
+    /// What's unread is read once its end has been on screen for a moment (a glance for a few words, up to ten seconds for a lot), as on the computers.
+    /// Not after you've marked it unread yourself: then when you next open it.
+    @ObservationIgnored private var looking: Task<Void, Never>?
+    @ObservationIgnored private var kept = false
+    func look() {
+        looking?.cancel()
+        looking = Task {
+            guard !kept, atEnd || rows.isEmpty, let ms: Int = await core.ask("lookFor", f, .str(Prefs.shared.reads)), ms >= 0 else { return }
+            try? await Task.sleep(for: .milliseconds(ms)); if !Task.isCancelled, !kept, atEnd || rows.isEmpty, sheet == nil { await store.seen(file) }
+        }
+    }
+    func lookAway() { looking?.cancel(); looking = nil }
+    func reachedEnd() { fresh = 0; look() }
+    func unread(from i: Int) { kept = true; lookAway(); Task { if await store.unseen(file, from: i) { await fromHere(); store.say("Marked as unread") } else { kept = false } } }
+    /// The line above what's new, put where it belongs now.
+    func fromHere() async { new = await core.ask("newAt", f) ?? -1; await refresh() }
+    /// The app is in front again: what came meanwhile gets the line.
+    func back(_ was: Bool) { Task { await store.ready(); if was, !kept, let i: Int = await core.ask("newAt", f), i >= 0 { new = i; await refresh() }; look() } }
     func stop() {
+        lookAway()
         var l = spots; if let r = reading { l[file] = r } else if back == nil { l[file] = nil }; spots = l.filter { Date().timeIntervalSince1970 - $0.value.at < 7 * 86400 }
         store.front(nil); Voice.shared.following = nil; Voice.shared.stop(); if plain { UIApplication.shared.isIdleTimerDisabled = false }
     }
@@ -198,7 +215,7 @@ import SwiftUI
 
     /// A sheet can only open once the last one has really gone.
     @ObservationIgnored private var gone: (() -> Void)?
-    func sheetGone() { gone?(); gone = nil }
+    func sheetGone() { gone?(); gone = nil; look() }
     @ObservationIgnored var showing = false
     /// The message you're about to delete for everyone.
     var deleting: Info? = nil

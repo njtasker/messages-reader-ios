@@ -71,7 +71,7 @@ struct ListScreen: View {
         Button { store.path = [Place(file: r.f, at: nil)] } label: { ConvLine(r: r, failed: Outbox.shared.failed(r.f), typed: Outbox.shared[r.f].t, remind: Reminders.shared.of(r.f), timed: Timed.shared.of(r.f)) }.buttonStyle(RowPress())
             .listRowInsets(EdgeInsets(top: 0, leading: 14, bottom: 0, trailing: 14)).alignmentGuide(.listRowSeparatorLeading) { _ in 72 }
             .accessibilityIdentifier("chat-" + r.f)
-            .swipeActions(edge: .leading) { if r.u == 1 { Button("Read", systemImage: "checkmark") { Task { await store.seen(r.f) } }.tint(Theme.solid) } }
+            .swipeActions(edge: .leading) { if r.u == 1 { Button("Read", systemImage: "checkmark") { Task { await store.seen(r.f) } }.tint(Theme.solid) } else if Net.shared.can.contains("reads"), !r.t.isEmpty { Button("Unread", systemImage: "message.badge") { Task { _ = await store.unseen(r.f) } }.tint(Theme.solid) } }
             .swipeActions(edge: .trailing, allowsFullSwipe: false) { hide(r) }
             .contextMenu { RowMenu(r: r, remind: { remind = r }) { details = r } } preview: { PeekView(r: r) }
     }
@@ -120,7 +120,7 @@ struct RowMenu: View {
     let r: ConvRow, remind: () -> Void, details: () -> Void
     private let store = Store.shared
     var body: some View {
-        if r.u == 1 { Button("Mark as read", systemImage: "checkmark") { Task { await store.seen(r.f) } } }
+        if r.u == 1 { Button("Mark as read", systemImage: "checkmark") { Task { await store.seen(r.f) } } } else if Net.shared.can.contains("reads"), !r.t.isEmpty { Button("Mark as unread", systemImage: "message.badge") { Task { _ = await store.unseen(r.f) } } }
         ForEach(r.m ?? []) { i in Button(i.t, systemImage: i.id == "done" ? "checkmark.circle" : i.id == "needs" ? "arrowshape.turn.up.left" : "bell") { Task { await store.set("mark", r.f, .str(i.id)) } } }
         Button("Remind me…", systemImage: "alarm", action: remind)
         Button("Details and notes", systemImage: "person.text.rectangle", action: details)

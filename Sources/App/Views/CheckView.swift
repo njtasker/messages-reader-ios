@@ -13,7 +13,7 @@ struct CheckView: View {
         enum CodingKeys: String, CodingKey { case rev, sync, version, claude }
     }
     /// What this app can do needs this much on the computers.
-    private static let ui = "2.49.0", phone = "2.10.0"
+    private static let ui = "2.51.1", phone = "2.11.0"
     private static let ways = [("imessage", "iMessage"), ("sms", "texts"), ("discord", "Discord"), ("instagram", "Instagram")]
 
     @State private var parts: [Part] = []

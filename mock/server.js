@@ -5,12 +5,12 @@
  *   node mock/server.js [port] [folder]
  */
 const http = require('http'), fs = require('fs'), path = require('path'), os = require('os'), crypto = require('crypto');
-const F = require('../core/lib/format.js'), { make, iso, pad } = require('./data.js');
+const F = require('../core/lib/format.js'), Reads = require('../core/lib/reads.js'), { make, iso, pad } = require('./data.js');
 const PORT = +(process.argv[2] || 8799), ROOT = process.argv[3] || fs.mkdtempSync(path.join(os.tmpdir(), 'messages-mock-'));
 make(ROOT);
 const DRAFT = { p: path.join(ROOT, 'data/Drafts/Maya Lindqvist.md') }; DRAFT.t = fs.readFileSync(DRAFT.p, 'utf8');
 const KEY = 'test-key', asks = new Map(), log = [];
-let can = ['small', 'end', 'shots', 'claude', 'look', 'remind', 'effort', 'later', 'amend']; const got = [];
+let can = ['small', 'end', 'shots', 'claude', 'look', 'remind', 'effort', 'later', 'amend', 'me', 'reads']; const got = [];
 let send = { imessage: true, sms: true, discord: true, instagram: true, pictures: true }, waiters = [], pictures = new Map(), answer = 'sent', replies = true, off = false;
 const TYPES = { '.md': 'text/markdown; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.gif': 'image/gif', '.mp4': 'video/mp4', '.caf': 'audio/x-caf', '.ogg': 'audio/ogg', '.json': 'application/json' };
 
@@ -31,15 +31,25 @@ const nowMsg = (o) => { const d = new Date(); return F.newMessage(Object.assign(
 const PLAT = { imessage: 'iMessage', sms: 'SMS', discord: 'Discord', instagram: 'Instagram' };
 const pick = (c, to) => { const l = c.messages.filter((m) => m.date === to.date && m.time === to.time && m.sender === to.sender && m.text.slice(0, 200) === to.text); return l[to.nth || 0] || l[0]; };
 function incoming(file, text, n) {
-  change(file, (c) => { c.messages.push(nowMsg({ sender: F.convType(c.meta) === 'group' ? F.participants(c.meta)[0] : F.contactLabel(c.meta), text })); });
-  const p = prefs(), u = p.unread[file] || { n: 0 }; p.unread[file] = { n: u.n + (n || 1) }; savePrefs(p);
+  const p = prefs();
+  change(file, (c) => { c.messages.push(nowMsg({ sender: F.convType(c.meta) === 'group' ? F.participants(c.meta)[0] : F.contactLabel(c.meta), text })); p.unread[file] = Reads.add(c.messages, F.defaultService(c.meta), p.unread[file], [c.messages.length - 1]); });
+  savePrefs(p);
 }
 /** What a photo's hidden details would give away: the camera, the day, the place. */
 function tells(b) {
   const at = b.indexOf('Exif\0\0'); if (at < 0) return []; const t = b.subarray(at + 6), le = t[0] === 0x49, u16 = (o) => (le ? t.readUInt16LE(o) : t.readUInt16BE(o)), u32 = (o) => (le ? t.readUInt32LE(o) : t.readUInt32BE(o)), out = [], SAY = { 0x010f: 'camera', 0x0110: 'camera', 0x0132: 'day', 0x9003: 'day', 0x8825: 'place' };
   const ifd = (o) => { for (let i = 0; i < u16(o); i++) { const e = o + 2 + i * 12, tag = u16(e); if (SAY[tag]) out.push(SAY[tag]); if (tag === 0x8769) ifd(u32(e + 8)); } }; try { ifd(u32(4)); } catch (_) { out.push('unreadable'); } return out;
 }
+/** What you've written about yourself: a file like a conversation's, without messages. */
+function changeMe(b) {
+  const p = path.join(ROOT, 'data', 'Me.md'), c = F.parse(fs.readFileSync(p, 'utf8'), {}), same = (e) => (e.date || '') === b.was.date && e.title === b.was.title && e.text === b.was.text;
+  if (b.about) { for (const k of Object.keys(b.about)) if (k !== 'was') c.meta[k] = b.about[k]; }
+  else { let g = c.notes.find((x) => x.name === (b.was ? b.was.group : b.group)); if (!g) c.notes.push(g = F.newNoteGroup(b.group)); const i = b.was ? g.entries.findIndex(same) : g.entries.length, n = b.remove ? [] : [F.newNote({ date: b.date || null, time: b.time || null, title: b.title || '', text: b.text })]; g.entries.splice(i, b.was ? 1 : 0, ...n); }
+  const put = (k) => { const v = String(c.meta[k] || ''); return v.includes('\n') ? k + ': |\n' + v.split('\n').map((l) => '  ' + l).join('\n') : k + ': ' + v; };
+  fs.writeFileSync(p, ['---', ...Object.keys(c.meta).filter((k) => typeof c.meta[k] === 'string').map(put), '---', '', '# Me (Sam)', '', ...F.notesBlocks(c.notes)].join('\n') + '\n'); changed();
+}
 function act(b) {
+  if (b.file === 'Me.md') return changeMe(b);
   if (b.kind === 'amend') { change(b.file, (c) => { const m = pick(c, b.to), d = new Date(), t = pad(d.getHours()) + ':' + pad(d.getMinutes()); if (b.gone) m.deleted = true; else { m.history = (m.history || []).concat({ when: m.editedAt || m.time, text: m.text }); m.text = b.text; m.edited = true; m.editedAt = t; } }); return; }
   if (b.kind === 'send') {
     change(b.file, (c) => { const m = nowMsg({ sender: 'Me', text: b.text, service: PLAT[b.app] }); for (const [k, x] of (b.pics ? pictures.get(b.id) || [] : []).entries()) { const rel = 'Attachments/' + b.file.replace(/\.md$/, '') + '/sent ' + b.id.slice(0, 6) + ' ' + (k + 1) + (x[0] === 0xFF ? '.jpg' : x[0] === 0x47 ? '.gif' : '.png'), to = path.join(ROOT, 'data', rel); fs.mkdirSync(path.dirname(to), { recursive: true }); fs.writeFileSync(to, x); m.attachments.push({ kind: 'photo', desc: '', file: rel }); } if (b.reply) { const o = pick(c, b.reply); if (o) m.replyTo = o.uid; } c.messages.push(m); });
@@ -83,6 +93,7 @@ let faces = 0; const notes = [];
 /* Claude, as Messages Phone has it answer (phone/source/Claude.cs): bit by bit, then kept in data/Claude */
 let claude = 'ok'; const talks = new Map(), nap = (ms) => new Promise((f) => setTimeout(f, ms));
 const ANSWERS = [
+  [/about me/i, 'Good to know, and good luck with the packing.\n\n```me\nSam is moving to Nelson in February.\n```'],
   [/check this before/i, 'It reads warm to me, and it sounds like you. One small thing: “finally” could land as if you’d been waiting on her.\n\n```draft\n> aw i’m so glad 💛 can’t wait to hear all of it\n```'],
   [/waiting/i, '**Jonas** has waited longest: he asked whether you’d finished the level (yesterday).\n\n**Lena** wanted to know which weekend suits, but she’s in no hurry.'],
   [/draft|reply|say next|yes to/i, 'Keeping it light, and saying yes to Saturday:\n\n```draft\n> yes!! saturday works 🎉\n\n> want me to bring the good speakers?\n```\nShe asked about the speakers twice, on the 12th and again yesterday.\n\n```note\nHas a new flat and wants to have people over in January.\n```'],
@@ -150,7 +161,7 @@ const talk = (first) => (q, r) => {
       const have = u.searchParams.get('have'), wait = Math.min(50, +(u.searchParams.get('wait') || 0)), t0 = Date.now(); let l = list(), w = JSON.stringify([send, claude]);
       while (have && l.rev === have && Date.now() - t0 < wait * 1000 && !r.destroyed && w === JSON.stringify([send, claude])) { await new Promise((f) => { waiters.push(f); setTimeout(f, 1000); }); l = list(); }
       const text = l.files.filter((e) => u.searchParams.get('all') === '1' || /^data\/(Conversations|Drafts|Claude)\/(?!Old\/)|^data\/(Me\.md|prefs\.json)$/.test(e.p));
-      return isDown() ? q.socket.destroy() : json({ rev: l.rev, files: have === l.rev ? null : text, can, sync: { at: Date.now() - 60000, ui: '2.49.0', laptop: true, other: true, linked: true, running: true, send }, now: Date.now(), version: 'mock', claude });
+      return isDown() ? q.socket.destroy() : json({ rev: l.rev, files: have === l.rev ? null : text, can, sync: { at: Date.now() - 60000, ui: '2.50.0', laptop: true, other: true, linked: true, running: true, send }, now: Date.now(), version: 'mock', claude });
     }
     if (p === '/api/claude') return json(q.method === 'POST' ? claudeAsk(b) : await claudeHow(u.searchParams, r), b.id && b.id.length < 16 ? 400 : 200);
     if (p === '/api/seen') { const x = prefs(); delete x.unread[b.file]; savePrefs(x); return json({ ok: true }); }
@@ -161,6 +172,7 @@ const talk = (first) => (q, r) => {
       return json({ ok: true });
     }
     if (p === '/api/set' && b.what === 'look') { savePrefs(Object.assign(prefs(), b.value)); return json({ ok: true }); }
+    if (p === '/api/set' && b.what === 'unread') { const x = prefs(); if (!b.value || !b.value.on || !(b.value.n > 0)) return json({ error: 'Not understood' }, 400); x.unread[b.file] = { n: b.value.n, on: b.value.on, hand: true }; savePrefs(x); return json({ ok: true }); }
     if (p === '/api/set') { const x = prefs(), k = b.what === 'reply' ? 'replyMarks' : 'hiddenConvs'; if (b.value) x[k][b.file] = b.value; else delete x[k][b.file]; savePrefs(x); return json({ ok: true }); }
     if (p === '/api/front') return json({ ok: true });
     if (p === '/api/ask') {

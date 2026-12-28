@@ -84,7 +84,7 @@ const Core = (function () {
   function look() {
     const num = (v, d, lo, hi) => Math.max(lo, Math.min(hi, isFinite(+v) && v != null && v !== '' ? +v : d)), hex = (v) => (/^#[0-9a-f]{6}$/i.test(v || '') ? v : '');
     const theirs = ['transcript', 'aligned', 'classic'].includes(prefs.layout) ? prefs.layout : 'transcript';
-    return { layout: layout || theirs, theirs, gap: num(prefs.messageGap, 45, 0, 400), lines: prefs.msgLines === true, lineOpacity: num(prefs.msgLineOpacity, 5, 0, 100), dateLine: num(prefs.dateLineExtra, 7, 0, 100), names: ['two', 'each'].includes(prefs.nameColors) ? prefs.nameColors : 'plain', meName: hex(prefs.meNameColor), themName: hex(prefs.themNameColor), theme: prefs.theme || 'system', rate: num(prefs.voiceRate, 1, 0.5, 3), times: !!prefs.showTimes, links: prefs.linkPreviews !== false, even: prefs.voiceLevel !== false, tones: prefs.trDetail !== false, model: ['sonnet', 'haiku'].includes(prefs.claudeModel) ? prefs.claudeModel : 'opus', effort: ['low', 'medium', 'high', 'xhigh', 'max'].includes(prefs.claudeEffort) ? prefs.claudeEffort : '', myName: myName() };
+    return { layout: layout || theirs, theirs, gap: num(prefs.messageGap, 45, 0, 400), lines: prefs.msgLines === true, lineOpacity: num(prefs.msgLineOpacity, 5, 0, 100), dateLine: num(prefs.dateLineExtra, 7, 0, 100), names: ['two', 'each'].includes(prefs.nameColors) ? prefs.nameColors : 'plain', meName: hex(prefs.meNameColor), themName: hex(prefs.themNameColor), theme: prefs.theme || 'system', reads: ['look', 'open', 'hand'].includes(prefs.markRead) ? prefs.markRead : 'look', rate: num(prefs.voiceRate, 1, 0.5, 3), times: !!prefs.showTimes, links: prefs.linkPreviews !== false, even: prefs.voiceLevel !== false, tones: prefs.trDetail !== false, model: ['sonnet', 'haiku'].includes(prefs.claudeModel) ? prefs.claudeModel : 'opus', effort: ['low', 'medium', 'high', 'xhigh', 'max'].includes(prefs.claudeEffort) ? prefs.claudeEffort : '', myName: myName() };
   }
   function load(file, text) {
     let r; try { r = F.parse(text, { myName: prefs.myName || '' }); } catch (_) { return false; }
@@ -121,7 +121,11 @@ const Core = (function () {
   }
   /** 1: their birthday is today, 2: tomorrow. */
   const birthday = (c) => (D.isGroup(c) ? 0 : Bring.birthday(c.meta, D.today()));
-  function unread(c) { const u = (prefs.unread || {})[c.file]; return !u || (u.n && !u.react && lastTalker(c) === 'Me') || read[c.file] === JSON.stringify(u) ? null : u; }
+  /* What's unread (reads.js): as the computers have it, and what has been done here that they may not know of yet: read[file] is the entry that has been read here,
+   * '+' and one that was marked unread here, or '=' and one they've been told of (forgotten as soon as they say how it is). */
+  const defOf = (c) => F.defaultService(c.meta);
+  function entry(c) { const r = read[c.file]; return r && (r[0] === '+' || r[0] === '=') ? JSON.parse(r.slice(1)) : (prefs.unread || {})[c.file] || null; }
+  function unread(c) { const u = entry(c); return !u || (!u.on && u.n && !u.react && lastTalker(c) === 'Me') || read[c.file] === JSON.stringify(u) ? null : u; }
   function ring(c) {
     if (!isOnl(c)) return null;
     const s = replyState(c), left = s.limit * 3600000 * (1 - s.ratio), snooze = replySnoozed(c);
@@ -154,8 +158,19 @@ const Core = (function () {
   }
   const get = (f) => convs.get(f), named = (f) => { const c = get(f); return c && !c._keyed ? keyed(c) : c; };
   function seen(f) { const c = get(f), u = c && unread(c); if (!u) return null; read[f] = JSON.stringify(u); return { read }; }
+  /** Unread again, from message i on (null: their last). → { read, u: for the computers }, or null: there's nothing of theirs. */
+  function unseen(f, i) { const c = get(f); if (!c) return null; const ms = c.messages, def = defOf(c), u = Reads.from(ms, def, i == null ? Reads.last(ms, def) : i); if (!u) return null; read[f] = '+' + JSON.stringify(u); return { read, u }; }
+  /** The computers know of what was marked unread here. */
+  function told(f) { if (read[f] && read[f][0] === '+') read[f] = '=' + read[f].slice(1); return { read }; }
+  const untold = () => Object.keys(read).filter((f) => read[f][0] === '+').map((f) => ({ f, u: JSON.parse(read[f].slice(1)) }));
+  /** How long to look at what's unread before it counts as read (ms), or -1: nothing is, or only when you say so. */
+  function lookFor(f, own) {
+    const c = get(f), u = c && unread(c), how = own || look().reads; if (!u || how === 'hand') return -1; if (how === 'open') return 0;
+    const at = Reads.count(c.messages, defOf(c), u).first; let w = 0; if (at >= 0) for (const m of c.messages.slice(at)) if (Reads.theirs(m)) w += Reads.words(m.text) + 6 * m.attachments.length;
+    return Reads.lookFor(w);
+  }
   /** Forgets what was read here once the computers know too. → read, if it changed */
-  function tidyRead() { let n = 0; for (const f of Object.keys(read)) if (!(prefs.unread || {})[f]) { delete read[f]; n++; } return n ? { read } : null; }
+  function tidyRead() { let n = 0; for (const f of Object.keys(read)) if (read[f][0] === '=' || (read[f][0] !== '+' && !(prefs.unread || {})[f])) { delete read[f]; n++; } return n ? { read } : null; }
 
   /* ------------------------------------------------------------ reply marks and hiding: what to tell the computer */
   function replyMenu(f) {
@@ -226,6 +241,7 @@ const Core = (function () {
   /** Where "New" goes: the first of theirs you haven't read. */
   function newAt(f) {
     const c = get(f), u = c && unread(c); if (!u || !u.n) return -1;
+    if (u.on) return Reads.count(c.messages, defOf(c), u).first || -1;      // (not above the very first message)
     let n = u.n, i = c.messages.length;
     while (n > 0 && i > 0) { const m = c.messages[--i]; if (m.sender === 'Me') { i++; break; } if (m.sender !== 'System') n--; }
     return i < c.messages.length && c.messages.length - i > 1 ? i : -1;
@@ -572,7 +588,16 @@ const Core = (function () {
     if (g) { add('Made', m.created && when(m.created)); add('Owner', m.owner); add('Admins', m.admins); }
     const f1 = c.messages.find((x) => x.date); add('Messages', c.messages.length.toLocaleString('en-NZ') + (f1 ? ' since ' + new Date(f1.date + 'T12:00').toLocaleDateString('en-NZ', { month: 'long', year: 'numeric' }) : ''));
     return { f, n: D.nameOf(c), a: avatarOf(c), o: ring(c), g: g ? 1 : 0, kv, about: m.notes ? text(m.notes) : [], people: g ? F.participants(m).map((n) => { const p = D.member(c, n); return { n: D.who(c, n), was: p && D.nameOf(p) !== n ? n : '', a: avatarIn(c, n), f: p ? p.file : '' }; }) : [], log: String(m.member_log || '').split('\n').filter((x) => x.trim()).reverse().map(when),
-      photos: F.photoList(m), groups: c.notes.map((n) => n.name), notes: c.notes.filter((n) => n.entries.length || n.desc).map((n) => ({ n: n.name, d: n.desc || '', e: n.entries.map((e) => ({ t: e.title || (e.date ? D.day(e.date) : 'Note'), d: e.title && e.date ? D.day(e.date) : '', b: text(e.text), was: { group: n.name, date: e.date || '', time: e.time || '', title: e.title || '', text: e.text || '' } })) })), aboutT: String(m.notes || ''), born: String(m.birthday || ''), zone: String(m.time_zone || ''), onl: F.onlineOnly(m) ? 1 : 0, within: F.replyWithin(m), pics: pics(f).length, links: links(f).length, files: files(f).length };
+      photos: F.photoList(m), groups: c.notes.map((n) => n.name), notes: noteGroups(c), aboutT: String(m.notes || ''), born: String(m.birthday || ''), zone: String(m.time_zone || ''), onl: F.onlineOnly(m) ? 1 : 0, within: F.replyWithin(m), pics: pics(f).length, links: links(f).length, files: files(f).length };
+  }
+  const noteGroups = (c) => c.notes.filter((n) => n.entries.length || n.desc).map((n) => ({ n: n.name, d: n.desc || '', e: n.entries.map((e) => ({ t: e.title || (e.date ? D.day(e.date) : 'Note'), d: e.title && e.date ? D.day(e.date) : '', b: text(e.text), was: { group: n.name, date: e.date || '', time: e.time || '', title: e.title || '', text: e.text || '' } })) }));
+  /** What you've written about yourself (Data/Me.md; me.js on the computer). */
+  let mine = null;
+  const ABOUT_ME = [['notes', 'About you', 1], ['writing', 'How you write', 1], ['full_name', 'Full name'], ['nickname', 'Nicknames'], ['pronouns', 'Pronouns'], ['birthday', 'Birthday'], ['location', 'Where you live'], ['work', 'Work or study'], ['phone', 'Phone numbers'], ['email', 'Email addresses']];
+  function loadMe(t) { try { mine = t ? F.parse(t, {}) : null; } catch (_) { mine = null; } }
+  function you() {
+    const m = mine ? mine.meta : {}, c = mine || { notes: [] };
+    return { fields: ABOUT_ME.map(([k, l, long]) => { const v = String(m[k] || '').trim(); return { k, l, v, s: k === 'birthday' && /^\d{4}-\d\d-\d\d$/.test(v) ? dateLong(v) : v, long: long || 0, b: long && v ? text(v) : [] }; }), groups: c.notes.map((n) => n.name), notes: noteGroups(c) };
   }
   /** Those of one conversation, or with no name those of all of them. */
   function pics(f) {
@@ -690,7 +715,7 @@ const Core = (function () {
     const c = get(f), who = c || nobody || (nobody = F.emptyConversation('contact', {})), w = c && way(c), plat = w && WAYS[w] ? WAYS[w].plat : '', d = c && drafts.get(stem(c.file));
     return Talk.split(t, coming).map((p) => {
       if (p.k === 'text') return { k: 't', t: p.text, b: blocksOf(D.rich(who, p.text, 'Discord')), m: [], done: 0 };
-      if (p.k === 'note') return { k: 'note', t: p.text, b: [], m: [], done: c && Talk.noted(c.notes, p.text) ? 1 : 0 };
+      if (p.k === 'note' || p.k === 'me') return { k: p.k, t: p.text, b: [], m: [], done: Talk.noted(p.k === 'me' ? mine && mine.notes : c && c.notes, p.text) ? 1 : 0 };
       const m = p.messages.map((raw, i) => ({ raw, t: w === 'discord' ? Markup.toDiscord(raw) : Markup.toPlain(raw), b: D.withStyle(D.styleOf(who, plat), () => blocksOf(D.rich(who, Markup.toDiscord(raw), 'Discord'))), re: p.replies[i], reQ: ((p.replies[i] && Drafts.parseRef(p.replies[i])) || {}).quote || '' }));
       return { k: 'draft', t: m.map((x) => x.t).join('\n\n'), b: [], m, done: d && Talk.drafted(d.versions, p.messages) ? 1 : 0 };
     });
@@ -707,7 +732,7 @@ const Core = (function () {
   function askIdeas(f) {
     const c = get(f); if (!c) return Talk.ideas(null);
     const last = c.last, b = bring(c.file) || {};
-    return Talk.ideas({ name: convShort(c), group: D.isGroup(c), draft: !!draftOf(c), theirs: !!last && last.sender !== 'Me' && last.sender !== 'System', missed: unread(c) > 8, asked: (b.asked || []).length > 0, birthday: !!b.up });
+    return Talk.ideas({ name: convShort(c), group: D.isGroup(c), draft: !!draftOf(c), theirs: !!last && last.sender !== 'Me' && last.sender !== 'System', missed: (unread(c) || {}).n > 8, asked: (b.asked || []).length > 0, birthday: !!b.up });
   }
   /** For a question that isn't about one conversation: who said the last thing, when, in the ones used lately. */
   function latest() {
@@ -768,7 +793,7 @@ const Core = (function () {
     const c = get(x.file), raw = String((left && left[0] ? left[0].text : x.text) || ''), t = c.meta.type === 'group' ? null : F.theirTime(c.meta, new Date(+x.at));
     return { id, f: x.file, app: x.app, l: WAYS[x.app].label, t: Markup.toPlain(x.md || x.app === 'discord' ? raw : Markup.escape(raw)).replace(/\s+/g, ' ').trim(), raw, md: x.md ? 1 : 0, at: +x.at, hold: x.hold ? 1 : 0, st: String(x.state || ''), why: String(x.why || ''), th: t ? D.time(t.hm) : '', ref: String(x.ref || ''), reply: x.reply || null, draft: +x.draft || 0, gone: +x.gone || 0, of: steps ? steps.length : 0, n: left ? left.length : 1, steps };
   }).sort((a, b) => a.at - b.at);
-  const api = { timed, around, amended, reminders, refOf, atRef, page, pageCount, loadTalk, dropTalk, talk, latest, thereIs, setPrefs, setLayout, look, load, drop, loadDraft, dropDraft, ready, setSend, setRead, setEmoji, list, draftList, seen, tidyRead, replyMenu, mark, hide, open, newAt, rows, shown, onDate, dayAt, days, info, custom, spell, spellDraft, emojis, oneEmoji, review, settle, pending, search, find, filters, copy, details, pics, links, files, media, activity, draft, excerpt, escapeMd, ref, widget, people, past, comments, bring, everyone, browse, whereIs };
+  const api = { unseen, told, untold, lookFor, timed, around, amended, loadMe, you, reminders, refOf, atRef, page, pageCount, loadTalk, dropTalk, talk, latest, thereIs, setPrefs, setLayout, look, load, drop, loadDraft, dropDraft, ready, setSend, setRead, setEmoji, list, draftList, seen, tidyRead, replyMenu, mark, hide, open, newAt, rows, shown, onDate, dayAt, days, info, custom, spell, spellDraft, emojis, oneEmoji, review, settle, pending, search, find, filters, copy, details, pics, links, files, media, activity, draft, excerpt, escapeMd, ref, widget, people, past, comments, bring, everyone, browse, whereIs };
   /** The one way in for Swift: a name and its arguments as JSON. → JSON */
   function call(name, args) { const r = api[name].apply(null, args ? JSON.parse(args) : []); return r === undefined ? 'null' : JSON.stringify(r); }
   return Object.assign({ call, blocksOf }, api);

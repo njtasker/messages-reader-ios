@@ -31,7 +31,7 @@ struct DraftView: View {
                     ideas(d)
                     if edit == nil {
                         head("Comments"); ForEach(d.threads.filter { $0.done == 0 && ($0.k < 0 || changes && !d.ch.isEmpty) }) { thread($0) }
-                        commenter(d).padding(.bottom, on ? 14 : 0).id("say")
+                        commenter(d).id("say")
                         let done = d.threads.filter { $0.done == 1 }
                         if !done.isEmpty { DisclosureGroup("Done · \(done.count)") { VStack(alignment: .leading, spacing: 16) { ForEach(done) { thread($0) } }.padding(.top, 12) }.font(.subheadline.weight(.semibold)).tint(Theme.text) }
                         if !d.older.isEmpty { DisclosureGroup("Earlier versions · \(d.older.count)", isExpanded: $older) { VStack(alignment: .leading, spacing: 16) { ForEach(d.older, id: \.self) { v in VStack(alignment: .leading, spacing: 6) { Text(["Version \(v.n)", v.by, v.at].filter { !$0.isEmpty }.joined(separator: " · ")).font(.footnote.weight(.semibold)).foregroundStyle(Theme.dim); if !v.note.isEmpty { Text(v.note).font(.footnote).foregroundStyle(Theme.dim) }; ForEach(Array(v.t.enumerated()), id: \.offset) { Text($0.element).textSelection(.enabled).padding(12).frame(maxWidth: .infinity, alignment: .leading).background(Theme.card, in: .rect(cornerRadius: 14)) } } } }.padding(.top, 12) }.font(.subheadline.weight(.semibold)).tint(Theme.text) }
@@ -39,7 +39,7 @@ struct DraftView: View {
                 }.padding(18)
             }
         }
-        .onChange(of: on) { if on { Task { try? await Task.sleep(for: .milliseconds(420)); withAnimation(.snappy(duration: 0.25)) { page.scrollTo("say", anchor: .bottom) } } } }
+        .onChange(of: on) { if on { Task { try? await Task.sleep(for: .milliseconds(420)); withAnimation(.snappy(duration: 0.25)) { page.scrollTo("say", anchor: UnitPoint(x: 0.5, y: 0.86)) } } } }
         }
         .scrollDismissesKeyboard(.interactively)
         .safeAreaBar(edge: .bottom) { if let d, edit == nil, !on { foot(d) } }.scrollEdgeEffectStyle(.hard, for: .bottom)

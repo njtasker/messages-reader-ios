@@ -78,6 +78,9 @@ struct NoteEntry: Codable, Hashable, Identifiable { var id: String { was.group +
 struct NoteGroup: Codable, Hashable { var n = "", d = "", e: [NoteEntry] = [] }
 struct Member: Codable, Hashable { var n = "", was = "", a = Avatar(), f = "" }
 struct Details: Codable, Hashable { var f = "", n = "", a = Avatar(), o: RingState? = nil, g = 0, kv: [KV] = [], about: [Block] = [], people: [Member] = [], log: [String] = [], photos: [String] = [], groups: [String] = [], notes: [NoteGroup] = [], aboutT = "", born = "", zone = "", onl = 0, within = 24.0, pics = 0, links = 0, files = 0 }
+/// What you've written about yourself. s: how it's shown; v: as it's written.
+struct YouField: Codable, Hashable, Identifiable { var k = "", l = "", v = "", s = "", long = 0, b: [Block] = []; var id: String { k } }
+struct You: Codable, Hashable { var fields: [YouField] = [], groups: [String] = [], notes: [NoteGroup] = [] }
 struct Pic: Codable, Hashable, Identifiable { var f = "", i = 0, v = 0, who = "", t = "", d = "", m: String? = nil /* its month */, c: String? = nil /* its conversation, when looking through all of them */; var id: String { "\(i)|\(f)" } }
 /// This day in an earlier year.
 struct Past: Codable, Hashable { var y = "", d = "", l: [Hit] = [], p: [Pic] = [] }
@@ -110,7 +113,7 @@ struct Changed: Codable, Hashable { var o = "=", t = "" }
 struct Draft: Codable, Hashable { var ch: [[Changed]] = [], n = 0, by = "", at = "", note = "", plat = "", way = "", wayL = "", md = 0, msgs: [DraftMsg] = [], reacts: [DraftReact] = [], older: [DraftVersion] = [], ideas: [DraftIdea] = [], threads: [DraftThread] = [] }
 
 /// How conversations look, as set in Messages on the computer.
-struct Look: Codable, Hashable { var layout = "transcript", theirs = "transcript", gap = 45.0, lines = false, lineOpacity = 5.0, dateLine = 7.0, names = "plain", meName = "", themName = "", theme = "system", rate = 1.0, times = false, links = true, even = true, tones = true, model = "opus", effort = "", myName = "" }
+struct Look: Codable, Hashable { var reads = "look", layout = "transcript", theirs = "transcript", gap = 45.0, lines = false, lineOpacity = 5.0, dateLine = 7.0, names = "plain", meName = "", themName = "", theme = "system", rate = 1.0, times = false, links = true, even = true, tones = true, model = "opus", effort = "", myName = "" }
 
 /// JSON as it comes, for the few things passed straight on to the computer.
 enum JSONValue: Codable, Hashable {

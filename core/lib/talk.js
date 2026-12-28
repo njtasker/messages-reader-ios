@@ -23,7 +23,7 @@
     });
     return out;
   }
-  /** An answer in parts: { k: 'text' | 'note', text } and { k: 'draft', messages, replies }. One that's still coming is given as far as it goes. */
+  /** An answer in parts: { k: 'text' | 'note' | 'me' (about yourself), text } and { k: 'draft', messages, replies }. One that's still coming is given as far as it goes. */
   function split(t, coming) {
     const out = []; let had = [], kind = '';
     const end = () => {
@@ -38,7 +38,7 @@
       if (l.length) out.push({ k: 'draft', messages: l.map((x) => x[0]), replies: l.map((x) => x[1]) });
     };
     for (const l of String(t || '').replace(/\r\n?/g, '\n').split('\n')) {
-      const o = !kind && /^```(draft|note)\s*$/.exec(l);
+      const o = !kind && /^```(draft|note|me)\s*$/.exec(l);
       if (o) { end(); had = []; kind = o[1]; } else if (kind && /^```\s*$/.test(l)) { end(); had = []; kind = ''; } else had.push(l);
     }
     if (coming && !kind && /^`{1,3}\w*$/.test(had[had.length - 1] || '')) had.pop();      // the start of a block

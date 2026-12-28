@@ -31,6 +31,8 @@ import WidgetKit
         var fixes: Bool { has(46) }
         /// And comment on one message of a draft, say a comment is dealt with, or discard a draft (2.49).
         var drafts: Bool { has(49) }
+        /// And change what you've written about yourself (2.50).
+        var me: Bool { has(50) && Net.shared.can.contains("me") }
         private func has(_ n: Int) -> Bool { let p = ui.split(separator: ".").compactMap { Int($0) }; return p.count > 1 && (p[0] > 2 || (p[0] == 2 && p[1] >= n)) } }
     struct Toast: Equatable { var text: String, id = UUID() }
 
@@ -160,7 +162,7 @@ import WidgetKit
         if Task.isCancelled { throw CancellationError() }
         rev = ok ? j.rev : ""
         last = Date(); UserDefaults.standard.set(last!.timeIntervalSince1970, forKey: "last")
-        if link != .ok { link = .ok; Net.shared.works(); Task { await emojiMap() }; Outbox.shared.pump(); Carrier.shared.pump(); Laters.shared.pump(); Keeper.shared.look(); Task { await Reminders.shared.follow() }; for f in seenLate { sayRead(f) } }
+        if link != .ok { link = .ok; Net.shared.works(); Task { await emojiMap() }; Outbox.shared.pump(); Carrier.shared.pump(); Laters.shared.pump(); Keeper.shared.look(); Task { await Reminders.shared.follow() }; for f in seenLate { sayRead(f) }; Task { await sayUnread() } }
         return ok
     }
     private func update(_ l: [Entry]) async throws -> Bool {
@@ -200,7 +202,7 @@ import WidgetKit
         await Core.shared.load(files, gone: lost)
         let prefs = files.contains { $0.name == "data/prefs.json" }
         if prefs, let r: ReadState = await Core.shared.ask("tidyRead") { save(r) }
-        for n in files.map(\.name) + lost { if let c = Names.conv(n) { bump(c) } else if let d = Names.draft(n) { bump(d + ".md") } else if let k = Names.talk(n) { bump("claude/" + k) } }
+        for n in files.map(\.name) + lost { if let c = Names.conv(n) { bump(c) } else if let d = Names.draft(n) { bump(d + ".md") } else if let k = Names.talk(n) { bump("claude/" + k) } else if n == Names.me { bump("Me.md") } }
         if prefs { bumpAll() }
         await redraw(all: prefs)
         if prefs { Task { await Reminders.shared.follow() }; Task { await Timed.shared.follow() } }
@@ -220,6 +222,18 @@ import WidgetKit
     func seen(_ f: String) async {
         guard let r: ReadState = await Core.shared.ask("seen", .str(f)) else { return }
         save(r); await redraw(); sayRead(f)
+    }
+    /// Unread again, from message i on (nil: their last): here, and on every device and in the app it came from.
+    func unseen(_ f: String, from i: Int? = nil) async -> Bool {
+        guard let r: Unseen = await Core.shared.ask("unseen", .str(f), i.map { .num(Double($0)) } ?? .null) else { say("There’s nothing of theirs to mark as unread"); return false }
+        save(ReadState(read: r.read)); await redraw(); bump(f); await sayUnread(); return true
+    }
+    private struct Unseen: Codable { var read: [String: String] }
+    private struct Untold: Codable { var f: String, u: JSONValue }
+    /// Tells the computer what was marked unread here; what doesn't get there is told when there's a connection again.
+    private func sayUnread() async {
+        guard let l: [Untold] = await Core.shared.ask("untold") else { return }
+        for x in l { do { try await Net.shared.post("/api/set", ["what": .str("unread"), "file": .str(x.f), "value": x.u]); if let r: ReadState = await Core.shared.ask("told", .str(x.f)) { save(r) } } catch { return } }
     }
     private func sayRead(_ f: String) { seenLate.remove(f); Task { do { try await Net.shared.post("/api/seen", ["file": .str(f)]) } catch { seenLate.insert(f) } } }
     /// Tells the computer about something you've said about a conversation: whether it needs a reply, or hiding it.
@@ -272,11 +286,11 @@ struct Place: Hashable { var file: String, at: Int? = nil, q: String? = nil; var
         var v: [String: JSONValue] = [:]; let s = Store.shared
         if !layout.isEmpty { v["layout"] = .str(layout == "bubbles" ? "classic" : layout) }; if !theme.isEmpty { v["theme"] = .str(theme) }; if !names.isEmpty { v["nameColors"] = .str(names) }
         if !lines.isEmpty { v["msgLines"] = .bool(lines == "on") }; if lineOpacity >= 0 { v["msgLineOpacity"] = .num(lineOpacity) }; if gap >= 0 { v["messageGap"] = .num(gap) }
-        if let links1 { v["linkPreviews"] = .bool(links1) }; if let even1 { v["voiceLevel"] = .bool(even1) }; if let tones1 { v["trDetail"] = .bool(tones1) }; if let model1, model1 != "haiku" || Net.shared.can.contains("effort") { v["claudeModel"] = .str(model1) }; if let effort1, Net.shared.can.contains("effort") { v["claudeEffort"] = .str(effort1) }
+        if let reads1, Net.shared.can.contains("reads") { v["markRead"] = .str(reads1) }; if let links1 { v["linkPreviews"] = .bool(links1) }; if let even1 { v["voiceLevel"] = .bool(even1) }; if let tones1 { v["trDetail"] = .bool(tones1) }; if let model1, model1 != "haiku" || Net.shared.can.contains("effort") { v["claudeModel"] = .str(model1) }; if let effort1, Net.shared.can.contains("effort") { v["claudeEffort"] = .str(effort1) }
         guard !v.isEmpty else { return }
         do { try await Net.shared.post("/api/set", ["what": .str("look"), "value": .obj(v)]) } catch { s.say("That didn’t reach your computer: " + error.localizedDescription); return }
         let want = over(s.theirs), l = layout.isEmpty ? s.theirs.theirs : layout == "bubbles" ? "classic" : layout, th = theme.isEmpty ? s.theirs.theme : theme
-        for _ in 0..<40 { let t = s.theirs; if t.theirs == l, t.theme == th, t.lines == want.lines, t.lineOpacity == want.lineOpacity, t.gap == want.gap, t.names == want.names { asThere(); links1 = nil; even1 = nil; tones1 = nil; model1 = nil; effort1 = nil; s.say("Your computers look the same now"); return }; try? await Task.sleep(for: .milliseconds(500)) }
+        for _ in 0..<40 { let t = s.theirs; if t.theirs == l, t.theme == th, t.lines == want.lines, t.lineOpacity == want.lineOpacity, t.gap == want.gap, t.names == want.names { asThere(); reads1 = nil; links1 = nil; even1 = nil; tones1 = nil; model1 = nil; effort1 = nil; s.say("Your computers look the same now"); return }; try? await Task.sleep(for: .milliseconds(500)) }
         s.say("Your computer has it. It shows there once Messages is open.")
     }
     func asThere() { layout = ""; theme = ""; lines = ""; lineOpacity = -1; gap = -1; names = "" }
@@ -286,6 +300,7 @@ struct Place: Hashable { var file: String, at: Int? = nil, q: String? = nil; var
     /// The version whose news has been read.
     var news: String { didSet { d.set(news, forKey: "news") } }
     /// These follow the computer until they're set differently here (nil: as there), and again once they're set the same.
+    private var reads1: String? = UserDefaults.standard.string(forKey: "reads") { didSet { d.set(reads1, forKey: "reads") } }
     private var links1: Bool? { didSet { d.set(links1, forKey: "links") } }
     private var even1: Bool? { didSet { d.set(even1, forKey: "even") } }
     private var tones1: Bool? { didSet { d.set(tones1, forKey: "tones") } }
@@ -298,6 +313,8 @@ struct Place: Hashable { var file: String, at: Int? = nil, q: String? = nil; var
     var how: String { (Self.models.first { $0.0 == model } ?? Self.models[0]).1 + (effort.isEmpty ? "" : " · " + ((Self.efforts.first { $0.0 == effort })?.1 ?? "") + " effort") }
     var model: String { get { model1 ?? Store.shared.theirs.model } set { model1 = newValue == Store.shared.theirs.model ? nil : newValue } }
     /// Links show their page's title and picture.
+    /// When what's new counts as read: "look" (after a moment on screen), "open" (at once), "hand" (only when you say so).
+    var reads: String { get { reads1 ?? Store.shared.theirs.reads } set { reads1 = newValue == Store.shared.theirs.reads ? nil : newValue } }
     var links: Bool { get { links1 ?? Store.shared.theirs.links } set { links1 = newValue == Store.shared.theirs.links ? nil : newValue; Store.shared.bump("*") } }
     /// Quiet voice messages louder, loud ones quieter.
     var even: Bool { get { even1 ?? Store.shared.theirs.even } set { even1 = newValue == Store.shared.theirs.even ? nil : newValue } }

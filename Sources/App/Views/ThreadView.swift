@@ -12,6 +12,7 @@ struct ThreadView: View {
     @State private var shooting = false
     @State private var shots: [PhotosPickerItem] = []
     @Environment(\.scenePhase) private var scene
+    @State private var away = false
     private let store = Store.shared, prefs = Prefs.shared
     private var waiting: [ConvRow] { (store.list.online + store.list.rest).filter { $0.u == 1 && $0.f != place.file } }
     init(place: Place) { self.place = place; _m = State(initialValue: ThreadModel(file: place.file)) }
@@ -41,10 +42,10 @@ struct ThreadView: View {
         .photosPicker(isPresented: $shooting, selection: $shots, maxSelectionCount: 30, matching: .any(of: [.screenshots, .images]))
         .onChange(of: shots) { _, l in guard !l.isEmpty else { return }; shots = []; Task { await Carrier.shared.add(await Outgoing.files(l), place.file) } }
         .task { Reminders.shared.opened(place.file); await m.start(at: place.at, place.q) }
-        .onChange(of: store.tick(place.file)) { Task { await m.refresh(); if m.atEnd, scene == .active { await store.seen(place.file) } } }
+        .onChange(of: store.tick(place.file)) { Task { await m.refresh(); if scene == .active { m.look() } } }
         .onChange(of: Outbox.shared.mine(place.file)) { Task { await m.draw() } }
         .onChange(of: store.list) { Task { await m.refresh() } }
-        .onChange(of: scene) { _, s in if s == .active { store.front(place.file); Task { await m.seen() } } else if s == .background { store.front(nil, on: false) } }
+        .onChange(of: scene) { _, s in if s == .active { store.front(place.file); m.back(away); away = false } else { m.lookAway(); if s == .background { away = true; store.front(nil, on: false) } } }
         .onDisappear { m.stop() }
         .sheet(item: $m.sheet, onDismiss: { m.showing = false; m.sheetGone(); Carrier.shared.pump() }) { s in
             Group { switch s {
@@ -348,6 +349,7 @@ struct MessageMenu: View {
         }
         if held.row.k == "m", !x.words.isEmpty { l.append(Item(t: "Ask Claude", icon: "sparkles") { Asker.shared.about[m.file] = [x.who, x.when].filter { !$0.isEmpty }.joined(separator: ", ") + ": " + (x.text.blank ? x.words : x.text); m.sheet = .claude }) }
         if x.me == 0, held.row.k == "m" { l.append(Item(t: "Remind me", icon: "alarm") { m.sheet = .remind(x) }) }
+        if x.me == 0, let i = held.row.i, held.row.k == "m", Net.shared.can.contains("reads") { l.append(Item(t: "Mark as unread", icon: "message.badge") { m.unread(from: i) }) }
         if let i = held.row.i, held.row.k == "m" { l.append(Item(t: "Select more", icon: "checkmark.circle") { withAnimation(.snappy) { m.picked = [i] } }) }
         l.append(Item(t: "Info", icon: "info.circle") { m.sheet = .info(x) })
         return l

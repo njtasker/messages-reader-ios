@@ -47,7 +47,7 @@ struct AskView: View {
             if talk?.l.isEmpty == false { Button("Start again", systemImage: "arrow.counterclockwise") { clearing = true }.disabled(going) }
         } label: { Image(systemName: "ellipsis") }.accessibilityLabel("More").accessibilityIdentifier("ask-more") } }
         .bar(file == Asker.everyone ? "Ask Claude" : "Claude · \(name)")
-        .task(id: Now(one: one, tick: store.tick("claude/" + file))) { await look() }
+        .task(id: Now(one: one, tick: store.tick("claude/" + file) + store.tick(file) + store.tick(YouView.file))) { await look() }
         .onAppear { asker.open = file; asker.resume() }.onDisappear { if asker.open == file { asker.open = nil } }
         .confirmationDialog("Start again? What was said is put away on your computer.", isPresented: $clearing, titleVisibility: .visible) { Button("Start again") { Task { await asker.fresh(file); await look() } } }
     }
@@ -113,11 +113,11 @@ struct AskView: View {
                     if write == nil { small("Copy", "doc.on.doc", id: "ask-copy") { UIPasteboard.general.string = p.t; store.say("Copied") } }
                 } }
             }.padding(14).frame(maxWidth: .infinity, alignment: .leading).background(Theme.card, in: .rect(cornerRadius: 24, style: .continuous)).accessibilityElement(children: .contain).accessibilityIdentifier("ask-draft")
-        case "note":
+        case "note", "me":
             VStack(alignment: .leading, spacing: 10) {
-                Label("To remember", systemImage: "note.text").font(.footnote.weight(.semibold)).foregroundStyle(Theme.dim)
+                Label(p.k == "me" ? "To remember about you" : "To remember", systemImage: "note.text").font(.footnote.weight(.semibold)).foregroundStyle(Theme.dim)
                 Text(p.t).font(.system(size: prefs.size - 1)).foregroundStyle(Theme.text).textSelection(.enabled)
-                if ready, file != Asker.everyone { if p.done == 1 { Label("In your notes", systemImage: "checkmark").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.dim) } else { small("Keep this note", "plus", busy: busy == id, id: "ask-note") { note(p, id) } } }
+                if ready, file != Asker.everyone || p.k == "me" { if p.done == 1 { Label(p.k == "me" ? "In your notes about yourself" : "In your notes", systemImage: "checkmark").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.dim) } else { small("Keep this note", "plus", busy: busy == id, id: "ask-note") { note(p, id) } } }
             }.padding(14).frame(maxWidth: .infinity, alignment: .leading).background(Theme.note, in: .rect(cornerRadius: 20, style: .continuous))
         default: RichView(blocks: p.b, size: prefs.size, color: Theme.text, shown: $spoilers).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -131,7 +131,7 @@ struct AskView: View {
     }
     private func note(_ p: Talk.Part, _ id: String) {
         let d = Calendar.current.dateComponents([.year, .month, .day], from: Date()), day = String(format: "%04d-%02d-%02d", d.year ?? 0, d.month ?? 0, d.day ?? 0)
-        busy = id; Task { _ = await Saver.go("note", file, ["group": .str("Things to remember"), "date": .str(day), "text": .str(p.t)], done: "In your notes"); busy = "" }
+        busy = id; Task { _ = await Saver.go("note", p.k == "me" ? YouView.file : file, ["group": .str("Things to remember"), "date": .str(day), "text": .str(p.t)], done: "In your notes"); busy = "" }
     }
 
     /* ---- how it's going */

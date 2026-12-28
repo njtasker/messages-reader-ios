@@ -11,6 +11,7 @@ struct SettingsView: View {
     var body: some View {
         List {
             Section {
+                NavigationLink { YouView() } label: { Label { VStack(alignment: .leading, spacing: 1) { Text("You"); Text("What Claude knows about you").font(.footnote).foregroundStyle(Theme.dim) } } icon: { Image(systemName: "person.text.rectangle") } }.accessibilityIdentifier("you")
                 NavigationLink { LookView() } label: { Label { VStack(alignment: .leading, spacing: 1) { Text("How conversations look"); Text(prefs.own ? "Some of it chosen here" : "As on the computer").font(.footnote).foregroundStyle(Theme.dim) } } icon: { Image(systemName: "textformat.size") } }.accessibilityIdentifier("look")
                 NavigationLink { StorageView() } label: { Label { VStack(alignment: .leading, spacing: 1) { Text("Storage and mobile data"); Text(keeper.said).font(.footnote).foregroundStyle(Theme.dim).monospacedDigit() } } icon: { Image(systemName: "internaldrive") } }.accessibilityIdentifier("storage")
                 if Net.shared.can.contains("claude") { NavigationLink { ClaudeSettings() } label: { Label { VStack(alignment: .leading, spacing: 1) { Text("Claude"); Text(prefs.how).font(.footnote).foregroundStyle(Theme.dim) } } icon: { Image(systemName: "sparkles") } }.accessibilityIdentifier("claude-settings") }
@@ -22,6 +23,7 @@ struct SettingsView: View {
                 Toggle("Even out voice messages", isOn: $prefs.even).tint(Theme.toggle)
                 Toggle("Tone and sounds in transcripts", isOn: $prefs.tones).tint(Theme.toggle)
             } footer: { Text("When it’s locked, Messages asks again after a minute away, and widgets don’t show what was said. Evening out makes quiet recordings louder. Tone and sounds are the likes of “laughs” and “um”.") }
+            Section { Picker("Mark messages as read", selection: $prefs.reads) { Text("After a moment on screen").tag("look"); Text("As soon as they’re on screen").tag("open"); Text("Only when I say so").tag("hand") }.accessibilityIdentifier("reads") } footer: { Text("Read here is read on your computers too, and in the app a message came from. No read receipt is ever sent.") }
             Section { NavigationLink { NewsView() } label: { Label("What it can do", systemImage: "sparkles") }.accessibilityIdentifier("what"); NavigationLink { CheckView() } label: { Label("Is everything working?", systemImage: "stethoscope") }.accessibilityIdentifier("check") }
             Section {
                 ForEach(computers) { s in
