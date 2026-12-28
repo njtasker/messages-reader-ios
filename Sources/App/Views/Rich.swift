@@ -46,7 +46,7 @@ struct Words: View {
         for r in runs {
             if let e = r.e {
                 if !joined.characters.isEmpty { out = Text("\(out)\(Text(joined))"); joined = AttributedString() }
-                if let i = pictures[e] ?? Media.shared.ready(e, 128) { out = Text("\(out)\(Text(Image(uiImage: Self.fit(i, size * 1.32))).baselineOffset(-size * 0.28))") } else { out = Text("\(out)\(Text(r.t).font(.system(size: size)).foregroundStyle(color.opacity(0.6)))") }
+                if let i = pictures[e] ?? Media.shared.ready(e, 128) { out = Text("\(out)\(Text(Image(uiImage: Self.fit(i, size * (e.hasPrefix("emoji/") ? 1.2 : 1.32)))).baselineOffset(-size * (e.hasPrefix("emoji/") ? 0.22 : 0.28)))") } else { out = Text("\(out)\(Text(r.t).font(.system(size: size)).foregroundStyle(color.opacity(e.hasPrefix("emoji/") ? 1 : 0.6)))") }
             } else { joined += styled(r) }
         }
         if !joined.characters.isEmpty { out = Text("\(out)\(Text(joined))") }
@@ -86,7 +86,7 @@ struct EmojiView: View {
     @State private var ui: UIImage? = nil
     var body: some View {
         if img.isEmpty { Text(e).font(.system(size: size)) } else {
-            Group { if let i = ui ?? Media.shared.ready(img, 128) { Image(uiImage: i).resizable().scaledToFit() } else { Color.clear } }.frame(width: size * 1.15, height: size * 1.15).task { ui = await Media.shared.image(img, 128) }.accessibilityLabel(e)
+            Group { if let i = ui ?? Media.shared.ready(img, 128) { Image(uiImage: i).resizable().scaledToFit() } else if img.hasPrefix("emoji/") { Text(e).font(.system(size: size)).fixedSize() } else { Color.clear } }.frame(width: size * 1.15, height: size * 1.15).task { ui = await Media.shared.image(img, 128) }.accessibilityLabel(e)
         }
     }
 }

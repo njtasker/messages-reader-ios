@@ -70,6 +70,7 @@ import WidgetKit
         }.value
         let had = Set(files.map(\.name)); for n in names where !had.contains(n) { tags[n] = nil }      // to be fetched again
         await Core.shared.tell("setLayout", .str(Prefs.shared.layout))
+        if let m = try? String(contentsOf: emojiFile, encoding: .utf8) { await Core.shared.tell("setEmoji", .str(m)) }
         await Core.shared.setRead(UserDefaults.standard.string(forKey: "read") ?? "{}")
         if !files.isEmpty {
             // what's about to be looked at first: the conversation being opened, then the list from the top
@@ -139,7 +140,7 @@ import WidgetKit
         if Task.isCancelled { throw CancellationError() }
         rev = ok ? j.rev : ""
         last = Date(); UserDefaults.standard.set(last!.timeIntervalSince1970, forKey: "last")
-        if link != .ok { link = .ok; Outbox.shared.pump(); Keeper.shared.look(); for f in seenLate { sayRead(f) } }
+        if link != .ok { link = .ok; Task { await emojiMap() }; Outbox.shared.pump(); Keeper.shared.look(); for f in seenLate { sayRead(f) } }
         return ok
     }
     private func update(_ l: [Entry]) async throws -> Bool {
@@ -163,6 +164,15 @@ import WidgetKit
         }
         if !lost.isEmpty { saveTags() }
         return !missed
+    }
+    /// Which picture draws which emoji, so they look as they do where they were sent (Discord's own, say). Once a month is plenty.
+    private var emojiFile: URL { dir.appendingPathComponent("emoji-map") }
+    @ObservationIgnored private var emojiAsked = false
+    private func emojiMap() async {
+        let d = (try? FileManager.default.attributesOfItem(atPath: emojiFile.path))?[.modificationDate] as? Date
+        guard !emojiAsked, Wire.now.free || d == nil, d.map({ Date().timeIntervalSince($0) > 30 * 86400 }) ?? true else { return }
+        emojiAsked = true; guard let m = try? await Net.shared.get("/emoji/map.json"), let t = String(data: m, encoding: .utf8) else { return }
+        keep(m, emojiFile); await Core.shared.tell("setEmoji", .str(t)); await redraw(); bumpAll()
     }
     private func saveTags() { if let d = try? JSONEncoder().encode(tags) { keep(d, dir.appendingPathComponent("tags")) } }
     private func take(_ files: [(name: String, text: String)], _ lost: [String]) async {

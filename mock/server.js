@@ -103,6 +103,8 @@ http.createServer((q, r) => {
       if (!asks.has(b.id)) { if (b.known) return json({ state: 'unsure', why: 'The computer no longer remembers this one.' }); const s = answer === 'refused' ? 'failed' : b.kind === 'send' ? answer : 'sent'; asks.set(b.id, s); await new Promise((f) => setTimeout(f, 900)); if (s === 'sent') act(b); }
       return json({ state: asks.get(b.id), why: asks.get(b.id) === 'sent' ? '' : 'This is a pretend problem.' });
     }
+    if (p === '/emoji/map.json') { r.writeHead(200, { 'Content-Type': 'application/json' }); return r.end(fs.readFileSync(path.join(__dirname, 'media/emoji-map.json'))); }
+    if (/^\/emoji\/twemoji\/[0-9a-f-]+\.svg$/.test(p) && fs.existsSync(path.join(__dirname, 'media', p.slice(7)))) { r.writeHead(200, { 'Content-Type': 'image/svg+xml' }); return r.end(fs.readFileSync(path.join(__dirname, 'media', p.slice(7)))); }
     if (p === '/data/prefs.json') return json(prefs());
     if (p.startsWith('/data/')) got.push({ f: p.slice(6), small: u.searchParams.get('small') || '', have: q.headers['x-have'] ? 1 : 0 });
     const f = path.join(ROOT, p); if (!p.startsWith('/data/') || p.includes('..') || !fs.existsSync(f)) return json({ error: 'Not found' }, 404);

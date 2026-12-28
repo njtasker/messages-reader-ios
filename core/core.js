@@ -35,7 +35,7 @@ const Core = (function () {
       if (m[4] !== undefined) { run(unent(m[4])); continue; }
       const end = !!m[1], tag = m[2], at = m[3];
       if (tag === 'br') { run('\n'); continue; }
-      if (tag === 'img') { const alt = attr(at, 'alt'), src = attr(at, 'src'); if (/\bcemo\b/.test(at)) run(alt, { e: src.replace(/^data\//, '') }); else run(alt); continue; }
+      if (tag === 'img') { const alt = attr(at, 'alt'), src = attr(at, 'src'); if (/\bcemo\b/.test(at)) run(alt, { e: src.replace(/^data\//, '') }); else if (/\bemo\b/.test(at) && src) run(alt, { e: src.slice(1) }); else run(alt); continue; }
       if (!end) {
         const cls = attr(at, 'class');
         let undo = () => {};
@@ -101,6 +101,8 @@ const Core = (function () {
   function dropDraft(st) { drafts.delete(st); }
   /** After loading: who's who in groups. */
   function ready() { S.convs = [...convs.values()]; D.setPeople(new Map(S.convs.filter((c) => !D.isGroup(c)).map((c) => [stem(c.file).toLowerCase(), c]))); for (const c of S.convs) c._members = null; }
+  /** Which file draws which emoji, for Discord's and Android's. */
+  function setEmoji(json) { try { D.setEmoji(JSON.parse(json)); } catch (_) { D.setEmoji(null); } }
   function setSend(json) { send = JSON.parse(json || 'null'); }
   function setRead(json) { read = JSON.parse(json || '{}'); }
 
@@ -249,12 +251,15 @@ const Core = (function () {
     if (!t || t.length > 40 || !/\p{Extended_Pictographic}/u.test(t) || !jumboRe.test(t)) return false;
     try { return Array.from(new Intl.Segmenter().segment(t)).length <= 3; } catch (_) { return t.length <= 8; }
   }
+  /** An emoji as they see it where it was sent: Discord's own drawing, say. '' = as this phone draws it. */
+  const drawn = (c, p, e) => { const x = /src="\/(emoji\/[^"]+)"/.exec(D.withStyle(D.styleOf(c, p), () => D.emoji(e))); return x ? x[1] : ''; };
   function reactions(c, m) {
-    const g = new Map();
+    const g = new Map(), p = D.platOf(c, m);
     for (const r of m.reactions) g.set(r.emoji, (g.get(r.emoji) || []).concat(r.by));
-    return [...g].map(([e, w]) => { const x = /^<a?:(\w+):(\d+)>$/.exec(e); return { e: x ? ':' + x[1] + ':' : e, id: e, img: x ? 'Emoji/Discord/' + x[2] + (e[1] === 'a' ? '.gif' : '.png') : '', n: w.length, me: w.includes('Me') ? 1 : 0, w: w.map((s) => D.who(c, s)) }; });
+    return [...g].map(([e, w]) => { const x = /^<a?:(\w+):(\d+)>$/.exec(e); return { e: x ? ':' + x[1] + ':' : e, id: e, img: x ? 'Emoji/Discord/' + x[2] + (e[1] === 'a' ? '.gif' : '.png') : drawn(c, p, e), n: w.length, me: w.includes('Me') ? 1 : 0, w: w.map((s) => D.who(c, s)) }; });
   }
-  function message(c, m, first, last) {
+  const message = (c, m, first, last) => D.withStyle(D.styleOf(c, D.platOf(c, m)), () => message1(c, m, first, last));
+  function message1(c, m, first, last) {
     const me = m.sender === 'Me', p = D.platOf(c, m), away = !F.samePlatform(p, F.defaultService(c.meta)), sub = [];
     const o = { k: 'm', id: m.key, i: m.i, me: me ? 1 : 0, s: D.label(c, m.sender), fst: first ? 1 : 0, lst: last ? 1 : 0, p: platOf(p), aw: away ? 1 : 0, tm: D.time(m.time, m.approx) };
     if (first || last) o.a = avatarIn(c, m.sender);
@@ -335,18 +340,18 @@ const Core = (function () {
     const c = named(f), m = c && c.messages[i]; if (!m) return null;
     const w = canReact(c, m), mine = m.reactions.filter((r) => r.by === 'Me').map((r) => r.emoji), inDraft = held(c).filter((x) => x.m === m).map((x) => x.emoji), any = !!way(c);
     return { i, key: m.key, who: D.who(c, m.sender), me: m.sender === 'Me' ? 1 : 0, when: [m.date ? D.day(m.date) : '', D.time(m.time, m.approx)].filter(Boolean).join(', '), plat: D.platOf(c, m), status: m.status || '', ai: m.ai ? 1 : 0, text: D.plain(c, m), words: quote(c, m), to: point(c, m), way: wayOf(c, m) || '',
-      react: w || '', quick: w ? [...new Set(QUICK[w].concat(mine, inDraft))].map((e) => reactionOf(e)) : [], mine, held: inDraft, hasDraft: draftOf(c) ? 1 : 0, reply: m.sender !== 'System' && !m.unsent && !m.scheduled && any ? 1 : 0, comment: m.date ? 1 : 0,
+      react: w || '', quick: w ? [...new Set(QUICK[w].concat(mine, inDraft))].map((e) => reactionOf(e, c, D.platOf(c, m))) : [], mine, held: inDraft, hasDraft: draftOf(c) ? 1 : 0, reply: m.sender !== 'System' && !m.unsent && !m.scheduled && any ? 1 : 0, comment: m.date ? 1 : 0,
       rx: reactions(c, m), links: [...new Set((String(m.text || '').match(/https?:\/\/[^\s<>"]+/g) || []).map((u) => u.replace(/[)\].,!?;:'*_|]+$/, '')))],
       ds: m.attachments.filter((a) => a.description && a.description.text).map((a) => ({ t: a.description.text, by: /claude/i.test(a.description.source) ? 'Described by Claude' : a.description.edited ? 'Your description' : 'Described by AI on your PC' })), was: (m.history || []).slice().reverse().map((v) => ({ t: v.text, by: v.when || '' })), cm: notesOf(m) };
   }
-  const reactionOf = (e) => { const x = /^<(a?):(\w+):(\d+)>$/.exec(e); return { id: e, e: x ? ':' + x[2] + ':' : e, img: x ? 'Emoji/Discord/' + x[3] + (x[1] ? '.gif' : '.png') : '' }; };
+  const reactionOf = (e, c, p) => { const x = /^<(a?):(\w+):(\d+)>$/.exec(e); return { id: e, e: x ? ':' + x[2] + ':' : e, img: x ? 'Emoji/Discord/' + x[3] + (x[1] ? '.gif' : '.png') : c ? drawn(c, p, e) : '' }; };
   function emojis(f, i) {
     const c = get(f), m = c && c.messages[i]; if (!m) return { mine: [], theirs: [] }; const w = canReact(c, m), own = (e) => /^<a?:\w+:\d+>$/.test(e), n = new Map(), theirs = [];
     const lk = (x, k) => { for (const y of x.messages.slice(-1500)) for (const r of y.reactions) if (r.by === 'Me') n.set(r.emoji, (n.get(r.emoji) || 0) + k); };
     for (const x of S.convs) lk(x, x === c ? 3 : 1);
     const mine = [...n].sort((a, b) => b[1] - a[1]).map((x) => x[0]).filter((e) => w === 'discord' || !own(e));
     if (w === 'discord') for (const x of c.messages.slice(-800)) for (const e of [...(String(x.text || '').match(/<a?:\w{1,40}:\d{5,25}>/g) || []), ...x.reactions.map((r) => r.emoji).filter(own)]) if (!theirs.includes(e) && !mine.includes(e)) theirs.push(e);
-    return { mine: mine.slice(0, 24).map(reactionOf), theirs: theirs.slice(-40).reverse().map(reactionOf) };
+    const p = D.platOf(c, m), as = (e) => reactionOf(e, c, p); return { mine: mine.slice(0, 24).map(as), theirs: theirs.slice(-40).reverse().map(as) };
   }
   /** The first emoji in what was typed, as it's written in the files. */
   function oneEmoji(t) { let l; try { l = [...new Intl.Segmenter().segment(t)].map((x) => x.segment); } catch (_) { l = Array.from(t); } const g = l.find((x) => /\p{Extended_Pictographic}|\p{RI}\p{RI}|\u20e3/u.test(x)); return g ? F.canonEmoji(g) : ''; }
@@ -358,7 +363,7 @@ const Core = (function () {
     const rs = (reacts || []).map((r) => ({ emoji: r.emoji, m: c.messages[r.i] })).filter((r) => r.m), only = !texts.length, online = isOnl(c), cost = !only && !!(WAYS[w] || {}).cost && prefs.avoidSms !== false;
     const max = (WAYS[w] || {}).max, long = texts.some((t) => (max && t.length > max) || unescape(encodeURIComponent(t)).length > 12000);
     const flags = online ? (only ? [] : onlFlags(texts)).concat(onlRxFlags(rs.map((r) => ({ emoji: r.emoji, text: D.plain(c, r.m), theirs: r.m.sender !== 'Me' })), only, only && onlAsked(c))) : [], lead = only ? ONL_ASK_RX : ONL_ASK;
-    return { online: online ? 1 : 0, cost: cost ? 1 : 0, long: long ? 'That’s longer than ' + WAYS[w].label + ' allows' : '', wait: Math.max(online ? onlWait(texts, c.meta) : 0, cost ? 10 : 0), lead: online ? lead[Math.floor(Math.random() * lead.length)] : '', flags, short: convShort(c), texts, reacts: rs.map((r) => Object.assign(reactionOf(r.emoji), { who: D.who(c, r.m.sender), words: quote(c, r.m) })) };
+    return { online: online ? 1 : 0, cost: cost ? 1 : 0, long: long ? 'That’s longer than ' + WAYS[w].label + ' allows' : '', wait: Math.max(online ? onlWait(texts, c.meta) : 0, cost ? 10 : 0), lead: online ? lead[Math.floor(Math.random() * lead.length)] : '', flags, short: convShort(c), texts, reacts: rs.map((r) => Object.assign(reactionOf(r.emoji, c, D.platOf(c, r.m)), { who: D.who(c, r.m.sender), words: quote(c, r.m) })) };
   }
   /** Which of these (sent from here) have arrived in the conversation. mine: [{ id, app, text, md, reply, n0, at, state, ended, lost }] → ids to take away */
   function settle(f, mine) {
@@ -373,7 +378,7 @@ const Core = (function () {
     return gone;
   }
   /** How something on its way is drawn. */
-  function pending(f, text, md, app) { const c = get(f); if (!c) return null; const p = WAYS[app].plat; return { b: blocksOf(D.rich(c, md ? Markup.toDiscord(text) : text, md || app === 'discord' ? 'Discord' : '')), j: jumbo(text) ? 1 : 0, p: platOf(p), l: WAYS[app].label, a: avatarIn(c, 'Me'), s: D.label(c, 'Me') }; }
+  function pending(f, text, md, app) { const c = get(f); if (!c) return null; const p = WAYS[app].plat; return { b: D.withStyle(D.styleOf(c, p), () => blocksOf(D.rich(c, md ? Markup.toDiscord(text) : text, md || app === 'discord' ? 'Discord' : ''))), j: jumbo(text) ? 1 : 0, p: platOf(p), l: WAYS[app].label, a: avatarIn(c, 'Me'), s: D.label(c, 'Me') }; }
 
   /* ------------------------------------------------------------ search */
   const hay = (c) => c._hay || (c._hay = c.messages.map((m) => [D.plain(c, m), ...m.attachments.map((a) => [/^[\d:.]+$/.test(a.desc || '') ? '' : a.desc, said(a.transcript).replace(/[\[\]{}]/g, ''), a.description && a.description.text].filter(Boolean).join(' ')), m.summary ? m.summary.text : ''].filter(Boolean).join(' · ').replace(/\s+/g, ' ').normalize('NFC')));
@@ -540,7 +545,7 @@ const Core = (function () {
     const c = get(f), x = c && draftOf(c); if (!x) return null; const d = x.d, disc = /^discord$/i.test(d.meta.platform || '');
     const p = String(d.meta.platform || '').toLowerCase(), now = way(c, picked), w = Object.keys(WAYS).find((k) => k === p), use = w && w !== now && w !== 'sms' && send && send[w] ? w : now;
     const one = (y) => ({ id: y.id, by: by(y.author), at: y.date ? D.day(y.date) + (y.time ? ' ' + D.time(y.time) : '') : '', t: y.text });
-    const draw = (t) => (isMd(d) || disc ? blocksOf(D.rich(c, draftText(d, t), disc ? 'Discord' : '')) : text(t));
+    const draw = (t) => D.withStyle(D.styleOf(c, d.meta.platform || ''), () => (isMd(d) || disc ? blocksOf(D.rich(c, draftText(d, t), disc ? 'Discord' : '')) : text(t)));
     const free = (t) => !isMd(d) || Markup.escape(Markup.toPlain(t)) === t;
     return { n: x.v.n, by: x.v.author || '', at: x.v.date ? D.day(x.v.date) + ' ' + D.time(x.v.time) : '', note: x.v.note || '', plat: d.meta.platform || '', way: use || '', wayL: use ? WAYS[use].label : '', md: isMd(d) ? 1 : 0,
       msgs: x.v.messages.map((t, i) => ({ raw: t, t: draftText(d, t), edit: isMd(d) && free(t) ? Markup.toPlain(t) : t, free: free(t) ? 1 : 0, b: draw(t), re: (x.v.replies || [])[i] || '', reQ: ((Drafts.parseRef((x.v.replies || [])[i]) || {}).quote) || '' })),
@@ -570,7 +575,7 @@ const Core = (function () {
   }
   const people = () => S.convs.filter((c) => c.messages.length && !hidden(c)).sort(newest).map((c) => ({ f: c.file, n: D.nameOf(c), a: avatarOf(c), w: way(c) ? 1 : 0, k: [c.meta.nickname, c.meta.first_name, c.meta.surname].filter(Boolean).join(' ') }));
 
-  const api = { setPrefs, setLayout, look, load, drop, loadDraft, dropDraft, ready, setSend, setRead, list, seen, tidyRead, replyMenu, mark, hide, open, newAt, rows, shown, onDate, days, info, emojis, oneEmoji, review, settle, pending, search, find, filters, copy, details, pics, links, files, media, activity, draft, excerpt, escapeMd, ref, widget, people };
+  const api = { setPrefs, setLayout, look, load, drop, loadDraft, dropDraft, ready, setSend, setRead, setEmoji, list, seen, tidyRead, replyMenu, mark, hide, open, newAt, rows, shown, onDate, days, info, emojis, oneEmoji, review, settle, pending, search, find, filters, copy, details, pics, links, files, media, activity, draft, excerpt, escapeMd, ref, widget, people };
   /** The one way in for Swift: a name and its arguments as JSON. → JSON */
   function call(name, args) { const r = api[name].apply(null, args ? JSON.parse(args) : []); return r === undefined ? 'null' : JSON.stringify(r); }
   return Object.assign({ call, blocksOf }, api);

@@ -9,4 +9,5 @@ network (and, to show previews of links in messages, to the pages they lead to: 
 - `Tests/`: drives the app on a simulated iPhone
 
 `node core/test-core.js` checks the core. `node mock/server.js` starts the pretend computer (the code is 1234 5678).
+The emoji in `mock/media/twemoji` are [Twemoji](https://github.com/jdecked/twemoji) (CC-BY 4.0, Twitter, Inc and other contributors).
 GitHub's Macs build the app and run the tests (started by hand); the app file is under Releases.

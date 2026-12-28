@@ -28,6 +28,8 @@ final class Net: @unchecked Sendable {
     /// A value in an address: "+" would arrive as a space.
     static func value(_ v: String) -> String { v.addingPercentEncoding(withAllowedCharacters: plain) ?? "" }
     static func path(_ name: String) -> String { "/" + name.split(separator: "/", omittingEmptySubsequences: false).map { $0.addingPercentEncoding(withAllowedCharacters: plain) ?? "" }.joined(separator: "/") }
+    /// Where something is on the computer: emoji are part of the program there, everything else is in the archive.
+    static func at(_ name: String) -> String { name.hasPrefix("emoji/") ? name : "data/" + name }
     func url(_ path: String) -> URL? { server.flatMap { URL(string: path, relativeTo: $0.url)?.absoluteURL } }
 
     func request(_ path: String, _ timeout: TimeInterval) throws -> URLRequest {
@@ -70,7 +72,7 @@ final class Net: @unchecked Sendable {
     /// A photo, recording or video, straight to a file. small: no more than this many pixels each way, if it's a picture the computer can make smaller.
     func download(_ name: String, small: Int? = nil) async throws -> URL {
         do {
-            let r = try request(Self.path("data/" + name) + (small.map { "?small=\($0)" } ?? ""), 120)
+            let r = try request(Self.path(Self.at(name)) + (small.map { "?small=\($0)" } ?? ""), 120)
             let (u, x) = try await session.download(for: r, delegate: Meter.shared)
             guard (x as? HTTPURLResponse)?.statusCode == 200 else { throw NetError.said("It isn’t on your computer yet.") }
             return u

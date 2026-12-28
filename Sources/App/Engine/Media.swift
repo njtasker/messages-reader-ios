@@ -69,6 +69,7 @@ actor Media {
     }
     /// May this come by itself now? On Wi-Fi anything may; otherwise what you've chosen, and what's too small to matter.
     nonisolated static func may(_ name: String) async -> Bool {
+        if name.hasPrefix("emoji/") { return true }      // (a few hundred bytes)
         if await Wire.known().free { return true }
         let how = UserDefaults.standard.string(forKey: "mobile") ?? "small"; if how == "all" { return true }
         return (Keeper.size(real(name)) ?? .max) <= (how == "tap" ? 60_000 : 200_000)
@@ -97,6 +98,7 @@ actor Media {
     /// Not here, and it doesn't come by itself now: tapping it fetches it. (Its size, if it's known.)
     nonisolated func held(_ name: String) async -> Bool { if kept(name) != nil { return false }; return await !Self.may(name) }
     private static func small(_ u: URL, _ side: CGFloat) -> UIImage? {
+        if u.pathExtension == "svg" { return (try? Data(contentsOf: u)).flatMap { EmojiSVG.image($0, min(side, 256)) } }
         guard let s = CGImageSourceCreateWithURL(u as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
         let o: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: side]
         return CGImageSourceCreateThumbnailAtIndex(s, 0, o as CFDictionary).map { UIImage(cgImage: $0) }
