@@ -42,6 +42,7 @@ struct MessagesShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(intent: WhosWaiting(), phrases: ["Who’s waiting in \(.applicationName)"], shortTitle: "Who’s waiting", systemImageName: "clock.badge.exclamationmark")
         AppShortcut(intent: OpenChat(), phrases: ["Open \(\.$target) in \(.applicationName)"], shortTitle: "Open a conversation", systemImageName: "bubble.left")
+        AppShortcut(intent: AskClaude(), phrases: ["Ask Claude in \(.applicationName)"], shortTitle: "Ask Claude", systemImageName: "sparkles")
         AppShortcut(intent: KeepLater(), phrases: ["Keep something for later in \(.applicationName)", "Something for \(\.$who) later in \(.applicationName)"], shortTitle: "Keep for later", systemImageName: "lightbulb")
     }
 }

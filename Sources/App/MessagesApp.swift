@@ -13,7 +13,7 @@ import LocalAuthentication
             RootView().tint(Theme.accent)
                 .background { Raised(on: prefs.grey, style: scheme) }
                 .task { Trouble.shared.begin(); await store.start(); await Signed.warn() }
-                .onOpenURL { u in if u.host() == "c", let f = u.path(percentEncoded: true).dropFirst().removingPercentEncoding, !f.isEmpty { store.open(f) } }
+                .onOpenURL { u in if u.host() == "ask" { AskClaude.go("") }; if u.host() == "c", let f = u.path(percentEncoded: true).dropFirst().removingPercentEncoding, !f.isEmpty { store.open(f) } }
         }
         .onChange(of: scene) { _, s in
             switch s {

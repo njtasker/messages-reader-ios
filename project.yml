@@ -10,7 +10,7 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     SWIFT_STRICT_CONCURRENCY: minimal
-    MARKETING_VERSION: "1.6.0"
+    MARKETING_VERSION: "1.7.0"
     CURRENT_PROJECT_VERSION: "1"
     TARGETED_DEVICE_FAMILY: "1"
     ENABLE_USER_SCRIPT_SANDBOXING: YES
@@ -25,6 +25,7 @@ targets:
     sources:
       - Sources/App
       - Sources/Shared
+      - Sources/Both
       - path: Resources
       - path: core
         type: folder
@@ -61,7 +62,7 @@ targets:
   MessagesWidgets:
     type: app-extension
     platform: iOS
-    sources: [Sources/Widgets, Sources/Shared]
+    sources: [Sources/Widgets, Sources/Shared, Sources/Both]
     info:
       path: Generated/Widgets-Info.plist
       properties:

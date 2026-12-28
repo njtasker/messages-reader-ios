@@ -4,19 +4,23 @@ import SwiftUI
 struct DraftView: View {
     let m: ThreadModel
     @State private var d: Draft? = nil
-    @State private var edit: [String]? = nil
+    @State private var edit: [Line]? = nil
+    @State private var aside: [Aside] = []
     /// The version being changed: another can arrive while you write.
     @State private var base: Draft? = nil
     @State private var older = false
     @State private var changes = false
     @State private var say = ""
     @State private var to: Int? = nil
+    /// The message a comment is about.
+    @State private var about: Int? = nil
+    @State private var ending = false
     @State private var busy = false
     @State private var dropping = false
     @FocusState private var on: Bool
-    private var changed: Bool { edit != nil && edit != base?.msgs.map(\.edit) }
+    private var changed: Bool { guard let l = edit, let b = base else { return false }; return !aside.isEmpty || l.count != b.msgs.count || zip(l, b.msgs.enumerated()).contains { $0.t != $1.element.edit || $0.m != $1.offset } }
     var body: some View {
-        ScrollView {
+        ScrollViewReader { page in ScrollView {
             if let d {
                 VStack(alignment: .leading, spacing: 18) {
                     HStack(alignment: .top) {
@@ -24,21 +28,33 @@ struct DraftView: View {
                         if edit == nil, !d.ch.isEmpty { Toggle("Changes", isOn: $changes.animation(.snappy(duration: 0.2))).toggleStyle(.button).buttonBorderShape(.capsule).font(.subheadline.weight(.semibold)).tint(Theme.accent).accessibilityIdentifier("draft-changes") }
                     }
                     if edit != nil { editor(d) } else if changes, !d.ch.isEmpty { compared(d) } else { body(d) }
+                    ideas(d)
                     if edit == nil {
-                        if !d.ideas.isEmpty { head("Ideas"); ForEach(d.ideas) { i in note(i) { UIPasteboard.general.string = i.t; Store.shared.say("Copied") } } }
-                        head("Comments"); ForEach(d.threads, id: \.self) { t in VStack(alignment: .leading, spacing: 8) { note(t.root); ForEach(t.re) { note($0).padding(.leading, 18) }; Button("Answer") { to = t.root.id; on = true }.font(.subheadline.weight(.semibold)) } }
-                        commenter(d)
+                        head("Comments"); ForEach(d.threads.filter { $0.done == 0 && ($0.k < 0 || changes && !d.ch.isEmpty) }) { thread($0) }
+                        commenter(d).padding(.bottom, on ? 14 : 0).id("say")
+                        let done = d.threads.filter { $0.done == 1 }
+                        if !done.isEmpty { DisclosureGroup("Done · \(done.count)") { VStack(alignment: .leading, spacing: 16) { ForEach(done) { thread($0) } }.padding(.top, 12) }.font(.subheadline.weight(.semibold)).tint(Theme.text) }
                         if !d.older.isEmpty { DisclosureGroup("Earlier versions · \(d.older.count)", isExpanded: $older) { VStack(alignment: .leading, spacing: 16) { ForEach(d.older, id: \.self) { v in VStack(alignment: .leading, spacing: 6) { Text(["Version \(v.n)", v.by, v.at].filter { !$0.isEmpty }.joined(separator: " · ")).font(.footnote.weight(.semibold)).foregroundStyle(Theme.dim); if !v.note.isEmpty { Text(v.note).font(.footnote).foregroundStyle(Theme.dim) }; ForEach(Array(v.t.enumerated()), id: \.offset) { Text($0.element).textSelection(.enabled).padding(12).frame(maxWidth: .infinity, alignment: .leading).background(Theme.card, in: .rect(cornerRadius: 14)) } } } }.padding(.top, 12) }.font(.subheadline.weight(.semibold)).tint(Theme.text) }
                     }
                 }.padding(18)
             }
         }
+        .onChange(of: on) { if on { Task { try? await Task.sleep(for: .milliseconds(420)); withAnimation(.snappy(duration: 0.25)) { page.scrollTo("say", anchor: .bottom) } } } }
+        }
         .scrollDismissesKeyboard(.interactively)
         .safeAreaBar(edge: .bottom) { if let d, edit == nil, !on { foot(d) } }.scrollEdgeEffectStyle(.hard, for: .bottom)
-        .toolbar { if edit == nil { ToolbarItem(placement: .topBarTrailing) { Button("Ask Claude", systemImage: "sparkles") { m.sheet = .claude }.accessibilityIdentifier("draft-ask") } } }
+        .toolbar { if edit == nil {
+            ToolbarItem(placement: .topBarTrailing) { Button("Ask Claude", systemImage: "sparkles") { m.sheet = .claude }.accessibilityIdentifier("draft-ask") }
+            if let d, !d.msgs.isEmpty { ToolbarItem(placement: .topBarTrailing) { Menu("More", systemImage: "ellipsis") {
+                Button("Copy all of it", systemImage: "doc.on.doc") { UIPasteboard.general.string = d.msgs.map(\.t).joined(separator: "\n\n"); Store.shared.say("Copied") }
+                if Store.shared.sync.drafts, !Timed.shared.of(m.file).contains(where: { $0.steps != nil }) { Button("Discard this draft…", systemImage: "trash", role: .destructive) { ending = true } }
+            }.accessibilityIdentifier("draft-menu")
+                .confirmationDialog("Discard this draft?", isPresented: $ending, titleVisibility: .visible) { Button("Discard the draft", role: .destructive) { discard(d) } } message: { Text("Every version is kept on your computer, and its ideas stay for the next one.") } } }
+        } }
+
         .bar("Draft", written: changed || !say.blank)
         .task(id: Store.shared.tick(m.file)) { let x: Draft? = await Core.shared.ask("draft", .str(m.file), .str(m.info?.way ?? "")); if let x { d = x } else if d != nil { m.sheet = nil } }
-        .confirmationDialog("Discard your changes?", isPresented: $dropping, titleVisibility: .visible) { Button("Discard", role: .destructive) { edit = nil } }
+        .confirmationDialog("Discard your changes?", isPresented: $dropping, titleVisibility: .visible) { Button("Discard", role: .destructive) { edit = nil; aside = [] } }
     }
     /// A version of it that waits to be sent, or how to send it.
     private func foot(_ d: Draft) -> some View {
@@ -46,7 +62,7 @@ struct DraftView: View {
         return VStack(spacing: 10) {
             ForEach(waits) { x in TimedRow(x: x, title: x.draft == d.n ? "This draft" : "Version \(x.draft), not this one", inDraft: true) { m.timed(x, $0) } }
             HStack(spacing: 10) {
-                Button { base = d; edit = d.msgs.map(\.edit) } label: { Text("Edit").font(.headline).frame(minWidth: 52, maxWidth: this ? .infinity : nil, minHeight: 34) }.buttonStyle(.glass).disabled(d.msgs.isEmpty).accessibilityIdentifier("draft-edit")
+                Button { begin(d) } label: { Text("Edit").font(.headline).frame(minWidth: 52, maxWidth: this ? .infinity : nil, minHeight: 34) }.buttonStyle(.glass).disabled(d.msgs.isEmpty).accessibilityIdentifier("draft-edit")
                 if !this {
                     BigButton(t: d.wayL.isEmpty ? "Can’t send now" : "Send by " + d.wayL) { Task { await m.sendDraft(d) } }.disabled((d.wayL.isEmpty && !d.msgs.isEmpty) || (d.msgs.isEmpty && !d.reacts.contains { $0.can == 1 && $0.done == 0 })).accessibilityIdentifier("draft-send")
                     if Timed.shared.can, !d.wayL.isEmpty, !d.msgs.isEmpty { Button { m.sheet = .whenDraft(d) } label: { Image(systemName: "clock").font(.headline).frame(width: 22, height: 34) }.buttonStyle(.glass).buttonBorderShape(.circle).accessibilityLabel("Send later").accessibilityIdentifier("draft-later") }
@@ -78,41 +94,138 @@ struct DraftView: View {
     @ViewBuilder private func body(_ d: Draft) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(d.reacts, id: \.self) { r in HStack(spacing: 10) { EmojiView(e: r.e, img: r.img, size: 26); Text("\(Text(r.who).fontWeight(.semibold)) \(r.words)").lineLimit(2); Spacer(minLength: 0); if r.done == 1 { Text("Done") } else if r.can == 0 { Text("Can’t go from here") } }.font(.subheadline).foregroundStyle(Theme.dim).padding(12).background(Theme.card, in: .rect(cornerRadius: 14)) }
-            ForEach(Array(d.msgs.enumerated()), id: \.offset) { _, x in VStack(alignment: .leading, spacing: 6) { if !x.reQ.isEmpty { Label(x.reQ, systemImage: "arrowshape.turn.up.left.fill").font(.footnote).foregroundStyle(Theme.dim).lineLimit(1) }; RichView(blocks: x.b, size: Prefs.shared.size, color: Theme.text, shown: .constant(true)) }.padding(.horizontal, 14).padding(.vertical, 11).frame(maxWidth: .infinity, alignment: .leading).background(Theme.accent.opacity(0.12), in: .rect(cornerRadius: 18)).contextMenu { Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = x.t } } }
+            ForEach(Array(d.msgs.enumerated()), id: \.offset) { i, x in
+                VStack(alignment: .leading, spacing: 6) { if !x.reQ.isEmpty { Label(x.reQ, systemImage: "arrowshape.turn.up.left.fill").font(.footnote).foregroundStyle(Theme.dim).lineLimit(1) }; RichView(blocks: x.b, size: Prefs.shared.size, color: Theme.text, shown: .constant(true)) }.padding(.horizontal, 14).padding(.vertical, 11).frame(maxWidth: .infinity, alignment: .leading).background(Theme.accent.opacity(0.12), in: .rect(cornerRadius: 18)).contextMenu { if Store.shared.sync.drafts { Button("Comment on it", systemImage: "text.bubble") { to = nil; about = i; on = true } }; Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = x.t } }.accessibilityElement(children: .combine).accessibilityIdentifier("draft-msg-\(i)")
+                ForEach(d.threads.filter { $0.k == i && $0.done == 0 }) { thread($0).padding(.leading, 18).padding(.bottom, 4) }
+            }
         }
     }
+    /// A comment with its answers, and what to do with it.
+    private func thread(_ t: DraftThread) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if !t.about.isEmpty { Text(t.about).font(.footnote).foregroundStyle(Theme.dim).lineLimit(2) }
+            note(t.root); ForEach(t.re) { note($0).padding(.leading, 18) }
+            HStack(spacing: 20) {
+                if t.done == 0 { Button("Answer") { to = t.root.id; about = nil; on = true }.accessibilityIdentifier("answer-\(t.id)") }
+                if Store.shared.sync.drafts { Button(t.done == 1 ? "Open it again" : "Done") { settle(t) }.accessibilityIdentifier("done-\(t.id)") }
+            }.font(.subheadline.weight(.semibold))
+        }
+    }
+    /// (The words go too: Messages Phone wants some with everything about a draft.)
+    private func settle(_ t: DraftThread) {
+        let now = t.done == 0, set = { (v: Bool) in withAnimation(.snappy(duration: 0.25)) { if let k = d?.threads.firstIndex(where: { $0.id == t.id }) { d!.threads[k].done = v ? 1 : 0 } } }
+        set(now); Buzz.tap(); Task { if await !Saver.go("draft", m.file, ["resolve": .obj(["id": .num(Double(t.id)), "on": .bool(now)]), "text": .str(t.root.t)], done: "") { set(!now) } }
+    }
+    private func discard(_ d: Draft) { Task { if await Saver.go("draft", m.file, ["discard": .obj(["n": .num(Double(d.n))]), "text": .str(d.msgs.first?.t ?? "-")], done: "Draft discarded") { m.sheet = nil } } }
+    /* ---- a new version */
+    /// A message of the version being written: what it says, and where it's from.
+    private struct Line: Identifiable, Equatable {
+        let id = UUID(); var t = ""; var m: Int? = nil; var idea: DraftIdea? = nil
+        /// What it said, to keep its formatting if it's left alone.
+        var was = "", keep = "", free = 1, re = "", reQ = ""
+        init() {}
+        init(_ x: DraftMsg, _ i: Int) { t = x.edit; m = i; was = x.edit; keep = x.keep; free = x.free; re = x.re; reQ = x.reQ }
+        init(_ x: DraftIdea) { t = x.edit; idea = x; was = x.edit; keep = x.keep; free = x.free; re = x.re; reQ = x.reQ }
+    }
+    /// A message put with the ideas; instead: the one that took its place.
+    private struct Aside: Identifiable, Equatable { var line: Line, instead: UUID? = nil; var id: UUID { line.id } }
+    private func begin(_ d: Draft) { base = d; aside = []; edit = d.msgs.enumerated().map { Line($0.element, $0.offset) } }
+    /// An idea becomes a message: at the end, or in place of the one it's an alternative to.
+    private func use(_ i: DraftIdea, in d: Draft, instead: Bool) {
+        if edit == nil { begin(d) }
+        var x = Line(i)
+        withAnimation(.snappy(duration: 0.25)) {
+            if instead, let k = edit?.firstIndex(where: { $0.m == i.k }), let old = edit?[k] { if x.re.isEmpty { x.re = old.re; x.reQ = old.reQ }; edit![k] = x; aside.append(Aside(line: old, instead: x.id)) } else { edit?.append(x) }
+        }
+        Buzz.tap()
+    }
+    /// Out of the draft: an idea goes back to the ideas (and what it replaced comes back), a message joins them if you want to keep it.
+    private func out(_ x: Line, keep: Bool) {
+        withAnimation(.snappy(duration: 0.25)) {
+            guard let k = edit?.firstIndex(where: { $0.id == x.id }) else { return }
+            if x.idea != nil, let j = aside.firstIndex(where: { $0.instead == x.id }) { edit![k] = aside.remove(at: j).line } else { edit!.remove(at: k); if keep { aside.append(Aside(line: x)) } }
+        }
+    }
+    private func back(_ a: Aside) { withAnimation(.snappy(duration: 0.25)) { aside.removeAll { $0.id == a.id }; edit?.append(a.line) } }
+    private func move(_ x: Line, _ by: Int) { guard let k = edit?.firstIndex(where: { $0.id == x.id }), edit!.indices.contains(k + by) else { return }; withAnimation(.snappy(duration: 0.25)) { edit!.swapAt(k, k + by) } }
     private func editor(_ d: Draft) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ForEach(edit!.indices, id: \.self) { i in TextField("Message", text: Binding { edit.map { i < $0.count ? $0[i] : "" } ?? "" } set: { if edit != nil, i < edit!.count { edit![i] = $0 } }, axis: .vertical).font(.system(size: Prefs.shared.size)).padding(14).background(Theme.card, in: .rect(cornerRadius: 18)).accessibilityIdentifier("draft-\(i)") }
+        let l = edit ?? []
+        return VStack(alignment: .leading, spacing: 12) {
+            ForEach(Array(l.enumerated()), id: \.element.id) { i, x in
+                VStack(alignment: .leading, spacing: 5) {
+                    if !x.reQ.isEmpty { Label(x.reQ, systemImage: "arrowshape.turn.up.left.fill").font(.footnote).foregroundStyle(Theme.dim).lineLimit(1) }
+                    HStack(alignment: .top, spacing: 6) {
+                        TextField("Message", text: Binding { edit?.first { $0.id == x.id }?.t ?? "" } set: { t in if let k = edit?.firstIndex(where: { $0.id == x.id }) { edit![k].t = t } }, axis: .vertical).font(.system(size: Prefs.shared.size)).accessibilityIdentifier("draft-\(i)")
+                        Menu {
+                            if i > 0 { Button("Move up", systemImage: "arrow.up") { move(x, -1) } }
+                            if i < l.count - 1 { Button("Move down", systemImage: "arrow.down") { move(x, 1) } }
+                            if l.count > 1 || aside.contains(where: { $0.instead == x.id }) {
+                                if x.idea != nil { Button("Back to the ideas", systemImage: "lightbulb") { out(x, keep: false) } }
+                                else { if x.m != nil { Button("Put with the ideas", systemImage: "lightbulb") { out(x, keep: true) } }; Button("Take it out", systemImage: "trash", role: .destructive) { out(x, keep: false) } }
+                            }
+                        } label: { Image(systemName: "ellipsis").foregroundStyle(Theme.dim).frame(width: 32, height: 26).contentShape(.rect) }.accessibilityLabel("Message \(i + 1)").accessibilityIdentifier("draft-more-\(i)")
+                    }
+                }.padding(.leading, 14).padding(.trailing, 6).padding(.vertical, 13).background(Theme.card, in: .rect(cornerRadius: 18))
+            }
             if let b = base, b.n != d.n { Label("Version \(d.n) arrived while you were writing. Yours will be saved after it; both are kept.", systemImage: "info.circle").font(.footnote).foregroundStyle(Theme.dim) }
-            Button("Another message", systemImage: "plus") { edit!.append("") }.font(.subheadline.weight(.semibold))
-            BigButton(t: "Save as a new version", busy: busy) { save(base ?? d) }.disabled(edit!.allSatisfy { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }).accessibilityIdentifier("draft-save")
+            Button("Another message", systemImage: "plus") { edit!.append(Line()) }.font(.subheadline.weight(.semibold))
+            BigButton(t: "Save as a new version", busy: busy) { save(base ?? d) }.disabled(!changed || l.allSatisfy { $0.t.blank }).accessibilityIdentifier("draft-save")
             Button { if changed { dropping = true } else { edit = nil } } label: { Text("Cancel").frame(maxWidth: .infinity, minHeight: 30) }.buttonStyle(.glass)
         }
     }
     private func save(_ d: Draft) {
-        let l = edit ?? []; busy = true
+        let l = edit ?? [], gone = aside; busy = true
         Task {
-            var out: [JSONValue] = [], re: [JSONValue] = []
-            for (i, t) in l.enumerated() where !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                let was = i < d.msgs.count ? d.msgs[i] : nil
+            var out: [JSONValue] = [], re: [JSONValue] = [], used: [JSONValue] = [], place: [UUID: Int] = [:]
+            for x in l where !x.t.blank {
+                place[x.id] = out.count
+                if let i = x.idea { used.append(.obj(["id": .num(Double(i.id)), "was": .str(i.was), "m": .num(Double(out.count))])) }
                 // unchanged ones keep their formatting exactly; plain ones are made safe for the draft's own
-                if let was, was.edit == t { out.append(.str(was.raw)) } else if was?.free == 0 { out.append(.str(t)) } else { out.append(.str(await Core.shared.ask("escapeMd", .str(t)) ?? t)) }
-                re.append(was.flatMap { $0.re.isEmpty ? nil : .str($0.re) } ?? .null)
+                if x.m != nil || x.idea != nil, x.was == x.t { out.append(.str(x.keep)) } else if x.free == 0 { out.append(.str(x.t)) } else { out.append(.str(await Core.shared.ask("escapeMd", .str(x.t)) ?? x.t)) }
+                re.append(x.re.isEmpty ? .null : .str(x.re))
             }
-            if await Saver.go("draft", m.file, ["messages": .arr(out), "md": .bool(true), "replies": .arr(re)], done: "Saved as a new version") { edit = nil }
+            let away: [JSONValue] = gone.compactMap { a in a.line.m.map { .obj(["m": .num(Double($0)), "instead": a.instead.flatMap { place[$0] }.map { .num(Double($0)) } ?? .null]) } }
+            if await Saver.go("draft", m.file, ["messages": .arr(out), "md": .bool(true), "replies": .arr(re), "from": .num(Double(d.n)), "used": .arr(used), "aside": .arr(away)], done: "Saved as a new version") { edit = nil; aside = [] }
             busy = false
         }
     }
-    private func note(_ n: DraftNote, copy: (() -> Void)? = nil) -> some View {
-        VStack(alignment: .leading, spacing: 3) { Text([n.by, n.at].filter { !$0.isEmpty }.joined(separator: " · ")).font(.caption.weight(.semibold)).foregroundStyle(Theme.dim); Text(n.t).textSelection(.enabled) }.padding(12).frame(maxWidth: .infinity, alignment: .leading).background(Theme.note, in: .rect(cornerRadius: 14)).contextMenu { if let copy { Button("Copy", systemImage: "doc.on.doc", action: copy) } }
+    /* ---- ideas */
+    @ViewBuilder private func ideas(_ d: Draft) -> some View {
+        let l = d.ideas.filter { i in !(edit ?? []).contains { $0.idea?.id == i.id } }
+        if !l.isEmpty || (edit != nil && !aside.isEmpty) {
+            head("Ideas")
+            if edit != nil { ForEach(aside) { a in card("From this draft", a.line.t) { Button("Put it back", systemImage: "arrow.up") { back(a) } } } }
+            ForEach(l) { i in
+                let now = edit.map { $0.contains { $0.m == i.k } } ?? (i.k >= 0)
+                card([i.by, i.at].filter { !$0.isEmpty }.joined(separator: " · "), i.t, i.k >= 0 && now ? "Instead of “" + ((base ?? d).msgs.indices.contains(i.k) ? (base ?? d).msgs[i.k].w : "") + "”" : "") {
+                    if i.k >= 0, now { Button("Use it instead", systemImage: "arrow.left.arrow.right") { use(i, in: d, instead: true) } }
+                    Button("Add to the draft", systemImage: "plus") { use(i, in: d, instead: false) }
+                    Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = i.t; Store.shared.say("Copied") }
+                    if edit == nil, Store.shared.sync.fixes { Button("Put it away", systemImage: "archivebox") { away(i) } }
+                }.accessibilityIdentifier("draft-idea-\(i.id)")
+            }
+        }
+    }
+    private func away(_ i: DraftIdea) { let was = d; d?.ideas.removeAll { $0.id == i.id }; Task { if await !Saver.go("draft", m.file, ["idea": .obj(["done": .num(Double(i.id)), "was": .str(i.was)]), "text": .str(i.was)], done: "Put away") { d = was } } }
+    /// Tapping it says what it can do.
+    private func card<L: View>(_ top: String, _ t: String, _ under: String = "", @ViewBuilder _ menu: @escaping () -> L) -> some View {
+        Menu(content: menu) {
+            HStack(alignment: .top, spacing: 8) {
+                VStack(alignment: .leading, spacing: 3) { Text(top).font(.caption.weight(.semibold)).foregroundStyle(Theme.dim); Text(t).foregroundStyle(Theme.text); if !under.isEmpty { Text(under).font(.caption).foregroundStyle(Theme.dim).lineLimit(1) } }.multilineTextAlignment(.leading)
+                Spacer(minLength: 0); Image(systemName: "ellipsis").foregroundStyle(Theme.dim).padding(.top, 3)
+            }.padding(12).frame(maxWidth: .infinity, alignment: .leading).background(Theme.note, in: .rect(cornerRadius: 14)).contentShape(.rect(cornerRadius: 14))
+        }.buttonStyle(.plain)
+    }
+    private func note(_ n: DraftNote) -> some View {
+        VStack(alignment: .leading, spacing: 3) { Text([n.by, n.at].filter { !$0.isEmpty }.joined(separator: " · ")).font(.caption.weight(.semibold)).foregroundStyle(Theme.dim); Text(n.t).textSelection(.enabled) }.padding(12).frame(maxWidth: .infinity, alignment: .leading).background(Theme.note, in: .rect(cornerRadius: 14))
     }
     private func commenter(_ d: Draft) -> some View {
         VStack(alignment: .leading, spacing: 8) {
+            if let about, d.msgs.indices.contains(about) { HStack { Text("About: " + d.msgs[about].w).lineLimit(1); Spacer(); Button("Cancel") { self.about = nil } }.font(.footnote).foregroundStyle(Theme.dim) }
             if let to { HStack { Text("Answering: " + (d.threads.first { $0.root.id == to }?.root.t ?? "")).lineLimit(1); Spacer(); Button("Cancel") { self.to = nil } }.font(.footnote).foregroundStyle(Theme.dim) }
             HStack(alignment: .bottom, spacing: 8) {
                 TextField("Comment for Claude, or for later", text: $say, axis: .vertical).lineLimit(1...6).focused($on).padding(12).background(Theme.card, in: .rect(cornerRadius: 16)).accessibilityIdentifier("draft-comment")
-                Button { busy = true; let t = say; Task { if await Saver.go("draft", m.file, ["text": .str(t), "replyTo": to.map { .num(Double($0)) } ?? .null], done: "Comment saved") { say = ""; to = nil; on = false }; busy = false } } label: { Image(systemName: "arrow.up").fontWeight(.bold).frame(width: 30, height: 30) }.buttonStyle(.glassProminent).tint(Theme.solid).buttonBorderShape(.circle).disabled(busy || say.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty).accessibilityLabel("Save comment")
+                Button { busy = true; let t = say, k = about; Task { if await Saver.go("draft", m.file, ["text": .str(t), "replyTo": to.map { .num(Double($0)) } ?? .null, "on": k.map { .obj(["v": .num(Double(d.n)), "m": .num(Double($0))]) } ?? .null], done: "Comment saved") { say = ""; to = nil; about = nil; on = false }; busy = false } } label: { Image(systemName: "arrow.up").fontWeight(.bold).frame(width: 30, height: 30) }.buttonStyle(.glassProminent).tint(Theme.solid).buttonBorderShape(.circle).disabled(busy || say.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty).accessibilityLabel("Save comment")
             }
         }
     }

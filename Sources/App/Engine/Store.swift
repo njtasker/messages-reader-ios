@@ -29,6 +29,8 @@ import WidgetKit
         var edits: Bool { has(45) }
         /// And put right a transcript, a picture's description or a call's summary (2.46).
         var fixes: Bool { has(46) }
+        /// And comment on one message of a draft, say a comment is dealt with, or discard a draft (2.49).
+        var drafts: Bool { has(49) }
         private func has(_ n: Int) -> Bool { let p = ui.split(separator: ".").compactMap { Int($0) }; return p.count > 1 && (p[0] > 2 || (p[0] == 2 && p[1] >= n)) } }
     struct Toast: Equatable { var text: String, id = UUID() }
 

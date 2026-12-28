@@ -53,6 +53,8 @@ struct RecentView: View {
     }
 }
 
-@main struct AllWidgets: WidgetBundle { var body: some Widget { Waiting(); Recent() } }
+@main struct AllWidgets: WidgetBundle { var body: some Widget { Waiting(); Recent(); AskControl() } }
+/// For Control Center, the Lock Screen and the Action button.
+struct AskControl: ControlWidget { var body: some ControlWidgetConfiguration { StaticControlConfiguration(kind: "app.messagesreader.ask") { ControlWidgetButton(action: AskClaude()) { Label("Ask Claude", systemImage: "sparkles") } }.displayName("Ask Claude").description("About anyone, on your own computer.") } }
 struct Waiting: Widget { var body: some WidgetConfiguration { StaticConfiguration(kind: "waiting", provider: Provider()) { WaitingView(e: $0) }.configurationDisplayName("Who’s waiting").description("People you only know online, and how long until you aim to reply.").supportedFamilies([.systemSmall, .systemMedium, .accessoryCircular, .accessoryRectangular, .accessoryInline]) } }
 struct Recent: Widget { var body: some WidgetConfiguration { StaticConfiguration(kind: "recent", provider: Provider()) { RecentView(e: $0) }.configurationDisplayName("Recent messages").description("The latest conversations.").supportedFamilies([.systemMedium, .systemLarge]) } }

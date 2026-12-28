@@ -8,8 +8,9 @@ const http = require('http'), fs = require('fs'), path = require('path'), os = r
 const F = require('../core/lib/format.js'), { make, iso, pad } = require('./data.js');
 const PORT = +(process.argv[2] || 8799), ROOT = process.argv[3] || fs.mkdtempSync(path.join(os.tmpdir(), 'messages-mock-'));
 make(ROOT);
+const DRAFT = { p: path.join(ROOT, 'data/Drafts/Maya Lindqvist.md') }; DRAFT.t = fs.readFileSync(DRAFT.p, 'utf8');
 const KEY = 'test-key', asks = new Map(), log = [];
-let can = ['small', 'end', 'shots', 'claude', 'look', 'remind', 'effort', 'later']; const got = [];
+let can = ['small', 'end', 'shots', 'claude', 'look', 'remind', 'effort', 'later', 'amend']; const got = [];
 let send = { imessage: true, sms: true, discord: true, instagram: true, pictures: true }, waiters = [], pictures = new Map(), answer = 'sent', replies = true, off = false;
 const TYPES = { '.md': 'text/markdown; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.gif': 'image/gif', '.mp4': 'video/mp4', '.caf': 'audio/x-caf', '.ogg': 'audio/ogg', '.json': 'application/json' };
 
@@ -39,6 +40,7 @@ function tells(b) {
   const ifd = (o) => { for (let i = 0; i < u16(o); i++) { const e = o + 2 + i * 12, tag = u16(e); if (SAY[tag]) out.push(SAY[tag]); if (tag === 0x8769) ifd(u32(e + 8)); } }; try { ifd(u32(4)); } catch (_) { out.push('unreadable'); } return out;
 }
 function act(b) {
+  if (b.kind === 'amend') { change(b.file, (c) => { const m = pick(c, b.to), d = new Date(), t = pad(d.getHours()) + ':' + pad(d.getMinutes()); if (b.gone) m.deleted = true; else { m.history = (m.history || []).concat({ when: m.editedAt || m.time, text: m.text }); m.text = b.text; m.edited = true; m.editedAt = t; } }); return; }
   if (b.kind === 'send') {
     change(b.file, (c) => { const m = nowMsg({ sender: 'Me', text: b.text, service: PLAT[b.app] }); for (const [k, x] of (b.pics ? pictures.get(b.id) || [] : []).entries()) { const rel = 'Attachments/' + b.file.replace(/\.md$/, '') + '/sent ' + b.id.slice(0, 6) + ' ' + (k + 1) + (x[0] === 0xFF ? '.jpg' : x[0] === 0x47 ? '.gif' : '.png'), to = path.join(ROOT, 'data', rel); fs.mkdirSync(path.dirname(to), { recursive: true }); fs.writeFileSync(to, x); m.attachments.push({ kind: 'photo', desc: '', file: rel }); } if (b.reply) { const o = pick(c, b.reply); if (o) m.replyTo = o.uid; } c.messages.push(m); });
     // like Messages: a draft whose last message has gone is put away
@@ -57,20 +59,23 @@ function act(b) {
   else if (b.kind === 'note') change(b.file, (c) => { let g = c.notes.find((x) => x.name === b.group); if (!g) c.notes.push(g = F.newNoteGroup(b.group)); g.entries.push(F.newNote({ date: b.date || null, title: b.title || '', text: b.text })); });
   else if (b.kind === 'draft' && b.messages && b.messages.length) {
     const p = path.join(ROOT, 'data', 'Drafts', path.basename(b.file)), Drafts = require('../core/lib/drafts.js'), Markup = require('../core/lib/markup.js'), d = fs.existsSync(p) ? Drafts.parse(fs.readFileSync(p, 'utf8')) : { meta: { markup: 'messages', platform: 'Discord' }, versions: [], ideas: [], comments: [] }, t = new Date();
-    d.versions.push({ n: d.versions.length + 1, date: iso(t), time: pad(t.getHours()) + ':' + pad(t.getMinutes()), author: b.by || 'You', note: '', messages: b.messages.filter((x) => x.trim()).map((x) => (b.md ? x : Markup.escape(x))), replies: b.replies });
+    Drafts.remake(d, { n: d.versions.length + 1, date: iso(t), time: pad(t.getHours()) + ':' + pad(t.getMinutes()), author: b.by || 'You', note: '', messages: b.messages.filter((x) => x.trim()).map((x) => (b.md ? x : Markup.escape(x))), replies: b.replies }, b.from || 0, b.used, b.aside);
     fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, Drafts.serialize(d, path.basename(b.file, '.md'))); changed();
   } else if (b.kind === 'draft' && b.react) {
     const p = path.join(ROOT, 'data', 'Drafts', path.basename(b.file)), Drafts = require('../core/lib/drafts.js'), d = Drafts.parse(fs.readFileSync(p, 'utf8')), t = new Date(), v = JSON.parse(JSON.stringify(d.versions[d.versions.length - 1]));
     const c = F.parse(fs.readFileSync(convPath(b.file), 'utf8'), { myName: 'Sam' }), m = pick(c, b.react.to), ref = Drafts.refOf(c.messages, m, (x) => x.text);
     v.n++; v.date = iso(t); v.time = pad(t.getHours()) + ':' + pad(t.getMinutes()); v.author = 'You'; v.note = ''; v.reacts = (v.reacts || []).filter((r) => r.emoji !== b.react.emoji || r.ref !== ref); if (b.react.on) v.reacts.push({ emoji: b.react.emoji, ref }); d.versions.push(v);
     fs.writeFileSync(p, Drafts.serialize(d, path.basename(b.file, '.md'))); changed();
+  } else if (b.kind === 'draft' && (b.resolve || b.discard)) {
+    const p = path.join(ROOT, 'data', 'Drafts', path.basename(b.file)), Drafts = require('../core/lib/drafts.js'), d = Drafts.parse(fs.readFileSync(p, 'utf8'));
+    if (b.discard) fs.rmSync(p); else { d.comments.find((x) => x.id === b.resolve.id).resolved = b.resolve.on; fs.writeFileSync(p, Drafts.serialize(d, path.basename(b.file, '.md'))); } changed();
   } else if (b.kind === 'draft' && b.idea) {
     const p = path.join(ROOT, 'data', 'Drafts', path.basename(b.file)), Drafts = require('../core/lib/drafts.js'), d = fs.existsSync(p) ? Drafts.parse(fs.readFileSync(p, 'utf8')) : { meta: { markup: 'messages', platform: 'Discord' }, versions: [], ideas: [], comments: [] }, t = new Date();
     if (b.idea.done != null) d.ideas = d.ideas.filter((x) => x.id !== b.idea.done); else if (!d.ideas.some((x) => x.text === b.idea.text)) d.ideas.push({ id: Drafts.nextId(d.ideas), date: iso(t), time: pad(t.getHours()) + ':' + pad(t.getMinutes()), author: 'You', text: b.idea.text, reply: null, instead: null });
     fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, Drafts.serialize(d, path.basename(b.file, '.md'))); changed();
   } else if (b.kind === 'draft' && b.text) {
     const p = path.join(ROOT, 'data', 'Drafts', path.basename(b.file)), Drafts = require('../core/lib/drafts.js'), d = Drafts.parse(fs.readFileSync(p, 'utf8')), t = new Date();
-    d.comments.push({ id: Drafts.nextId(d.comments), date: iso(t), time: pad(t.getHours()) + ':' + pad(t.getMinutes()), author: 'You', on: null, replyTo: b.replyTo || null, resolved: false, text: b.text }); fs.writeFileSync(p, Drafts.serialize(d, path.basename(b.file, '.md'))); changed();
+    d.comments.push({ id: Drafts.nextId(d.comments), date: iso(t), time: pad(t.getHours()) + ':' + pad(t.getMinutes()), author: 'You', on: b.on || null, replyTo: b.replyTo || null, resolved: false, text: b.text }); fs.writeFileSync(p, Drafts.serialize(d, path.basename(b.file, '.md'))); changed();
   }
 }
 
@@ -114,6 +119,7 @@ const talk = (first) => (q, r) => {
     let b = {}; try { b = JSON.parse(body || '{}'); } catch (_) { /* not JSON */ }
     if (p === '/test/set') { if (b.answer) answer = b.answer; if ('replies' in b) replies = b.replies; if (b.can) can = b.can; if ('claude' in b) { claude = b.claude; changed(); } if (b.send) { send = b.send; changed(); } if ('down' in b) { off = b.down; changed(); } return json({ ok: true }); }
     if (p === '/test/prefs') { if (q.method === 'POST') savePrefs(Object.assign(prefs(), b)); return json(prefs()); }
+    if (p === '/test/draft') { fs.writeFileSync(DRAFT.p, DRAFT.t); changed(); return json({ ok: true }); }      // as it was at the start
     if (p === '/test/incoming') { incoming(b.file, b.text); return json({ ok: true }); }
     if (p === '/test/big') { require('./big.js')(ROOT); changed(); return json({ ok: true }); }
     if (p === '/test/page') { r.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return r.end('<title>A page to share</title><h1>A page to share</h1>'); }
@@ -144,7 +150,7 @@ const talk = (first) => (q, r) => {
       const have = u.searchParams.get('have'), wait = Math.min(50, +(u.searchParams.get('wait') || 0)), t0 = Date.now(); let l = list(), w = JSON.stringify([send, claude]);
       while (have && l.rev === have && Date.now() - t0 < wait * 1000 && !r.destroyed && w === JSON.stringify([send, claude])) { await new Promise((f) => { waiters.push(f); setTimeout(f, 1000); }); l = list(); }
       const text = l.files.filter((e) => u.searchParams.get('all') === '1' || /^data\/(Conversations|Drafts|Claude)\/(?!Old\/)|^data\/(Me\.md|prefs\.json)$/.test(e.p));
-      return isDown() ? q.socket.destroy() : json({ rev: l.rev, files: have === l.rev ? null : text, can, sync: { at: Date.now() - 60000, ui: '2.46.0', laptop: true, other: true, linked: true, running: true, send }, now: Date.now(), version: 'mock', claude });
+      return isDown() ? q.socket.destroy() : json({ rev: l.rev, files: have === l.rev ? null : text, can, sync: { at: Date.now() - 60000, ui: '2.49.0', laptop: true, other: true, linked: true, running: true, send }, now: Date.now(), version: 'mock', claude });
     }
     if (p === '/api/claude') return json(q.method === 'POST' ? claudeAsk(b) : await claudeHow(u.searchParams, r), b.id && b.id.length < 16 ? 400 : 200);
     if (p === '/api/seen') { const x = prefs(); delete x.unread[b.file]; savePrefs(x); return json({ ok: true }); }

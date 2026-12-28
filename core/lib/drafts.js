@@ -489,6 +489,36 @@
     const v = d.versions.find((x) => x.n === viewN);
     return { kind: 'msg', m, outdated: !hasQuote(plain(v.messages[m]), on.quote) };
   }
+  /**
+   * Version v, made elsewhere (the iPhone app) from version `base`, put at the end: ideas that became messages leave the ideas, and messages put aside
+   * become ideas, each with its comments. used: [{ id, was, m }]: idea id (its words then) is message m of v. aside: [{ m, instead }]: message m of `base`
+   * was put aside (instead: message `instead` of v took its place). What isn't so any more is passed over. md: a message's text in v's own markup.
+   * → { used: [idea], aside: [text] }, for the note. (A version written on the computer: draftSaveWork, drafttools.js.)
+   */
+  function remake(d, v, base, used, aside, plain, md) {
+    md = md || ((t) => t);
+    const B = d.versions.find((x) => x.n === base), at = (m) => (Number.isInteger(m) && m >= 0 && m < v.messages.length ? m : -1);
+    const gone = (used || []).map((u) => ({ x: d.ideas.find((y) => y.id === u.id && normQ(y.text) === normQ(u.was)), m: at(u.m) })).filter((u) => u.x && u.m >= 0);
+    const out = B ? (aside || []).filter((a, i, l) => B.messages[a.m] != null && l.findIndex((y) => y.m === a.m) === i).map((a) => ({ m: a.m, to: at(a.instead), id: 0 })) : [];
+    const moves = [];
+    for (const c of d.comments) {
+      if (c.replyTo != null || !c.on || c.on.raw) continue;
+      const u = c.on.idea != null ? gone.find((y) => y.x.id === c.on.idea) : null; if (u) { moves.push(() => { c.on = { v: v.n, m: u.m, quote: hasQuote(v.messages[u.m], c.on.quote) ? c.on.quote || null : null }; }); continue; }
+      if (c.on.m == null || !out.length) continue;
+      const L = locate(d, c.on, base, plain), o = L.kind === 'msg' && L.m >= 0 && !L.later && !L.outdated ? out.find((y) => y.m === L.m) : null;
+      if (o) moves.push(() => { c.on = { idea: o.id, quote: c.on.quote || null }; });
+    }
+    d.versions.push(v);
+    for (const o of out) {
+      o.id = nextId(d.ideas);
+      const x = { id: o.id, date: v.date, time: v.time, author: B.author || 'You', text: md(B.messages[o.m]), reply: (B.replies || [])[o.m] || null, instead: o.to >= 0 ? { v: v.n, m: o.to } : null };
+      const k = o.to >= 0 ? d.ideas.findIndex((y) => gone.some((u) => u.x === y && u.m === o.to)) : -1;      // where the idea was that took its place
+      if (k >= 0) d.ideas.splice(k, 0, x); else d.ideas.push(x);
+    }
+    d.ideas = d.ideas.filter((y) => !gone.some((u) => u.x === y));
+    for (const f of moves) f();
+    return { used: gone.map((u) => u.x), aside: out.map((o) => B.messages[o.m]) };
+  }
   /** The comment a reply belongs to (following replies to replies), or the comment itself. */
   function rootOf(comments, c) {
     const byId = new Map(comments.map((x) => [x.id, x]));
@@ -554,6 +584,6 @@
     return same.length > 1 && same.includes(m) ? ref + ' · ' + (same.indexOf(m) + 1) + ' of ' + same.length : ref;
   }
 
-  return { parseRef, refMatches, findRef, refOf, parse, serialize, protect, sig, diffWords, alignMessages, words, dice, matchSent, sentEnough, LEGEND, LEGEND2, parseOn, formatOn, follow, locate, hasQuote, normQ, rootOf, threads, nextId, number, emptyArchive, serializeArchive, archiveIdeas, undoArchive, restoreIdea, LEGEND_ARCH };
+  return { parseRef, refMatches, findRef, refOf, parse, serialize, protect, sig, diffWords, alignMessages, words, dice, matchSent, sentEnough, LEGEND, LEGEND2, parseOn, formatOn, follow, locate, remake, hasQuote, normQ, rootOf, threads, nextId, number, emptyArchive, serializeArchive, archiveIdeas, undoArchive, restoreIdea, LEGEND_ARCH };
 });
 

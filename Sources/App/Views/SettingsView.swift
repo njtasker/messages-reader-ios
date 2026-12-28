@@ -22,7 +22,7 @@ struct SettingsView: View {
                 Toggle("Even out voice messages", isOn: $prefs.even).tint(Theme.toggle)
                 Toggle("Tone and sounds in transcripts", isOn: $prefs.tones).tint(Theme.toggle)
             } footer: { Text("When it’s locked, Messages asks again after a minute away, and widgets don’t show what was said. Evening out makes quiet recordings louder. Tone and sounds are the likes of “laughs” and “um”.") }
-            Section { NavigationLink { NewsView() } label: { Label("What it can do", systemImage: "sparkles") }.accessibilityIdentifier("what") }
+            Section { NavigationLink { NewsView() } label: { Label("What it can do", systemImage: "sparkles") }.accessibilityIdentifier("what"); NavigationLink { CheckView() } label: { Label("Is everything working?", systemImage: "stethoscope") }.accessibilityIdentifier("check") }
             Section {
                 ForEach(computers) { s in
                     LabeledContent(s.name) { if computers.count == 1 || s.id == Net.shared.server?.id { Text(store.link == .ok ? "Connected" : store.link == .offline ? "Not answering" : "Checking…").foregroundStyle(store.link == .ok ? Color(hex: "#2fb551") : Theme.dim) } else { Text("In reserve") } }

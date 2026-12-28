@@ -17,6 +17,10 @@ enum News {
         One(icon: "textformat.size", t: "Pinch a conversation", d: "The text gets bigger or smaller."),
     ]
     static let all: [(v: String, l: [One])] = [
+        ("1.7", [One(icon: "pencil", t: "Change what you’ve sent", d: "On Discord: hold your message to change it, or delete it for everyone. What it said is kept here."),
+                 One(icon: "lightbulb", t: "Ideas in your drafts", d: "Tap an idea beside a draft to put it in, or move part of the draft to the ideas. Comment on one message, or discard the draft."),
+                 One(icon: "sparkles", t: "Ask Claude from anywhere", d: "Add it to Control Center, the Lock Screen or the Action button, or ask Siri."),
+                 One(icon: "stethoscope", t: "Is everything working?", d: "In Settings: tries every part, and says what to do about what isn’t.")]),
         ("1.6", [One(icon: "clock", t: "Send later", d: "Hold the send button, or tap the clock by a draft. Your computer sends it then, even if your phone is off, and not if they write first."),
                 One(icon: "bubble.left", t: "When they usually write", d: "One of the times to choose from, worked out from their own messages."),
                 One(icon: "sparkles", t: "Ask Claude to check it", d: "In the last look before sending to someone online only. What you wrote stays in the box.")]),

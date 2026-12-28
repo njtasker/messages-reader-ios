@@ -46,7 +46,7 @@ import SwiftUI
     private var spots: [String: Spot] { get { UserDefaults.standard.data(forKey: "spots").flatMap { try? JSONDecoder().decode([String: Spot].self, from: $0) } ?? [:] } set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: "spots") } }
     struct Finding: Equatable { var q: String, name = "", hits: [Hit], at: Int }
     struct Held: Equatable { var row: Row, frame: CGRect, info: Info? }
-    enum Sheet: Identifiable { case details, photos, draft, find, date, info(Info), comment(Info), fix(Info), emoji(Info), remind(Info?), words(String), share(String), file(URL), out([URL]), apple([URL]), bring, claude, page, when(Timed.One?), whenDraft(Draft); var id: String { switch self { case .page: "page"; case .when: "when"; case .whenDraft: "whenDraft"; case .details: "details"; case .photos: "photos"; case .draft: "draft"; case .find: "find"; case .date: "date"; case .info(let i): "i" + i.id; case .comment(let i): "c" + i.id; case .fix(let i): "f" + i.id; case .emoji(let i): "e" + i.id; case .remind: "remind"; case .words: "words"; case .share: "share"; case .file: "file"; case .out: "out"; case .bring: "bring"; case .claude: "claude"; case .apple: "apple" } } }
+    enum Sheet: Identifiable { case details, photos, draft, find, date, info(Info), comment(Info), fix(Info), emoji(Info), remind(Info?), words(String), share(String), file(URL), out([URL]), apple([URL]), bring, claude, page, when(Timed.One?), whenDraft(Draft), amend(Info, String); var id: String { switch self { case .amend: "amend"; case .page: "page"; case .when: "when"; case .whenDraft: "whenDraft"; case .details: "details"; case .photos: "photos"; case .draft: "draft"; case .find: "find"; case .date: "date"; case .info(let i): "i" + i.id; case .comment(let i): "c" + i.id; case .fix(let i): "f" + i.id; case .emoji(let i): "e" + i.id; case .remind: "remind"; case .words: "words"; case .share: "share"; case .file: "file"; case .out: "out"; case .bring: "bring"; case .claude: "claude"; case .apple: "apple" } } }
     struct Reviewing: Identifiable { let id = UUID(); var r: Review, pics: [String] = [], only: Bool, way: String, quick: Bool, hasDraft: Bool, go = "", later = false, check = false, done: (Answer) -> Void }
     /// (wait: not now, but in their morning: a reminder, or later: it's sent then. check: Claude looks at it first)
     enum Answer { case send, draft, no, wait, later, check }
@@ -200,6 +200,8 @@ import SwiftUI
     @ObservationIgnored private var gone: (() -> Void)?
     func sheetGone() { gone?(); gone = nil }
     @ObservationIgnored var showing = false
+    /// The message you're about to delete for everyone.
+    var deleting: Info? = nil
     private func closed() async {
         guard showing || sheet != nil else { return }
         await withCheckedContinuation { c in var told = false; let go = { if !told { told = true; c.resume() } }; gone = go; sheet = nil; Task { try? await Task.sleep(for: .seconds(3)); go() } }
@@ -211,7 +213,7 @@ import SwiftUI
         if !r.long.isEmpty { store.say(r.long); return .no }
         if r.online == 0 && r.cost == 0 { return .send }
         await closed()
-        return await withCheckedContinuation { c in var told = false; review = Reviewing(r: r, pics: pics, only: texts.isEmpty && pics.isEmpty, way: way, quick: quick, hasDraft: info?.draft != nil, go: go, later: !quick && pics.isEmpty && !texts.isEmpty, check: r.online == 1 && !quick && !texts.isEmpty && store.claude == "ok" && Net.shared.can.contains("claude") && !Asker.shared.going(file)) { [weak self, file] a in
+        return await withCheckedContinuation { c in var told = false; review = Reviewing(r: r, pics: pics, only: texts.isEmpty && pics.isEmpty, way: way, quick: quick, hasDraft: info?.draft != nil, go: go, later: !quick && pics.isEmpty && !texts.isEmpty && go != "Change it", check: go != "Change it" && r.online == 1 && !quick && !texts.isEmpty && store.claude == "ok" && Net.shared.can.contains("claude") && !Asker.shared.going(file)) { [weak self, file] a in
             if a == .later { self?.dawn = r.there?.morning }; if a == .check, !told { self?.check(r.texts) }; if !told { told = true; if a == .wait, let t = r.there { Task { _ = await Reminders.shared.set(file, r.short, key: "", at: t.morning) } }; c.resume(returning: a == .wait || a == .check ? .no : a) } } }
     }
     /// What's in the box stays there; Claude says what it thinks beside it.
@@ -291,6 +293,19 @@ import SwiftUI
 
     /* ------------------------------------------------------------ reactions */
     /// straight: at once, even though there's a draft it could go in.
+    /// Changes a message of yours on Discord, or deletes it there for everyone (the computer does it, and keeps what it said).
+    func amend(_ x: Info, _ t: String) async {
+        guard let s: String = await core.ask("amended", f, .num(Double(x.i)), .str(t)) else { return }
+        if s.isEmpty { sheet = nil; return }
+        guard await ask([s], way: "discord", md: true, reacts: [], quick: false, go: "Change it") == .send else { sheet = .amend(x, t); return }
+        sheet = nil; await amending(x, ["text": .str(s)], "Changed on Discord", "changed") { [weak self] in self?.sheet = .amend(x, t) }
+    }
+    func unsend(_ x: Info) async { await amending(x, ["gone": .bool(true)], "Deleted on Discord. It’s kept here.", "deleted") }
+    private func amending(_ x: Info, _ o: [String: JSONValue], _ done: String, _ what: String, failed: () -> Void = {}) async {
+        store.say(what == "deleted" ? "Deleting it on Discord…" : "Changing it on Discord…")
+        let r = await Asking.sure("amend", file, o.merging(["app": .str("discord"), "to": .of(x.to)]) { $1 })
+        if r.state == "sent" { Buzz.good(); store.say(done) } else { Buzz.bad(); store.say((r.state == "unsure" ? "It may have been \(what): look on Discord. " : "Not \(what). ") + r.why); if r.state != "unsure" { failed() } }
+    }
     func react(_ x: Info, _ e: Emo, straight: Bool = false) async {
         guard !x.react.isEmpty else { return }
         let have = x.mine.contains(e.id)

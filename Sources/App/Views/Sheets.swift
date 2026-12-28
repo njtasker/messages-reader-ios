@@ -94,7 +94,7 @@ struct Selectable: UIViewRepresentable {
 struct Saver {
     @MainActor static func go(_ kind: String, _ file: String, _ o: [String: JSONValue], done: String) async -> Bool {
         let a = await Asking.sure(kind, file, o)
-        if a.state == "sent" { Buzz.good(); Store.shared.say(done); return true }
+        if a.state == "sent" { if !done.isEmpty { Buzz.good(); Store.shared.say(done) }; return true }
         Buzz.bad(); Store.shared.say((a.state == "unsure" ? "It may have been saved: check before trying again. " : "Not saved. ") + a.why); return false
     }
 }
@@ -135,6 +135,24 @@ struct CommentView: View {
 }
 
 /// Puts right what's said in a recording, what a picture shows or what a call was about, with the recording or picture above it.
+/// Other words for a message you've sent on Discord.
+struct AmendView: View {
+    let name: String, group: Bool
+    @State var text: String
+    let save: (String) -> Void
+    @State private var was = ""
+    @FocusState private var on: Bool
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                TextField("Your message", text: $text, axis: .vertical).focused($on).font(.system(size: Prefs.shared.size)).padding(14).background(Theme.card, in: .rect(cornerRadius: 18)).accessibilityIdentifier("amend-text")
+                Text("\(group ? "They see" : name + " sees") “edited” beside it on Discord. What it said before is kept here.").font(.footnote).foregroundStyle(Theme.dim)
+                BigButton(t: "Save") { save(text) }.disabled(text.blank || text == was || text.utf16.count > 2000).accessibilityIdentifier("amend-save")
+            }.padding(18)
+        }.bar("Change your message", written: text != was).presentationDetents([.medium, .large]).onAppear { if was.isEmpty { was = text }; on = true }
+    }
+}
+
 struct FixView: View {
     let file: String, i: Info
     @State private var one: Fix? = nil

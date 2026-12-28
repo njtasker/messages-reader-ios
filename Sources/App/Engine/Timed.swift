@@ -46,7 +46,11 @@ import SwiftUI
         if !instead.isEmpty { body["instead"] = .str(instead) }
         guard await tell(body) else { return false }
         tried[key] = nil; if !instead.isEmpty { mine[instead] = nil; gone[instead] = Date() }
-        var y = x; y.id = id; y.st = ""; y.why = ""; mine[id] = (y, Date()); return true
+        if there.contains(where: { $0.id == id }) { return true }
+        // (one for right now can be sent before this hears that it was set: then it's never in the computer's list, so this copy goes by itself)
+        var y = x; y.id = id; y.st = ""; y.why = ""; mine[id] = (y, Date()); let wait = x.at < Date().timeIntervalSince1970 * 1000 + 3000 ? 8.0 : 90.0
+        Task { try? await Task.sleep(for: .seconds(wait)); mine[id] = nil }
+        return true
     }
     /// → whether it's certain that it won't go.
     func off(_ x: One) async -> Bool {

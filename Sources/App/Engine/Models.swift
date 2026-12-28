@@ -47,6 +47,8 @@ struct Said: Codable, Hashable { var t = "", by = "" }
 struct Info: Codable, Hashable, Identifiable {
     var i = 0, key = "", who = "", me = 0, when = "", plat = "", status = "", ai = 0, text = "", words = "", to = Point(), way = ""
     var react = "", quick: [Emo] = [], mine: [String] = [], held: [String] = [], hasDraft = 0, reply = 0, comment = 0, rx: [Reaction] = [], links: [String] = [], ds: [Said] = [], was: [Said] = [], cm: [SideNote] = [], fix: [Fix] = []
+    /// amend: it's yours and on Discord, so it can be changed there; typed: its words as you'd type them.
+    var amend = 0, typed = ""
     var id: String { key }
 }
 /// Something written about a message that can be put right here. a: the recording or picture.
@@ -94,14 +96,18 @@ struct PlatN: Codable, Hashable { var p = Plat(), n = 0 }
 struct Before: Codable, Hashable { var i = 0, t = "", d = "", n = 0, who = "", w = "" }
 struct Activity: Codable, Hashable { var me = 0, them = 0, them_ = "", months: [MonthCount] = [], hours: [Int] = [], plats: [PlatN] = [], facts: [KV] = [], back: [Before] = [] }
 
-struct DraftMsg: Codable, Hashable { var raw = "", t = "", edit = "", free = 1, b: [Block] = [], re = "", reQ = "" }
+/// keep: its words in Messages' own markup; edit: as they're typed (free: without any markup).
+struct DraftMsg: Codable, Hashable { var raw = "", t = "", w = "" /* plain words, the start */, edit = "", free = 1, keep = "", b: [Block] = [], re = "", reQ = "" }
+/// k: the message it's an alternative to, or -1.
+struct DraftIdea: Codable, Hashable, Identifiable { var id = 0, by = "", at = "", t = "", was = "", edit = "", free = 1, keep = "", re = "", reQ = "", k = -1 }
 struct DraftReact: Codable, Hashable { var id = "", e = "", img = "", ref = "", i = -1, who = "", words = "", done = 0, can = 0, app = "", to: Point? = nil }
 struct DraftVersion: Codable, Hashable { var n = 0, by = "", at = "", note = "", t: [String] = [] }
 struct DraftNote: Codable, Hashable, Identifiable { var id = 0, by = "", at = "", t = "" }
-struct DraftThread: Codable, Hashable { var root = DraftNote(), re: [DraftNote] = [] }
+/// k: the message it's about, or -1 (about says what else, if it isn't the whole draft).
+struct DraftThread: Codable, Hashable, Identifiable { var root = DraftNote(), re: [DraftNote] = [], done = 0, k = -1, about = ""; var id: Int { root.id } }
 /// Words that stayed (=), are new (+) or went (-) since the version before.
 struct Changed: Codable, Hashable { var o = "=", t = "" }
-struct Draft: Codable, Hashable { var ch: [[Changed]] = [], n = 0, by = "", at = "", note = "", plat = "", way = "", wayL = "", md = 0, msgs: [DraftMsg] = [], reacts: [DraftReact] = [], older: [DraftVersion] = [], ideas: [DraftNote] = [], threads: [DraftThread] = [] }
+struct Draft: Codable, Hashable { var ch: [[Changed]] = [], n = 0, by = "", at = "", note = "", plat = "", way = "", wayL = "", md = 0, msgs: [DraftMsg] = [], reacts: [DraftReact] = [], older: [DraftVersion] = [], ideas: [DraftIdea] = [], threads: [DraftThread] = [] }
 
 /// How conversations look, as set in Messages on the computer.
 struct Look: Codable, Hashable { var layout = "transcript", theirs = "transcript", gap = 45.0, lines = false, lineOpacity = 5.0, dateLine = 7.0, names = "plain", meName = "", themName = "", theme = "system", rate = 1.0, times = false, links = true, even = true, tones = true, model = "opus", effort = "", myName = "" }

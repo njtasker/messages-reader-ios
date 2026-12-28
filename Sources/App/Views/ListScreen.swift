@@ -7,6 +7,12 @@ struct ListScreen: View {
     @State private var asked: [String] = []
     @State private var settings = false
     @State private var asking = false
+    /// Ask Claude, from Control Center, the Action button or Siri (with the question, if there was one).
+    private func fromOutside() {
+        guard let q = AskClaude.wanted else { return }; AskClaude.wanted = nil
+        let open = !store.path.isEmpty || details != nil || settings || browse != nil; store.path = []; details = nil; settings = false; browse = nil
+        Task { if open { try? await Task.sleep(for: .milliseconds(650)) }; asking = true; if !q.blank { Asker.shared.ask(Asker.everyone, q) } }
+    }
     @State private var hiddenOpen = false
     @State private var details: ConvRow? = nil
     @State private var remind: ConvRow? = nil
@@ -41,6 +47,7 @@ struct ListScreen: View {
         }
         .sheet(isPresented: $settings) { SettingsView() }
         .sheet(isPresented: $asking) { AskView(file: Asker.everyone) }
+        .onReceive(NotificationCenter.default.publisher(for: AskClaude.asked)) { _ in fromOutside() }.onAppear { fromOutside() }
         .sheet(item: $news, onDismiss: { withAnimation(.snappy) { Prefs.shared.news = News.now } }) { n in NewsView(only: n.l).bar(n.l.isEmpty ? "What it can do" : "What’s new").presentationDetents(n.l.isEmpty ? [.large] : [.medium, .large]) }
         .onChange(of: store.path) { if !store.path.isEmpty { Self.keysAway(); details = nil; settings = false; asking = false; browse = nil } }
         .sheet(item: $remind) { r in RemindView(file: r.f, name: r.n) }
