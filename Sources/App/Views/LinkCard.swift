@@ -85,7 +85,7 @@ struct LinkCard: View {
     }
     var body: some View {
         let x: Links.Look? = look ?? Links.shared.ready(l.u), t: String = x?.title ?? ""
-        Button { if let u = URL(string: l.u) { open(u) } } label: { card(x?.picture, t) }.buttonStyle(.plain).accessibilityLabel("Link: \(t.isEmpty ? l.h + " " + l.p : t + ", " + l.h)").accessibilityIdentifier("link")
+        Press { if let u = URL(string: l.u) { open(u) } } label: { card(x?.picture, t) }.buttonStyle(.plain).accessibilityLabel("Link: \(t.isEmpty ? l.h + " " + l.p : t + ", " + l.h)").accessibilityIdentifier("link")
         .task(id: l.u + (Wire.shared.state.free ? "" : " ")) {
             guard l.c == 0, look == nil else { return }
             if let x = await Links.shared.kept(l.u) { look = x; return }

@@ -220,10 +220,13 @@ const Core = (function () {
     let sub = '';
     if (isOnl(c)) { const s = replyState(c), left = s.limit * 3600000 * (1 - s.ratio); if (s.kind === 'theirs') sub = 'Waiting ' + onlDur(Date.now() - s.since) + (left > 0 ? ' · ' + onlDur(left) + ' left' : ' · overdue'); else if (s.kind !== 'none') sub = (s.kind === 'mine' ? 'You wrote ' : 'Last talked ') + onlDur(Date.now() - s.since) + ' ago'; }
     else if (D.isGroup(c)) sub = F.participants(c.meta).map((n) => D.who(c, n).split(' ')[0]).join(', ');
+    const th = there(c); if (th) sub = (/^Waiting/.test(sub) ? sub.replace(/ · .*$/, '') + ' · ' : '') + th.t + ' there';      // (there isn't room for all of it; the ring says the rest)
     const l = ways(c), w = way(c, picked), d = draftOf(c);
     const no = w ? '' : !l.length ? (D.isGroup(c) ? 'This group can’t be written to from here.' : 'There’s no way to write to them from here yet.') : 'Messages isn’t signed in to ' + l.map((x) => WAYS[x.id].label).join(' or ') + ' on a computer that’s on.';
     return { f, n: D.nameOf(c), short: convShort(c), sub, a: avatarOf(c), o: ring(c), count: c.messages.length, g: D.isGroup(c) ? 1 : 0, first: (c.messages.find((m) => m.date) || {}).date || '', ways: l.map((x) => Object.assign({ id: x.id, ok: x.ok ? 1 : 0, l: WAYS[x.id].label, cost: WAYS[x.id].cost ? 1 : 0 }, { p: platOf(WAYS[x.id].plat) })), way: w || '', no, apple: apple(c), draft: d ? { n: d.v.n, t: line((d.v.reacts || []).map((r) => D.emoji(D.esc(r.emoji))).join('') + ' ' + D.esc(Markup.toPlain(d.v.messages.join(' ')).replace(/\s+/g, ' ').slice(0, 90))) } : null };
   }
+  /** What time it is for them, if it isn't the same as here: { t: '3:40 am', off: '11 h behind', night } */
+  function there(c) { const x = D.isGroup(c) ? null : F.theirTime(c.meta); if (!x) return null; const h = +x.hm.slice(0, 2); return { t: D.time(x.hm), off: F.offWords(x.off) + (x.day ? (x.day > 0 ? ', tomorrow already' : ', still yesterday') : ''), night: h >= 23 || h < 7 ? 1 : 0 }; }
   /** Where "New" goes: the first of theirs you haven't read. */
   function newAt(f) {
     const c = get(f), u = c && unread(c); if (!u || !u.n) return -1;
@@ -401,11 +404,12 @@ const Core = (function () {
   /* ------------------------------------------------------------ before sending */
   function review(f, texts, w, reacts, md) {
     const c = get(f); if (!c) return null;
+    const b = WAYS[w] ? texts.map((t) => pending(f, md ? t : spell(t, w), md, w).b) : [];      // as they'll see it
     if (md) texts = texts.map((t) => Markup.toPlain(t));
     const rs = (reacts || []).map((r) => ({ emoji: r.emoji, m: c.messages[r.i] })).filter((r) => r.m), only = !texts.length, online = isOnl(c), cost = !only && !!(WAYS[w] || {}).cost && prefs.avoidSms !== false;
     const max = (WAYS[w] || {}).max, long = texts.some((t) => (max && t.length > max) || unescape(encodeURIComponent(t)).length > 12000);
     const flags = online ? (only ? [] : onlFlags(texts)).concat(onlRxFlags(rs.map((r) => ({ emoji: r.emoji, text: D.plain(c, r.m), theirs: r.m.sender !== 'Me' })), only, only && onlAsked(c))) : [], lead = only ? ONL_ASK_RX : ONL_ASK;
-    return { online: online ? 1 : 0, cost: cost ? 1 : 0, long: long ? 'That’s longer than ' + WAYS[w].label + ' allows' : '', wait: Math.max(online ? onlWait(texts, c.meta) : 0, cost ? 10 : 0), lead: online ? lead[Math.floor(Math.random() * lead.length)] : '', flags, short: convShort(c), texts, reacts: rs.map((r) => Object.assign(reactionOf(r.emoji, c, D.platOf(c, r.m)), { who: D.who(c, r.m.sender), words: quote(c, r.m) })) };
+    return { online: online ? 1 : 0, cost: cost ? 1 : 0, long: long ? 'That’s longer than ' + WAYS[w].label + ' allows' : '', wait: Math.max(online ? onlWait(texts, c.meta) : 0, cost ? 10 : 0), lead: online ? lead[Math.floor(Math.random() * lead.length)] : '', flags, short: convShort(c), there: there(c), texts, b, reacts: rs.map((r) => Object.assign(reactionOf(r.emoji, c, D.platOf(c, r.m)), { who: D.who(c, r.m.sender), words: quote(c, r.m) })) };
   }
   /** Which of these (sent from here) have arrived in the conversation. mine: [{ id, app, text, md, reply, n0, at, state, ended, lost }] → ids to take away */
   function settle(f, mine) {
@@ -514,12 +518,13 @@ const Core = (function () {
     for (const p of String(m.phone || '').split(',').map((s) => s.trim()).filter(Boolean)) add('Phone', p, 'tel:' + p.replace(/[^\d+]/g, ''));
     for (const e of String(m.email || '').split(',').map((s) => s.trim()).filter(Boolean)) add('Email', e, 'mailto:' + e);
     add('Birthday', /^\d{4}-\d\d-\d\d$/.test(m.birthday || '') ? dateLong(m.birthday) : m.birthday);
+    { const x = g ? null : there(c); if (x) add('Their time', x.t + ' · ' + x.off); }
     for (const a of F.accounts(m)) if (a.handle && a.handle !== 'group') add(a.platform, a.handle, a.platform === 'Discord' && /^\d{15,}$/.test(a.id || '') ? 'https://discord.com/users/' + a.id : a.platform === 'Instagram' && /^[\w.]+$/.test(a.handle) ? 'https://ig.me/m/' + a.handle : '');
     const when = (s) => s.replace(/^(\d{4}-\d\d-\d\d)(?: (\d\d:\d\d))?/, (_, d, t) => D.day(d) + (t ? ' ' + D.time(t) : ''));
     if (g) { add('Made', m.created && when(m.created)); add('Owner', m.owner); add('Admins', m.admins); }
     const f1 = c.messages.find((x) => x.date); add('Messages', c.messages.length.toLocaleString('en-NZ') + (f1 ? ' since ' + new Date(f1.date + 'T12:00').toLocaleDateString('en-NZ', { month: 'long', year: 'numeric' }) : ''));
     return { f, n: D.nameOf(c), a: avatarOf(c), o: ring(c), g: g ? 1 : 0, kv, about: m.notes ? text(m.notes) : [], people: g ? F.participants(m).map((n) => { const p = D.member(c, n); return { n: D.who(c, n), was: p && D.nameOf(p) !== n ? n : '', a: avatarIn(c, n), f: p ? p.file : '' }; }) : [], log: String(m.member_log || '').split('\n').filter((x) => x.trim()).reverse().map(when),
-      photos: F.photoList(m), groups: c.notes.map((n) => n.name), notes: c.notes.filter((n) => n.entries.length || n.desc).map((n) => ({ n: n.name, d: n.desc || '', e: n.entries.map((e) => ({ t: e.title || (e.date ? D.day(e.date) : 'Note'), d: e.title && e.date ? D.day(e.date) : '', b: text(e.text), was: { group: n.name, date: e.date || '', time: e.time || '', title: e.title || '', text: e.text || '' } })) })), aboutT: String(m.notes || ''), born: String(m.birthday || ''), onl: F.onlineOnly(m) ? 1 : 0, within: F.replyWithin(m), pics: pics(f).length, links: links(f).length, files: files(f).length };
+      photos: F.photoList(m), groups: c.notes.map((n) => n.name), notes: c.notes.filter((n) => n.entries.length || n.desc).map((n) => ({ n: n.name, d: n.desc || '', e: n.entries.map((e) => ({ t: e.title || (e.date ? D.day(e.date) : 'Note'), d: e.title && e.date ? D.day(e.date) : '', b: text(e.text), was: { group: n.name, date: e.date || '', time: e.time || '', title: e.title || '', text: e.text || '' } })) })), aboutT: String(m.notes || ''), born: String(m.birthday || ''), zone: String(m.time_zone || ''), onl: F.onlineOnly(m) ? 1 : 0, within: F.replyWithin(m), pics: pics(f).length, links: links(f).length, files: files(f).length };
   }
   /** Those of one conversation, or with no name those of all of them. */
   function pics(f) {
@@ -662,7 +667,9 @@ const Core = (function () {
     for (const g of c.notes) for (const e of g.entries) if (e.date ? e.date >= from : /remember/i.test(g.name)) notes.push({ k: e.date || '', t: e.title || g.name, d: e.date ? D.day(e.date) : '', b: text(e.text), was: { group: g.name, date: e.date || '', time: e.time || '', title: e.title || '', text: e.text || '' } });
     notes.sort((a, b) => (a.k < b.k ? 1 : a.k > b.k ? -1 : 0));
     const b = birthday(c), up = b === 1 ? 'It’s their birthday today' : b === 2 ? 'It’s their birthday tomorrow' : '';
-    return { up, asked: asked.reverse(), calls, notes: notes.slice(0, 10).map(({ k, ...x }) => x) };
+    // what's been put aside to say later: the ideas beside the draft, those from earlier drafts last
+    const dd = drafts.get(stem(c.file)), ideas = ((dd && dd.ideas) || []).filter((y) => !y.archived && String(y.text || '').trim()).sort((x, y) => (x.earlier ? 1 : 0) - (y.earlier ? 1 : 0)).slice(0, 20).map((y) => ({ id: y.id, raw: y.text, t: isMd(dd) ? Markup.toPlain(y.text) : y.text, by: by(y.author), at: y.date ? D.day(y.date) : '' }));
+    return { up, ideas, asked: asked.reverse(), calls, notes: notes.slice(0, 10).map(({ k, ...x }) => x) };
   }
   /** Who you've talked with over the last so many days (0: ever), and how much. */
   function everyone(days) {

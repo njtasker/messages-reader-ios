@@ -58,7 +58,9 @@ struct Fix: Codable, Hashable, Identifiable {
 }
 struct EmojiChoices: Codable { var mine: [Emo] = [], theirs: [Emo] = [] }
 struct ReviewReact: Codable, Hashable { var id = "", e = "", img = "", who = "", words = "" }
-struct Review: Codable, Hashable { var online = 0, cost = 0, long = "", wait = 0, lead = "", flags: [String] = [], short = "", texts: [String] = [], reacts: [ReviewReact] = [] }
+/// What time it is for somebody who lives elsewhere.
+struct There: Codable, Hashable { var t = "", off = "", night = 0 }
+struct Review: Codable, Hashable { var b: [[Block]] = [], there: There? = nil, online = 0, cost = 0, long = "", wait = 0, lead = "", flags: [String] = [], short = "", texts: [String] = [], reacts: [ReviewReact] = [] }
 struct PendingLook: Codable { var b: [Block] = [], j = 0, p = Plat(), l = "", a = Avatar(), s = "" }
 
 struct Hit: Codable, Hashable { var f = "", i = 0, n = "", a = Avatar(), t = "", who = "", b = "", h = "", z = "" }
@@ -73,14 +75,16 @@ struct NoteWas: Codable, Hashable { var group = "", date = "", time = "", title 
 struct NoteEntry: Codable, Hashable, Identifiable { var id: String { was.group + was.date + was.time + was.title + String(was.text.count) }; var t = "", d = "", b: [Block] = [], was = NoteWas(), i: Int? = nil /* the message it belongs to, if it does */ }
 struct NoteGroup: Codable, Hashable { var n = "", d = "", e: [NoteEntry] = [] }
 struct Member: Codable, Hashable { var n = "", was = "", a = Avatar(), f = "" }
-struct Details: Codable, Hashable { var f = "", n = "", a = Avatar(), o: RingState? = nil, g = 0, kv: [KV] = [], about: [Block] = [], people: [Member] = [], log: [String] = [], photos: [String] = [], groups: [String] = [], notes: [NoteGroup] = [], aboutT = "", born = "", onl = 0, within = 24.0, pics = 0, links = 0, files = 0 }
+struct Details: Codable, Hashable { var f = "", n = "", a = Avatar(), o: RingState? = nil, g = 0, kv: [KV] = [], about: [Block] = [], people: [Member] = [], log: [String] = [], photos: [String] = [], groups: [String] = [], notes: [NoteGroup] = [], aboutT = "", born = "", zone = "", onl = 0, within = 24.0, pics = 0, links = 0, files = 0 }
 struct Pic: Codable, Hashable, Identifiable { var f = "", i = 0, v = 0, who = "", t = "", d = "", m: String? = nil /* its month */, c: String? = nil /* its conversation, when looking through all of them */; var id: String { "\(i)|\(f)" } }
 /// This day in an earlier year.
 struct Past: Codable, Hashable { var y = "", d = "", l: [Hit] = [], p: [Pic] = [] }
 struct Talked: Codable, Hashable { var f = "", n = "", a = Avatar(), me = 0, them = 0 }
 struct Everyone: Codable, Hashable { var me = 0, them = 0, months: [MonthCount] = [], hours: [Int] = [], facts: [KV] = [], people: [Talked] = [] }
 /// Things to bring up with somebody.
-struct Bring: Codable, Hashable { var up = "", asked: [Asked] = [], calls: [NoteEntry] = [], notes: [NoteEntry] = [] }
+/// Something put aside to say later (an idea, beside the draft on the computer).
+struct Idea: Codable, Hashable, Identifiable { var id = 0, raw = "", t = "", by = "", at = "" }
+struct Bring: Codable, Hashable { var up = "", ideas: [Idea] = [], asked: [Asked] = [], calls: [NoteEntry] = [], notes: [NoteEntry] = [] }
 struct Asked: Codable, Hashable { var i = 0, key = "", who = "", t = "", d = "" }
 struct Browse: Codable, Hashable { var drafts: Int? = nil, pics = 0, past = 0, said = 0 }
 struct FileItem: Codable, Hashable { var i = 0, a = Att(), who = "", t = "" }

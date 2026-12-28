@@ -58,7 +58,7 @@ struct ThreadView: View {
             case .remind(let i): RemindView(file: place.file, name: m.info?.n ?? "", key: i?.key ?? "", words: i?.words ?? "")
             case .words(let t): WordsView(text: t)
             case .file(let u): ShareSheet(items: [u]).presentationDetents([.medium, .large])
-            case .bring: BringView(file: place.file, name: m.info?.short ?? "", jump: { m.sheet = nil; m.jump($0) }) { a in m.sheet = nil; Task { if let i: Info = await Core.shared.ask("info", .str(place.file), .num(Double(a.i))) { m.reply(i) } } }
+            case .bring: BringView(file: place.file, name: m.info?.short ?? "", write: { t in m.sheet = nil; let was = Outbox.shared[place.file].t; Outbox.shared[place.file].t = was.blank ? t : was + "\n" + t; NotificationCenter.default.post(name: .write, object: place.file) }, jump: { m.sheet = nil; m.jump($0) }) { a in m.sheet = nil; Task { if let i: Info = await Core.shared.ask("info", .str(place.file), .num(Double(a.i))) { m.reply(i) } } }
             case .out(let u): ShareSheet(items: u).presentationDetents([.medium, .large])
             case .apple(let u): AppleWindow(to: m.info?.apple ?? [], files: u) { m.sheet = nil; if $0 { Buzz.good(); store.say("Sent by your iPhone. It shows here once your computer has it.") } }.ignoresSafeArea()
             case .share(let t): ShareSheet(items: [t]).presentationDetents([.medium, .large])
@@ -66,7 +66,7 @@ struct ThreadView: View {
         }
         .sheet(item: $m.review) { ReviewView(x: $0) }
         .translationPresentation(isPresented: Binding { m.foreign != nil } set: { if !$0 { m.foreign = nil } }, text: m.foreign ?? "")
-        .fullScreenCover(item: $m.viewer) { v in ViewerView(pics: v.pics, at: v.at) { p in m.viewer = nil; m.jump(p.i) } }
+        .fullScreenCover(item: $m.viewer) { v in ViewerView(file: m.file, pics: v.pics, at: v.at) { p in m.viewer = nil; m.jump(p.i) } }
         .background { MenuWindow(m: m) }
     }
     private var page: some View {
@@ -117,7 +117,7 @@ struct ThreadView: View {
         HStack(spacing: 8) {
             if let i = m.info {
                 RingAvatar(a: i.a, o: i.o, size: 34)
-                VStack(alignment: .leading, spacing: 0) { Text(i.n).font(.headline).lineLimit(1); if !i.sub.isEmpty { Text(i.sub).font(.caption2).foregroundStyle(Theme.dim).lineLimit(1) } }
+                VStack(alignment: .leading, spacing: 0) { Text(i.n).font(.headline).lineLimit(1); if !i.sub.isEmpty { Text(i.sub).font(.caption2).foregroundStyle(Theme.dim).lineLimit(1).minimumScaleFactor(0.8) } }
             }
         }.padding(.horizontal, 8).padding(.vertical, 3).contentShape(.capsule)
     }
@@ -165,6 +165,8 @@ struct Composer: View {
     /// Discord's own emoji, and whether they're shown.
     @State private var own: [Emo] = []
     @State private var picking = false
+    /// Bold and so on.
+    @State private var marking = false
     private let box = Outbox.shared, prefs = Prefs.shared
     private var typed: Typed { box[m.file] }
     private var empty: Bool { typed.t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -231,10 +233,12 @@ struct Composer: View {
                     if way?.id == "discord" { emojiRow }
                     HStack(alignment: .bottom, spacing: 4) {
                         TextField(way?.l ?? "Message", text: Binding { typed.t } set: { box[m.file].t = $0 }, axis: .vertical).lineLimit(1...8).font(.system(size: max(16, prefs.size))).focused($on).padding(.leading, 16).padding(.vertical, 11).accessibilityIdentifier("box")
+                        if on, let w = way?.id, !Mark.of(w).isEmpty { Button { Buzz.tick(); withAnimation(.snappy(duration: 0.2)) { marking.toggle() } } label: { Image(systemName: "textformat").font(.system(size: 17)).foregroundStyle(marking ? Theme.accent : Theme.dim).frame(width: 34, height: 44).contentShape(.rect) }.buttonStyle(.plain).accessibilityLabel("Bold, italic and more").accessibilityIdentifier("marks") }
                         if way?.id == "discord", !own.isEmpty { Button { Buzz.tick(); withAnimation(.snappy(duration: 0.2)) { picking.toggle() } } label: { Image(systemName: picking ? "face.smiling.inverse" : "face.smiling").font(.system(size: 20)).foregroundStyle(picking ? Theme.accent : Theme.dim).frame(width: 34, height: 44).contentShape(.rect) }.buttonStyle(.plain).accessibilityLabel("Discord emoji").accessibilityIdentifier("own-emoji") }
-                        Button { Task { await m.send() } } label: { Image(systemName: "arrow.up").font(.system(size: 16, weight: .bold)).foregroundStyle(empty ? Theme.dim : Color(hex: way?.p.t ?? "#ffffff")).frame(width: 34, height: 34).background(empty ? AnyShapeStyle(Theme.dim.opacity(0.18)) : AnyShapeStyle(LinearGradient(colors: [Color(hex: way?.p.c2 ?? "#4f46e5"), Color(hex: way?.p.c ?? "#4f46e5")], startPoint: .top, endPoint: .bottom)), in: .circle) }
+                        Button { Task { await m.send(); if empty { marking = false } } } label: { Image(systemName: "arrow.up").font(.system(size: 16, weight: .bold)).foregroundStyle(empty ? Theme.dim : Color(hex: way?.p.t ?? "#ffffff")).frame(width: 34, height: 34).background(empty ? AnyShapeStyle(Theme.dim.opacity(0.18)) : AnyShapeStyle(LinearGradient(colors: [Color(hex: way?.p.c2 ?? "#4f46e5"), Color(hex: way?.p.c ?? "#4f46e5")], startPoint: .top, endPoint: .bottom)), in: .circle) }
                             .buttonStyle(.plain).disabled(empty).padding(5).accessibilityLabel("Send by \(way?.l ?? "")").accessibilityIdentifier("send").animation(.snappy(duration: 0.18), value: empty)
                     }
+                    if on, marking, let w = way?.id, !Mark.of(w).isEmpty { MarkRow(way: w) { if let t = $0.put(), box[m.file].t != t { box[m.file].t = t } } }
                 }.glassEffect(.regular.interactive(), in: .rect(cornerRadius: 22, style: .continuous))
             }
         }

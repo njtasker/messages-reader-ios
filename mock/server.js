@@ -44,7 +44,7 @@ function act(b) {
   else if (b.kind === 'comment' && b.words) change(b.file, (c) => { const m = pick(c, b.to), w = b.words; if (!m) return; if (w.what === 'summary') { m.summary = { source: 'Sam', edited: false, text: b.text }; return; } const a = m.attachments.find((x) => x.file === w.file); if (a) a[w.what] = Object.assign({ source: 'Sam' }, a[w.what], { edited: true, text: b.text }); });
   else if (b.kind === 'comment' && b.was) change(b.file, (c) => { const m = pick(c, b.to), i = m ? m.comments.findIndex((x) => x.by === b.was.by && x.at === b.was.at && x.text === b.was.text) : -1; if (i < 0) return; if (b.remove) m.comments.splice(i, 1); else m.comments[i].text = b.text; });
   else if (b.kind === 'comment') change(b.file, (c) => { const m = pick(c, b.to), d = new Date(); if (m) m.comments.push({ by: 'Sam', at: iso(d) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()), text: b.text }); });
-  else if (b.kind === 'note' && b.about) change(b.file, (c) => { for (const k of ['notes', 'birthday']) if (k in b.about) c.meta[k] = b.about[k]; if (b.about.online) { c.meta.online_only = b.about.online.on; if (b.about.online.on) c.meta.reply_within = b.about.online.within; } });
+  else if (b.kind === 'note' && b.about) change(b.file, (c) => { for (const k of ['notes', 'birthday', 'time_zone']) if (k in b.about) c.meta[k] = b.about[k]; if (b.about.online) { c.meta.online_only = b.about.online.on; if (b.about.online.on) c.meta.reply_within = b.about.online.within; } });
   else if (b.kind === 'note' && b.was) change(b.file, (c) => {
     const g = c.notes.find((x) => x.name === b.was.group), i = g ? g.entries.findIndex((e) => (e.date || '') === b.was.date && e.title === b.was.title && e.text === b.was.text) : -1; if (i < 0) return;
     if (b.remove) g.entries.splice(i, 1); else g.entries[i] = F.newNote({ date: b.date || null, time: b.time || null, title: b.title || '', text: b.text });
@@ -59,6 +59,10 @@ function act(b) {
     const c = F.parse(fs.readFileSync(convPath(b.file), 'utf8'), { myName: 'Sam' }), m = pick(c, b.react.to), ref = Drafts.refOf(c.messages, m, (x) => x.text);
     v.n++; v.date = iso(t); v.time = pad(t.getHours()) + ':' + pad(t.getMinutes()); v.author = 'You'; v.note = ''; v.reacts = (v.reacts || []).filter((r) => r.emoji !== b.react.emoji || r.ref !== ref); if (b.react.on) v.reacts.push({ emoji: b.react.emoji, ref }); d.versions.push(v);
     fs.writeFileSync(p, Drafts.serialize(d, path.basename(b.file, '.md'))); changed();
+  } else if (b.kind === 'draft' && b.idea) {
+    const p = path.join(ROOT, 'data', 'Drafts', path.basename(b.file)), Drafts = require('../core/lib/drafts.js'), d = fs.existsSync(p) ? Drafts.parse(fs.readFileSync(p, 'utf8')) : { meta: { markup: 'messages', platform: 'Discord' }, versions: [], ideas: [], comments: [] }, t = new Date();
+    if (b.idea.done != null) d.ideas = d.ideas.filter((x) => x.id !== b.idea.done); else d.ideas.push({ id: Drafts.nextId(d.ideas), date: iso(t), time: pad(t.getHours()) + ':' + pad(t.getMinutes()), author: 'You', text: b.idea.text, reply: null, instead: null });
+    fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, Drafts.serialize(d, path.basename(b.file, '.md'))); changed();
   } else if (b.kind === 'draft' && b.text) {
     const p = path.join(ROOT, 'data', 'Drafts', path.basename(b.file)), Drafts = require('../core/lib/drafts.js'), d = Drafts.parse(fs.readFileSync(p, 'utf8')), t = new Date();
     d.comments.push({ id: Drafts.nextId(d.comments), date: iso(t), time: pad(t.getHours()) + ':' + pad(t.getMinutes()), author: 'You', on: null, replyTo: b.replyTo || null, resolved: false, text: b.text }); fs.writeFileSync(p, Drafts.serialize(d, path.basename(b.file, '.md'))); changed();

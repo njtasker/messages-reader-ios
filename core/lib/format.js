@@ -79,7 +79,7 @@
     for (const a of p.aliases || []) PLATFORM_INDEX.set(a, p.name);
   }
   const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-  const CONTACT_KEYS = ['format', 'type', 'first_name', 'surname', 'nickname', 'phone', 'email', 'accounts', 'birthday', 'photo', 'photos', 'default_service', 'views_on', 'online_only', 'reply_within', 'send_wait', 'added_from', 'enough_details', 'notes'];
+  const CONTACT_KEYS = ['format', 'type', 'first_name', 'surname', 'nickname', 'phone', 'email', 'accounts', 'birthday', 'photo', 'photos', 'default_service', 'views_on', 'time_zone', 'online_only', 'reply_within', 'send_wait', 'added_from', 'enough_details', 'notes'];
   const GROUP_KEYS = ['format', 'type', 'name', 'participants', 'members', 'created', 'owner', 'admins', 'member_log', 'accounts', 'photo', 'photos', 'default_service', 'online_only', 'reply_within', 'notes'];
   const ATTACHMENT_KINDS = ['photo', 'video', 'live photo', 'audio', 'voice memo', 'gif', 'sticker', 'memoji', 'link', 'location', 'contact', 'file', 'document', 'other'];
   const TAPBACK_WORDS = {
@@ -733,6 +733,20 @@
     const u = (x[2] || 'h')[0].toLowerCase();
     return +x[1] * (u === 'm' ? 1 / 60 : u === 'd' ? 24 : 1);
   }
+  /**
+   * What time it is for them (2.46; `time_zone` in their details, e.g. Europe/Stockholm): { hm, off: minutes ahead of here, day: -1, 0 or 1
+   * from today }. null when it isn't known, or is the same as here.
+   */
+  function theirTime(meta, at) {
+    const z = String((meta && meta.time_zone) || '').trim(), n = at || new Date(), pad = (x) => String(x).padStart(2, '0'); let p;
+    if (!z) return null;
+    try { p = new Intl.DateTimeFormat('en-US', { timeZone: z, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' }).formatToParts(n); } catch (_) { return null; }
+    const g = (k) => +(p.find((x) => x.type === k) || {}).value, day = Date.UTC(g('year'), g('month') - 1, g('day')), today = Date.UTC(n.getFullYear(), n.getMonth(), n.getDate()), h = g('hour') % 24;
+    const off = Math.round((day - today) / 60000) + (h - n.getHours()) * 60 + g('minute') - n.getMinutes();
+    return off ? { hm: pad(h) + ':' + pad(g('minute')), off, day: Math.round((day - today) / 86400000) } : null;
+  }
+  /** "11 h behind", "1.5 h ahead" */
+  function offWords(off) { const h = Math.abs(off) / 60; return (h % 1 ? String(Math.round(h * 100) / 100) : h) + ' h ' + (off > 0 ? 'ahead' : 'behind'); }
   /** What they read messages on (2.26): 'iPhone', 'Android' or 'Windows'; '' if it doesn't say. */
   function viewsOn(meta) {
     const s = String((meta && meta.views_on) || '').trim();
@@ -871,7 +885,7 @@
     for (const k of keys) {
       let v = meta[k];
       if (k === 'online_only') v = onlineOnly(meta);
-      if ((k === 'reply_within' || k === 'send_wait' || k === 'views_on' || k === 'added_from' || k === 'enough_details' || k === 'created' || k === 'owner' || k === 'admins' || k === 'member_log') && (v == null || String(v).trim() === '')) continue;   // only when it's been set
+      if ((k === 'reply_within' || k === 'send_wait' || k === 'views_on' || k === 'time_zone' || k === 'added_from' || k === 'enough_details' || k === 'created' || k === 'owner' || k === 'admins' || k === 'member_log') && (v == null || String(v).trim() === '')) continue;   // only when it's been set
       if (k === 'default_service') v = defaultService(meta);
       lines.push(fmValue(k, v == null ? '' : v));
     }
@@ -937,7 +951,7 @@
     parse, serialize, serializeSelection, messageBlock, emptyConversation,
     newNoteGroup, newNote, parseNoteHead, noteHeading, notesBlocks, cleanNoteName,
     newMessage, nextUid, senderKey, ownName, canonService, canonEmoji, normText,
-    contactLabel, displayName, participants, convType, defaultService, snippetOf, accounts, accountsText, photoList, onlineOnly, replyWithin, sendWait, viewsOn,
+    contactLabel, displayName, participants, convType, defaultService, snippetOf, accounts, accountsText, photoList, onlineOnly, replyWithin, sendWait, viewsOn, theirTime, offWords,
     sortByDate, assignIds, weekday, isValidDate, parseDateHeading
   };
 });

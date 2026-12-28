@@ -208,6 +208,7 @@ function inQuiet(d) {
 /** Every minute, and every 15 from the host in the tray: the rings, and a Windows notification when someone's (nearly) overdue. */
 function onlineTick() {
   if (S.loading) return;
+  if (!document.hidden) renderTheirTime();
   const list = S.convs.filter(isOnlineOnly);
   const sig = list.map((c) => { const s = replyState(c); return c.file + s.kind + Math.round(Math.min(1.02, s.ratio) * 60) + onlDur(Math.abs(s.limit * 3600000 * (1 - s.ratio))) + replySnoozed(c); }).join('|');
   if (sig !== ONL.sig && !document.hidden && !S.sbQuery.trim()) renderSidebar();

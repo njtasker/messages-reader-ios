@@ -26,6 +26,7 @@ struct ReviewView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var left: Int
     @State private var answered = false
+    @State private var spoilers = false
     init(x: ThreadModel.Reviewing) { self.x = x; _left = State(initialValue: x.r.wait) }
     private var go: String { x.only ? "React" : "Send" }
     private func answer(_ a: ThreadModel.Answer) { guard !answered else { return }; answered = true; x.done(a); dismiss() }
@@ -36,11 +37,12 @@ struct ReviewView: View {
             if x.r.online == 1 {
                 ScrollView { VStack(alignment: .leading, spacing: 7) {
                     ForEach(x.r.reacts, id: \.self) { r in HStack(spacing: 10) { EmojiView(e: r.e, img: r.img, size: 28); Text("\(Text(r.who).fontWeight(.semibold)) \(r.words)").font(.subheadline).foregroundStyle(Theme.dim).lineLimit(3) } }
-                    ForEach(Array(x.r.texts.enumerated()), id: \.offset) { _, t in Text(t).font(.system(size: Prefs.shared.size)).padding(.horizontal, 14).padding(.vertical, 9).background(Theme.them, in: .rect(cornerRadius: 18)) }
+                    ForEach(Array(x.r.texts.enumerated()), id: \.offset) { k, t in Group { if k < x.r.b.count { RichView(blocks: x.r.b[k], size: Prefs.shared.size, color: Theme.text, shown: $spoilers) } else { Text(t).font(.system(size: Prefs.shared.size)) } }.padding(.horizontal, 14).padding(.vertical, 9).background(Theme.them, in: .rect(cornerRadius: 18)) }
                 }.frame(maxWidth: .infinity, alignment: .leading) }.scrollBounceBehavior(.basedOnSize).frame(maxHeight: 300).fixedSize(horizontal: false, vertical: true)
             }
             if x.r.cost == 1 { warn("It may be expensive, and you’ve asked Messages to avoid texting.") }
             ForEach(x.r.flags, id: \.self) { warn($0) }
+            if let t = x.r.there, t.night == 1 { Label("It’s \(t.t) for \(x.r.short)", systemImage: "moon.fill").font(.subheadline).foregroundStyle(Theme.dim) }
             Button { answer(.send) } label: { Text(left > 0 ? "\(go) · \(left)" : go).font(.headline).monospacedDigit().contentTransition(.numericText()).frame(maxWidth: .infinity, minHeight: 34) }.buttonStyle(.glassProminent).tint(Theme.solid).disabled(left > 0).accessibilityIdentifier("review-send")
             if x.quick { Button { answer(.draft) } label: { Text(x.hasDraft ? "Add to the draft" : "Add to a draft").frame(maxWidth: .infinity, minHeight: 30) }.buttonStyle(.glass) }
             Button { answer(.no) } label: { Text(x.quick ? "Cancel" : "Keep editing").frame(maxWidth: .infinity, minHeight: 30) }.buttonStyle(.glass)
@@ -140,6 +142,7 @@ struct FixView: View {
 }
 struct FixOne: View {
     let file: String, i: Info, f: Fix
+    var saved: (String) -> Void = { _ in }
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
     @State private var busy = false
@@ -158,7 +161,7 @@ struct FixOne: View {
     private func save() {
         busy = true
         Task {
-            if await Saver.go("comment", file, ["to": .of(i.to), "text": .str(text), "words": .obj(["what": .str(f.w), "file": .str(f.a?.f ?? ""), "was": .str(f.t)])], done: "\(title) saved") { dismiss() }
+            if await Saver.go("comment", file, ["to": .of(i.to), "text": .str(text), "words": .obj(["what": .str(f.w), "file": .str(f.a?.f ?? ""), "was": .str(f.t)])], done: "\(title) saved") { saved(text); dismiss() }
             busy = false
         }
     }
@@ -199,11 +202,34 @@ struct NoteView: View {
 }
 
 /// A few lines on who they are, and their birthday.
+/// Where somebody is, by city.
+struct ZoneView: View {
+    @Binding var zone: String
+    @Environment(\.dismiss) private var dismiss
+    @State private var q = ""
+    @State private var searching = false
+    /// (The search is put away first, or its box stays on the screen before this one.)
+    private func choose(_ z: String) { zone = z; if searching { searching = false; Task { try? await Task.sleep(for: .milliseconds(350)); dismiss() } } else { dismiss() } }
+    private static let all: [(id: String, city: String, part: String)] = TimeZone.knownTimeZoneIdentifiers.filter { $0.contains("/") }.map { ($0, city($0), String($0.prefix { $0 != "/" })) }.sorted { $0.city < $1.city }
+    static func city(_ z: String) -> String { z.split(separator: "/").dropFirst().reversed().joined(separator: ", ").replacingOccurrences(of: "_", with: " ") }
+    var body: some View {
+        List {
+            if q.isEmpty { Button { choose("") } label: { HStack { Text("Not set"); Spacer(); if zone.isEmpty { Image(systemName: "checkmark").foregroundStyle(Theme.accent) } } }.foregroundStyle(Theme.text) }
+            ForEach(Self.all.filter { q.isEmpty || ($0.city + " " + $0.part).localizedStandardContains(q) }, id: \.id) { z in
+                Button { choose(z.id) } label: { HStack { VStack(alignment: .leading, spacing: 1) { Text(z.city); Text(z.part).font(.caption).foregroundStyle(Theme.dim) }; Spacer(); Text(Self.now(z.id)).foregroundStyle(Theme.dim).monospacedDigit(); if zone == z.id { Image(systemName: "checkmark").foregroundStyle(Theme.accent) } } }.foregroundStyle(Theme.text)
+            }
+        }.listStyle(.plain).searchable(text: $q, isPresented: $searching, placement: .navigationBarDrawer(displayMode: .always), prompt: "A big city near them").navigationTitle("Where they are").navigationBarTitleDisplayMode(.inline)
+    }
+    private static func now(_ z: String) -> String { var f = Date.FormatStyle(date: .omitted, time: .shortened); f.timeZone = TimeZone(identifier: z) ?? .current; return Date().formatted(f) }
+}
+
 struct AboutView: View {
-    let file: String, name: String, was: String, born: String, group: Bool, online: Bool, within: Double
+    let file: String, name: String, was: String, born: String, group: Bool, zone: String, online: Bool, within: Double
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
     @State private var known = false
+    @State private var began = false
+    @State private var place = ""
     @State private var only = false
     @State private var hours = 24.0
     private var asksOnline: Bool { !group && Store.shared.sync.fixes }
@@ -213,20 +239,23 @@ struct AboutView: View {
     @State private var date = Date()
     @State private var busy = false
     private var day: String { let c = Calendar.current.dateComponents([.year, .month, .day], from: date); return known ? String(format: "%04d-%02d-%02d", c.year ?? 2000, c.month ?? 1, c.day ?? 1) : "" }
-    private var written: Bool { text != was || (!group && day != born) || (asksOnline && (only != online || (only && hours != within))) }
+    private var written: Bool { text != was || (!group && day != born) || (asksOnline && (place != zone || only != online || (only && hours != within))) }
     var body: some View {
         Form {
             Section { TextField("Who they are and how you know them", text: $text, axis: .vertical).lineLimit(5...16).accessibilityIdentifier("about-text") } footer: { Text("Claude reads this first when helping with a reply.") }
             if !group { Section { Toggle("I know their birthday", isOn: $known).tint(Theme.toggle); if known { DatePicker("Birthday", selection: $date, in: ...Date(), displayedComponents: .date) } } }
+            if asksOnline { Section { NavigationLink { ZoneView(zone: $place) } label: { LabeledContent("Where they are", value: place.isEmpty ? "Not set" : ZoneView.city(place)) }.accessibilityIdentifier("zone") } footer: { Text("If that’s another time zone, their time is shown beside their name.") } }
             if asksOnline { Section { Toggle("I know them mainly online", isOn: $only.animation()).tint(Theme.toggle).accessibilityIdentifier("online-only"); if only { Picker("Aim to reply within", selection: $hours) { ForEach(choices, id: \.self) { Text(Self.words($0)).tag($0) } } } } footer: { Text("They’re at the top of the list with how long they’ve waited, and you see each message once more before it goes. The same on your computers.") } }
             Section { BigButton(t: "Save", busy: busy) { save() }.disabled(!written).listRowInsets(EdgeInsets()).listRowBackground(Color.clear).accessibilityIdentifier("save-about") }
         }.bar("About \(name)", written: written).onAppear {
-            text = was; only = online; hours = within; let p = born.split(separator: "-").compactMap { Int($0) }; known = p.count == 3
+            guard !began else { return }; began = true      // (coming back from choosing a place)
+            text = was; place = zone; only = online; hours = within; let p = born.split(separator: "-").compactMap { Int($0) }; known = p.count == 3
             date = Calendar.current.date(from: DateComponents(year: known ? p[0] : 2000, month: known ? p[1] : 1, day: known ? p[2] : 1, hour: 12)) ?? date
         }
     }
     private func save() {
         var a: [String: JSONValue] = ["notes": .str(text)], w: [String: JSONValue] = ["notes": .str(was)]; if !group { a["birthday"] = .str(day); w["birthday"] = .str(born) }
+        if asksOnline, place != zone { a["time_zone"] = .str(place); w["time_zone"] = .str(zone) }
         if asksOnline, only != online || (only && hours != within) { a["online"] = .obj(["on": .bool(only), "within": .str(Self.said(hours))]); w["online"] = .obj(["on": .bool(online), "within": .str(Self.said(within))]) }
         a["was"] = .obj(w)
         busy = true; Task { if await Saver.go("note", file, ["about": .obj(a), "title": .str("About")], done: "Saved") { dismiss() }; busy = false }
@@ -235,19 +264,35 @@ struct AboutView: View {
 
 /// What they've asked, what you've noted lately and what the last calls were about: for a reply that misses nothing, or a new conversation.
 struct BringView: View {
-    let file: String, name: String, jump: (Int) -> Void, reply: (Asked) -> Void
+    let file: String, name: String, write: (String) -> Void, jump: (Int) -> Void, reply: (Asked) -> Void
     @State private var b: Bring? = nil
+    @State private var later = ""
+    @State private var busy = false
+    /// (The words go twice: Messages Phone wants some with everything about a draft.)
+    private func keep() { guard !later.blank, !busy else { return }; busy = true; let t = later; Task { if await Saver.go("draft", file, ["idea": .obj(["text": .str(t)]), "text": .str(t)], done: "Kept for later") { later = "" }; busy = false } }
+    private func said(_ i: Idea) { b?.ideas.removeAll { $0.id == i.id }; Task { if await !Saver.go("draft", file, ["idea": .obj(["done": .num(Double(i.id)), "was": .str(i.raw)]), "text": .str(i.raw)], done: "Put away") { await load() } } }
+    private func load() async { b = await Core.shared.ask("bring", .str(file)) ?? Bring() }
     var body: some View {
         List {
             if let b {
+                if Store.shared.sync.fixes || !b.ideas.isEmpty {
+                    Section {
+                        ForEach(b.ideas) { i in
+                            Button { write(i.t) } label: { VStack(alignment: .leading, spacing: 3) { Text(i.t).foregroundStyle(Theme.text); Text([i.by, i.at].filter { !$0.isEmpty }.joined(separator: " · ")).font(.caption).foregroundStyle(Theme.dim) }.multilineTextAlignment(.leading) }.accessibilityIdentifier("idea")
+                                .swipeActions { if Store.shared.sync.fixes { Button("Said it", systemImage: "checkmark") { said(i) }.tint(Theme.solid) } }
+                                .contextMenu { Button("Put it in the message box", systemImage: "square.and.pencil") { write(i.t) }; Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = i.t; Store.shared.say("Copied") }; if Store.shared.sync.fixes { Button("Said it: put it away", systemImage: "checkmark") { said(i) } } }
+                        }
+                        if Store.shared.sync.fixes { HStack(alignment: .bottom, spacing: 8) { TextField("Something to say later", text: $later, axis: .vertical).lineLimit(1...5).accessibilityIdentifier("later"); if !later.blank { Button { keep() } label: { if busy { ProgressView() } else { Image(systemName: "arrow.up.circle.fill").font(.title2) } }.buttonStyle(.plain).foregroundStyle(Theme.accent).accessibilityLabel("Keep it").accessibilityIdentifier("later-keep") } } }
+                    } header: { Text("For later") } footer: { Text(b.ideas.isEmpty ? "Never sent. It’s kept here and with the ideas on your computer, where Claude sees it too." : "Tap one to put it in the message box. Swipe it away once it’s said.") }
+                }
                 if !b.up.isEmpty { Section { Label(b.up, systemImage: "birthday.cake.fill").foregroundStyle(Theme.cake) } }
                 if !b.asked.isEmpty { Section { ForEach(b.asked, id: \.self) { a in Button { reply(a) } label: { VStack(alignment: .leading, spacing: 3) { Text(a.t).foregroundStyle(Theme.text); Text(a.who + " · " + a.d).font(.caption).foregroundStyle(Theme.dim) }.multilineTextAlignment(.leading) }.accessibilityIdentifier("asked") } } header: { Text("Asked since you wrote") } footer: { Text("Tap one to reply to it.") } }
                 if !b.notes.isEmpty { Section("Your notes lately") { ForEach(b.notes, id: \.self) { NoteRow(e: $0) } } }
                 if !b.calls.isEmpty { Section("The last calls") { ForEach(b.calls, id: \.self) { c in Button { if let i = c.i { jump(i) } } label: { NoteRow(e: c) }.foregroundStyle(Theme.text) } } }
             }
         }
-        .overlay { if let b, b.asked.isEmpty, b.notes.isEmpty, b.calls.isEmpty, b.up.isEmpty { ContentUnavailableView("Nothing noted yet", systemImage: "lightbulb", description: Text("Notes you add about \(name), and summaries of your calls, show up here.")) } }
-        .bar("Things to bring up").presentationDetents([.medium, .large]).task { b = await Core.shared.ask("bring", .str(file)) ?? Bring() }
+        .overlay { if let b, b.asked.isEmpty, b.notes.isEmpty, b.calls.isEmpty, b.up.isEmpty, b.ideas.isEmpty, !Store.shared.sync.fixes { ContentUnavailableView("Nothing noted yet", systemImage: "lightbulb", description: Text("Notes you add about \(name), and summaries of your calls, show up here.")) } }
+        .bar("Things to bring up").presentationDetents([.medium, .large]).task(id: Store.shared.tick(file)) { await load() }
     }
 }
 

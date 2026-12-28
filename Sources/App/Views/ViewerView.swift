@@ -4,7 +4,8 @@ import Photos
 import VisionKit
 
 struct ViewerView: View {
-    let pics: [Pic], go: ((Pic) -> Void)?
+    /// The conversation they're from, unless each says so itself.
+    let file: String, pics: [Pic], go: ((Pic) -> Void)?
     @State private var at: Int
     @State private var bars = true
     @State private var share: URL? = nil
@@ -12,7 +13,13 @@ struct ViewerView: View {
     @State private var drag: CGFloat = 0
     @Environment(\.dismiss) private var dismiss
     @State private var whole = 0
-    init(pics: [Pic], at: Int, go: ((Pic) -> Void)?) { self.pics = pics; self.go = go; _at = State(initialValue: at) }
+    /// Correcting what it says a picture shows, and what was corrected since these were listed.
+    private struct Fixing: Identifiable { let id = UUID(), file: String, i: Info, f: Fix }
+    @State private var fixing: Fixing? = nil
+    @State private var fixed: [String: String] = [:]
+    private var says: String { fixed[p.id] ?? p.d }
+    private func fix() { let p = p, c = p.c ?? file; Task { if let i: Info = await Core.shared.ask("info", .str(c), .num(Double(p.i))), let f = i.fix.first(where: { $0.w == "description" && $0.a?.f == p.f }) { fixing = Fixing(file: c, i: i, f: f) } else { Store.shared.say("That one can’t be changed from here") } } }
+    init(file: String = "", pics: [Pic], at: Int, go: ((Pic) -> Void)?) { self.file = file; self.pics = pics; self.go = go; _at = State(initialValue: at) }
     private var p: Pic { pics[min(at, pics.count - 1)] }
     var body: some View {
         ZStack {
@@ -22,6 +29,7 @@ struct ViewerView: View {
             } }.tabViewStyle(.page(indexDisplayMode: .never)).ignoresSafeArea().offset(y: drag).scaleEffect(1 - min(0.2, drag / 1500))
             if bars { over.transition(.opacity).opacity(drag > 0 ? 0 : 1) }
         }.preferredColorScheme(.dark).statusBarHidden(!bars).presentationBackground(.clear)
+        .sheet(item: $fixing) { x in let id = p.id; FixOne(file: x.file, i: x.i, f: x.f) { fixed[id] = $0 } }
         .sheet(item: $share) { u in ShareSheet(items: [u]).presentationDetents([.medium, .large]) }
         .notices()
     }
@@ -30,13 +38,14 @@ struct ViewerView: View {
             HStack { round("xmark", "Close") { dismiss() }; Spacer(); VStack(spacing: 1) { Text(p.who).font(.subheadline.weight(.semibold)); Text(p.t).font(.caption).opacity(0.8) }.foregroundStyle(.white); Spacer(); menu }.padding(.horizontal, 14)
             Spacer()
             if p.v == 0, Wire.shared.state.mobile, whole >= 0, Media.shared.partly(p.f) { full }
-            if !p.d.isEmpty, p.v == 0 { Text(p.d).font(.footnote).foregroundStyle(.white).lineLimit(4).padding(12).frame(maxWidth: .infinity, alignment: .leading).background(.black.opacity(0.5), in: .rect(cornerRadius: 14)).padding(14) }
+            if !says.isEmpty, p.v == 0 { Text(says).font(.footnote).foregroundStyle(.white).lineLimit(4).padding(12).frame(maxWidth: .infinity, alignment: .leading).background(.black.opacity(0.5), in: .rect(cornerRadius: 14)).padding(14) }
         }
     }
     private var menu: some View {
         Menu {
             if let go { Button("Go to the message", systemImage: "arrow.right") { go(p) } }
             Button("Save to Photos", systemImage: "square.and.arrow.down") { save() }
+            if p.v == 0, p.i >= 0, !(p.c ?? file).isEmpty, Store.shared.sync.fixes { Button(says.isEmpty ? "Say what it shows" : "Correct what’s written", systemImage: "pencil.line") { fix() } }
             Button("Share", systemImage: "square.and.arrow.up") { get { share = try await Media.shared.named(p.f) } }
         } label: { Group { if getting { ProgressView().tint(.white) } else { Image(systemName: "ellipsis").font(.system(size: 17, weight: .semibold)).foregroundStyle(.white) } }.frame(width: 44, height: 44) }.glassEffect(.regular.interactive(), in: .circle).accessibilityLabel("More")
     }

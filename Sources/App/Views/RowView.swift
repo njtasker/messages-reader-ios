@@ -197,10 +197,18 @@ struct OutState: View {
     private func b(_ t: String, _ a: String) -> some View { Button(t) { act.out(id, a) }.font(.subheadline.weight(.semibold)).buttonStyle(.bordered).buttonBorderShape(.capsule) }
 }
 
+/// Something in a message that does something when it's tapped, and leaves holding it to the message's menu. (A Button keeps the finger to itself:
+/// holding the quoted part of a reply went to that message instead of opening the menu.)
+struct Press<L: View>: View {
+    private let go: () -> Void, label: L
+    init(_ go: @escaping () -> Void, @ViewBuilder label: () -> L) { self.go = go; self.label = label() }
+    var body: some View { label.contentShape(.rect).onTapGesture(perform: go).accessibilityElement(children: .combine).accessibilityAddTraits(.isButton).accessibilityAction { go() } }
+}
+
 struct QuoteView: View {
     let q: Quote, size: CGFloat, act: RowActions
     var body: some View {
-        Button { if q.i >= 0 { act.jump(q.i) } } label: {
+        Press { if q.i >= 0 { act.jump(q.i) } } label: {
             HStack(spacing: 6) {
                 Image(systemName: "arrowshape.turn.up.left.fill").font(.system(size: size * 0.75))
                 if !q.f.isEmpty { Thumb(name: q.f, side: size * 1.6) }
@@ -262,7 +270,7 @@ struct AttView: View {
         case "video": VStack(alignment: .leading, spacing: 4) { PhotoView(a: a, video: true, most: most).onTapGesture { act.photo(a, row) }.accessibilityAddTraits(.isButton); if let t = a.tr { Spoken(t: t, size: style.size, found: a.mk ?? []) } }
         case "sticker": Sticker(a: a)
         case "audio": VStack(alignment: .leading, spacing: 4) { VoiceView(a: a); if let t = a.tr { Spoken(t: t, size: style.size, found: a.mk ?? []) } }
-        case "link": Button { if let u = a.url.flatMap({ URL(string: $0) }) { open(u) } } label: { chip("link", a.d, "") }.buttonStyle(.plain)
+        case "link": Press { if let u = a.url.flatMap({ URL(string: $0) }) { open(u) } } label: { chip("link", a.d, "") }.buttonStyle(.plain)
         case "lottie": Moved(a: a)
         case "file": FileView(a: a, chip: chip("doc", a.d, (a.f as NSString).pathExtension.uppercased()))
         default: if let t = a.tr { Spoken(t: t, size: style.size, found: a.mk ?? []) } else { chip("doc", a.d, "Not saved").opacity(0.7) }
@@ -311,7 +319,7 @@ struct FileView<C: View>: View {
     @State private var url: URL? = nil
     @State private var busy = false
     var body: some View {
-        Button { busy = true; Task { do { url = try await Media.shared.named(a.f) } catch { Store.shared.say(error.localizedDescription) }; busy = false } } label: { chip.overlay(alignment: .trailing) { if busy { ProgressView().padding(.trailing, 10) } } }
+        Press { guard !busy else { return }; busy = true; Task { do { url = try await Media.shared.named(a.f) } catch { Store.shared.say(error.localizedDescription) }; busy = false } } label: { chip.overlay(alignment: .trailing) { if busy { ProgressView().padding(.trailing, 10) } } }
             .buttonStyle(.plain).quickLookPreview($url)
     }
 }
@@ -337,7 +345,7 @@ struct PhotoView: View {
     var body: some View {
         ZStack {
             Theme.card
-            if gif, play { Moving(name: a.f) } else if let i = ready { Image(uiImage: i).resizable().scaledToFill() } else if held, !video { Button { asked = true; tries += 1 } label: { hint("arrow.down.circle", "Tap to load" + weight) }.buttonStyle(.plain).accessibilityIdentifier("load") } else if gone, !video || Store.shared.link != .ok { Button { tries += 1 } label: { hint("arrow.clockwise", Store.shared.link == .ok ? "Not available yet" : "Needs a connection") }.buttonStyle(.plain) } else if !gone { ProgressView() }
+            if gif, play { Moving(name: a.f) } else if let i = ready { Image(uiImage: i).resizable().scaledToFill() } else if held, !video { Press { asked = true; tries += 1 } label: { hint("arrow.down.circle", "Tap to load" + weight) }.buttonStyle(.plain).accessibilityIdentifier("load") } else if gone, !video || Store.shared.link != .ok { Press { tries += 1 } label: { hint("arrow.clockwise", Store.shared.link == .ok ? "Not available yet" : "Needs a connection") }.buttonStyle(.plain) } else if !gone { ProgressView() }
             if video, !(gone && Store.shared.link != .ok && !held) { VStack(spacing: 8) { Image(systemName: "play.fill").font(.title2).foregroundStyle(.white).padding(16).background(.black.opacity(0.45), in: .circle); if held { Text("Video" + weight).font(.footnote).foregroundStyle(Theme.dim) } } }
         }
         .frame(width: box.width, height: box.height).clipShape(.rect(cornerRadius: 16, style: .continuous)).contentShape(.rect)
@@ -408,7 +416,7 @@ struct VoiceView: View {
     private var part: Double { on && v.length > 0 ? v.at / v.length : 0 }
     var body: some View {
         HStack(spacing: 8) {
-            Button { Buzz.tap(); v.toggle(a.f) } label: { ZStack { Circle().fill(Theme.accent); if on && v.busy { ProgressView().tint(.white) } else { Image(systemName: on && v.playing ? "pause.fill" : "play.fill").font(.system(size: 15, weight: .bold)).foregroundStyle(Color(light: "#ffffff", dark: "#111114")).contentTransition(.symbolEffect(.replace)) } }.frame(width: 36, height: 36) }
+            Press { Buzz.tap(); v.toggle(a.f) } label: { ZStack { Circle().fill(Theme.accent); if on && v.busy { ProgressView().tint(.white) } else { Image(systemName: on && v.playing ? "pause.fill" : "play.fill").font(.system(size: 15, weight: .bold)).foregroundStyle(Color(light: "#ffffff", dark: "#111114")).contentTransition(.symbolEffect(.replace)) } }.frame(width: 36, height: 36) }
                 .buttonStyle(.plain).accessibilityLabel(on && v.playing ? "Pause" : "Play the recording")
             GeometryReader { g in
                 HStack(alignment: .center, spacing: 2) { ForEach(0..<34, id: \.self) { i in Capsule().fill(Double(i) / 34 < part ? Theme.accent : Theme.dim.opacity(0.4)).frame(height: max(3, 26 * CGFloat(i < bars.count ? bars[i] : 0.12))) } }

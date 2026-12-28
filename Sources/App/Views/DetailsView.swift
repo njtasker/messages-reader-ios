@@ -43,7 +43,7 @@ struct DetailsPage: View {
         .fullScreenCover(item: $look) { v in ViewerView(pics: v.pics, at: v.at, go: nil) }
         .task(id: Store.shared.tick(file)) { d = await Core.shared.ask("details", .str(file)) ?? d }
         .sheet(item: $changing) { e in NoteView(file: file, groups: d?.groups ?? [], was: e.was) }
-        .sheet(isPresented: $about) { AboutView(file: file, name: d?.n ?? "", was: d?.aboutT ?? "", born: d?.born ?? "", group: d?.g == 1, online: d?.onl == 1, within: d?.within ?? 24) }
+        .sheet(isPresented: $about) { AboutView(file: file, name: d?.n ?? "", was: d?.aboutT ?? "", born: d?.born ?? "", group: d?.g == 1, zone: d?.zone ?? "", online: d?.onl == 1, within: d?.within ?? 24) }
         .sheet(isPresented: $noting) { NoteView(file: file, groups: d?.groups ?? []) }
     }
     /// Ways to reach them that are other apps' to do: a call, or their chat there.
@@ -107,7 +107,7 @@ struct GalleryView: View {
         .overlay { if !q.blank, shown.isEmpty { ContentUnavailableView.search(text: q) } }
         .searchable(text: $q, prompt: "What’s in it, or who sent it")
         .navigationTitle("Photos and videos").navigationBarTitleDisplayMode(.inline).task { l = await Core.shared.ask("pics", .str(file)) ?? [] }
-        .fullScreenCover(item: $view) { v in ViewerView(pics: v.pics, at: v.at) { p in view = nil; if let open { open(p) } else { jump(p.i) } } }
+        .fullScreenCover(item: $view) { v in ViewerView(file: file, pics: v.pics, at: v.at) { p in view = nil; if let open { open(p) } else { jump(p.i) } } }
     }
     private func square(_ p: Pic) -> some View {
         Color.clear.aspectRatio(1, contentMode: .fit).overlay { Tile(p: p) }.clipped().contentShape(.rect).onTapGesture { let r = Array(shown.reversed()); view = .init(pics: r, at: r.firstIndex(of: p) ?? 0) }
