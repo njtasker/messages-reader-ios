@@ -265,6 +265,8 @@ struct Place: Hashable { var file: String, at: Int? = nil, q: String? = nil; var
 
     var lock: Bool { didSet { d.set(lock, forKey: "lock"); Task { await Handout.shared.write() } } }
     var haptics: Bool { didSet { d.set(haptics, forKey: "haptics") } }
+    /// The version whose news has been read.
+    var news: String { didSet { d.set(news, forKey: "news") } }
     /// These follow the computer until they're set differently here (nil: as there), and again once they're set the same.
     private var links1: Bool? { didSet { d.set(links1, forKey: "links") } }
     private var even1: Bool? { didSet { d.set(even1, forKey: "even") } }
@@ -284,6 +286,7 @@ struct Place: Hashable { var file: String, at: Int? = nil, q: String? = nil; var
     /// Pictures on mobile data: "small", "all" of them as they are, or only with a "tap".
     var mobile: String { didSet { d.set(mobile, forKey: "mobile") } }
     private init() {
+        news = Testing.still ? ProcessInfo.processInfo.environment["TEST_NEWS"] ?? News.now : d.string(forKey: "news") ?? ""
         size = d.object(forKey: "size") as? Double ?? 17; layout = d.string(forKey: "layout") ?? ""; theme = d.string(forKey: "theme") ?? ""
         lines = d.string(forKey: "lines") ?? ""; lineOpacity = d.object(forKey: "lineOpacity") as? Double ?? -1; gap = d.object(forKey: "gap") as? Double ?? -1; names = d.string(forKey: "names") ?? ""; grey = d.bool(forKey: "grey")
         lock = d.bool(forKey: "lock"); haptics = d.object(forKey: "haptics") as? Bool ?? true; rate = d.double(forKey: "rate"); even1 = d.object(forKey: "even") as? Bool; links1 = d.object(forKey: "links") as? Bool; tones1 = d.object(forKey: "tones") as? Bool

@@ -12,6 +12,7 @@ struct ListScreen: View {
     /// The search field is open. With nothing in it yet, there's everything to look through.
     @State private var looking = false
     @State private var browse: Browsing? = nil
+    @State private var news: News.Open? = nil
     /// Only yours or theirs, and only one kind of thing, as in the PC's search. With either, words aren't needed.
     @State private var who = ""
     @State private var kind = ""
@@ -37,6 +38,7 @@ struct ListScreen: View {
                 .navigationDestination(for: Place.self) { ThreadView(place: $0).id($0.id) }
         }
         .sheet(isPresented: $settings) { SettingsView() }
+        .sheet(item: $news, onDismiss: { withAnimation(.snappy) { Prefs.shared.news = News.now } }) { n in NewsView(only: n.l).bar(n.l.isEmpty ? "What it can do" : "What’s new").presentationDetents(n.l.isEmpty ? [.large] : [.medium, .large]) }
         .onChange(of: store.path) { if !store.path.isEmpty { Self.keysAway(); details = nil; settings = false; browse = nil } }
         .sheet(item: $remind) { r in RemindView(file: r.f, name: r.n) }
         .sheet(item: $browse) { b in NavigationStack { b.view }.presentationDragIndicator(.visible) }
@@ -48,6 +50,7 @@ struct ListScreen: View {
 
     @ViewBuilder private var chats: some View {
         if Signed.soon { SignedCard().listRowSeparator(.hidden).listRowInsets(EdgeInsets(top: 4, leading: 14, bottom: 8, trailing: 14)) }
+        if News.due, !store.list.rest.isEmpty || !store.list.online.isEmpty { NewsCard { news = News.Open(l: News.fresh) }.listRowSeparator(.hidden).listRowInsets(EdgeInsets(top: 4, leading: 14, bottom: 8, trailing: 14)) }
         if let n = store.list.nudge { NudgeCard(n: n, later: (store.list.online + store.list.rest).first { $0.f == n.f }?.m ?? []) { store.open(n.f) }.listRowSeparator(.hidden).listRowInsets(EdgeInsets(top: 4, leading: 14, bottom: 8, trailing: 14)) }
         if !store.list.online.isEmpty { head("Online only"); ForEach(store.list.online) { row($0) } }
         if !store.list.rest.isEmpty { if !store.list.online.isEmpty { head("Everyone else") }; ForEach(store.list.rest) { row($0) } }

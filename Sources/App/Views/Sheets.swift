@@ -208,18 +208,19 @@ struct ZoneView: View {
     @Binding var zone: String
     @Environment(\.dismiss) private var dismiss
     @State private var q = ""
-    @State private var searching = false
-    /// (The search is put away first, or its box stays on the screen before this one.)
-    private func choose(_ z: String) { zone = z; if searching { searching = false; Task { try? await Task.sleep(for: .milliseconds(350)); dismiss() } } else { dismiss() } }
+    @FocusState private var typing: Bool
+    private func choose(_ z: String) { zone = z; typing = false; dismiss() }
     private static let all: [(id: String, city: String, part: String)] = TimeZone.knownTimeZoneIdentifiers.filter { $0.contains("/") }.map { ($0, city($0), String($0.prefix { $0 != "/" })) }.sorted { $0.city < $1.city }
     static func city(_ z: String) -> String { z.split(separator: "/").dropFirst().reversed().joined(separator: ", ").replacingOccurrences(of: "_", with: " ") }
     var body: some View {
         List {
+            // (A plain field: with iOS's own search box, going back from here sometimes left the box behind, or didn't happen.)
+            HStack(spacing: 8) { Image(systemName: "magnifyingglass").foregroundStyle(Theme.dim); TextField("A big city near them", text: $q).focused($typing).autocorrectionDisabled().submitLabel(.done).accessibilityIdentifier("city") }.padding(.horizontal, 14).padding(.vertical, 11).background(Theme.card, in: .capsule).listRowSeparator(.hidden)
             if q.isEmpty { Button { choose("") } label: { HStack { Text("Not set"); Spacer(); if zone.isEmpty { Image(systemName: "checkmark").foregroundStyle(Theme.accent) } } }.foregroundStyle(Theme.text) }
             ForEach(Self.all.filter { q.isEmpty || ($0.city + " " + $0.part).localizedStandardContains(q) }, id: \.id) { z in
                 Button { choose(z.id) } label: { HStack { VStack(alignment: .leading, spacing: 1) { Text(z.city); Text(z.part).font(.caption).foregroundStyle(Theme.dim) }; Spacer(); Text(Self.now(z.id)).foregroundStyle(Theme.dim).monospacedDigit(); if zone == z.id { Image(systemName: "checkmark").foregroundStyle(Theme.accent) } } }.foregroundStyle(Theme.text)
             }
-        }.listStyle(.plain).searchable(text: $q, isPresented: $searching, placement: .navigationBarDrawer(displayMode: .always), prompt: "A big city near them").navigationTitle("Where they are").navigationBarTitleDisplayMode(.inline)
+        }.listStyle(.plain).scrollDismissesKeyboard(.immediately).navigationTitle("Where they are").navigationBarTitleDisplayMode(.inline)
     }
     private static func now(_ z: String) -> String { var f = Date.FormatStyle(date: .omitted, time: .shortened); f.timeZone = TimeZone(identifier: z) ?? .current; return Date().formatted(f) }
 }

@@ -1,0 +1,55 @@
+import SwiftUI
+
+/// What's worth knowing about the app, and what each version brought. Shown once as a card in the list, and always there in Settings.
+enum News {
+    struct One: Identifiable { let icon: String, t: String; var d = ""; var id: String { t } }
+    /// (What's opened goes with it: a sheet opened by a switch can be drawn with what was there before.)
+    struct Open: Identifiable { let id = UUID(); var l: [(v: String, l: [One])] = [] }
+    static let tips = [
+        One(icon: "arrowshape.turn.up.left", t: "Swipe a message right to reply"),
+        One(icon: "clock", t: "Swipe left to see when each was sent"),
+        One(icon: "hand.tap", t: "Hold a message", d: "React, comment, copy, be reminded about it, or pick several to share."),
+        One(icon: "eye", t: "Hold a conversation", d: "See its latest messages without marking them as read."),
+        One(icon: "person.crop.circle", t: "Tap the name at the top", d: "Details, notes, photos and how you talk with each other."),
+        One(icon: "plus", t: "The + beside the message box", d: "Things to bring up, photos to send, and drafts."),
+        One(icon: "magnifyingglass", t: "Tap the search box", d: "Every photo, this day in earlier years, your comments and more."),
+        One(icon: "textformat.size", t: "Pinch a conversation", d: "The text gets bigger or smaller."),
+    ]
+    static let all: [(v: String, l: [One])] = [
+        ("1.3", [One(icon: "moon.stars", t: "Night for them?", d: "Before you send, you can choose to be reminded in their morning instead. What you wrote stays in the box.")]),
+        ("1.2", [One(icon: "globe", t: "Their time beside their name", d: "For someone in another time zone. Choose where they are in their details, under About."),
+                 One(icon: "textformat", t: "Bold, italic and spoilers", d: "The Aa in the message box, on Discord and Instagram."),
+                 One(icon: "lightbulb", t: "For later", d: "Keep something to say next time, in Things to bring up."),
+                 One(icon: "photo", t: "Screenshots for Claude", d: "Share screenshots of other apps to My Messages, and ask Claude to add them."),
+                 One(icon: "pencil.line", t: "Correct what’s written", d: "Transcripts, picture descriptions and call summaries.")]),
+    ]
+    static let now: String = { let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""; return v.split(separator: ".").prefix(2).joined(separator: ".") }()
+    /// What came since this was last read. (Nothing on a new phone: there it's the tips.)
+    @MainActor static var fresh: [(v: String, l: [One])] { let was = Prefs.shared.news; return was.isEmpty ? [] : all.filter { $0.v.compare(was, options: .numeric) == .orderedDescending } }
+    @MainActor static var due: Bool { let was = Prefs.shared.news; return was.isEmpty || (was != now && !fresh.isEmpty) }
+}
+
+struct NewsCard: View {
+    let open: () -> Void
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "sparkles").font(.title3).foregroundStyle(Theme.accent).frame(width: 30)
+            VStack(alignment: .leading, spacing: 2) { Text(News.fresh.isEmpty ? "A few things worth knowing" : "New in \(News.now)").font(.subheadline.weight(.semibold)); Text(News.fresh.isEmpty ? "Swipes, holding, and where things are." : News.fresh.flatMap(\.l).map(\.t).joined(separator: " · ")).font(.footnote).foregroundStyle(Theme.dim).lineLimit(2) }.frame(maxWidth: .infinity, alignment: .leading)
+            Button { withAnimation(.snappy) { Prefs.shared.news = News.now } } label: { Image(systemName: "xmark").font(.footnote.weight(.bold)).foregroundStyle(Theme.dim).frame(width: 34, height: 34).contentShape(.rect) }.buttonStyle(.plain).accessibilityLabel("Don’t show this again").accessibilityIdentifier("news-close")
+        }.padding(.vertical, 12).padding(.leading, 14).padding(.trailing, 8).background(Theme.card, in: .rect(cornerRadius: 18)).contentShape(.rect).onTapGesture(perform: open).accessibilityElement(children: .contain).accessibilityIdentifier("news")
+    }
+}
+
+/// Only what's new, right after an update; otherwise everything.
+struct NewsView: View {
+    var only: [(v: String, l: [News.One])] = []
+    var body: some View {
+        List {
+            if only.isEmpty { Section("Good to know") { rows(News.tips) } }
+            ForEach(only.isEmpty ? News.all : only, id: \.v) { x in Section("New in \(x.v)") { rows(x.l) } }
+        }.navigationTitle(only.isEmpty ? "What it can do" : "What’s new").navigationBarTitleDisplayMode(.inline)
+    }
+    private func rows(_ l: [News.One]) -> some View {
+        ForEach(l) { x in Label { VStack(alignment: .leading, spacing: 2) { Text(x.t); if !x.d.isEmpty { Text(x.d).font(.footnote).foregroundStyle(Theme.dim) } } } icon: { Image(systemName: x.icon).foregroundStyle(Theme.accent) } }
+    }
+}
