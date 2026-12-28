@@ -390,7 +390,7 @@ struct Spoken: View {
     /// [laughs] and {um} are quieter than the words.
     private var tones: AttributedString {
         var out = AttributedString(), rest = Substring(t)
-        if !Prefs.shared.tones { rest = Substring(t.replacing(/ ?(\[[^\]\n]{1,300}\]|\{[^}\n]{1,60}\})/, with: "").trimmingCharacters(in: .whitespaces)) }
+        if !Prefs.shared.tones { rest = Substring(t.replacing(/\s?(\[[^\]\n]{1,300}\]|\{[^}\n]{1,60}\})/, with: "").trimmingCharacters(in: .whitespaces)) }
         while let m = rest.firstMatch(of: /\[[^\]\n]{1,300}\]|\{[^}\n]{1,60}\}/) {
             out += AttributedString(String(rest[rest.startIndex..<m.range.lowerBound])); var x = AttributedString(String(m.output.dropFirst().dropLast())); x.foregroundColor = Theme.dim; x.font = .system(size: size * 0.88).italic(); out += x; rest = rest[m.range.upperBound...]
         }
