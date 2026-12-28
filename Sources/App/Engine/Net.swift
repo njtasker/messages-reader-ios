@@ -3,26 +3,52 @@ import Security
 import CryptoKit
 import os
 
-struct Server: Codable, Equatable { var url: URL, key: String }
+struct Server: Codable, Equatable, Identifiable { var url: URL, key: String; var id: String { url.absoluteString }; var name: String { String((url.host() ?? "").prefix { $0 != "." }) } }
 
 enum NetError: LocalizedError {
     case out, lost, said(String)
     var errorDescription: String? { switch self { case .out: "This phone isn’t connected to your computer any more."; case .lost: "Can’t reach your computer. Is Tailscale on?"; case .said(let s): s } }
 }
 
-/// Talks to Messages on your own computer, and to nothing else.
+/// Talks to Messages on your own computer, and to nothing else. There can be two of them, with the same messages: when one doesn't answer
+/// (it's off, or asleep), the other is asked.
 final class Net: @unchecked Sendable {
     static let shared = Net()
-    private(set) var server: Server? = nil
+    private struct Mine { var l: [Server] = [], at = 0 }
+    private let mine = OSAllocatedUnfairLock(initialState: Mine())
+    /// The one being used, and all of them.
+    var server: Server? { mine.withLock { $0.at < $0.l.count ? $0.l[$0.at] : nil } }
+    var servers: [Server] { mine.withLock { $0.l } }
+    func of(_ id: String) -> Server? { mine.withLock { $0.l.first { $0.id == id } } }
     private let session: URLSession
     private init() {
         let c = URLSessionConfiguration.default
         c.httpShouldSetCookies = false; c.httpCookieAcceptPolicy = .never; c.httpCookieStorage = nil; c.urlCache = nil
         c.requestCachePolicy = .reloadIgnoringLocalCacheData; c.waitsForConnectivity = false; c.httpMaximumConnectionsPerHost = 8; c.timeoutIntervalForRequest = 90
         session = URLSession(configuration: c)
-        server = Keys.load()
+        let l = Keys.load(); mine.withLock { $0.l = l }
     }
-    func set(_ s: Server?) { server = s; Keys.save(s) }
+    func set(_ s: Server?) { put(s.map { [$0] } ?? []) }
+    private func put(_ l: [Server]) { mine.withLock { $0 = Mine(l: l) }; Keys.save(l) }
+    /// Another one, or a new key for one that's here already. It's the one used from now on.
+    func add(_ s: Server) { put([s] + servers.filter { $0.id != s.id }) }
+    func remove(_ id: String) { let now = server?.id; put(servers.filter { $0.id != id }.sorted { a, _ in a.id == now }) }
+    /// This one works: it's asked first from now on.
+    func works() { let l = mine.withLock { m -> [Server]? in guard m.at > 0, m.at < m.l.count else { return nil }; m.l.insert(m.l.remove(at: m.at), at: 0); m.at = 0; return m.l }; if let l { Keys.save(l) } }
+    /// With two computers: the one that answers first, the one used last with a head start. A sleeping computer doesn't say no, it says nothing.
+    func pick() async {
+        let l = servers; guard l.count > 1 else { return }; let first = server?.id
+        let won = await withTaskGroup(of: String?.self) { g -> String? in
+            for s in l { g.addTask { [session] in
+                if s.id != first { try? await Task.sleep(for: .seconds(1.5)) }
+                guard !Task.isCancelled, let u = URL(string: "/alive", relativeTo: s.url), let (_, x) = try? await session.data(for: URLRequest(url: u, timeoutInterval: 7)), let h = x as? HTTPURLResponse, h.statusCode < 500 else { return nil }
+                return s.id
+            } }
+            for await x in g { if let x { g.cancelAll(); return x } }
+            return nil
+        }
+        if let won { mine.withLock { m in if let i = m.l.firstIndex(where: { $0.id == won }) { m.at = i } } }
+    }
 
     private static let plain = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.!~*'()")
     /// A value in an address: "+" would arrive as a space.
@@ -32,8 +58,9 @@ final class Net: @unchecked Sendable {
     static func at(_ name: String) -> String { name.hasPrefix("emoji/") ? name : "data/" + name }
     func url(_ path: String) -> URL? { server.flatMap { URL(string: path, relativeTo: $0.url)?.absoluteURL } }
 
-    func request(_ path: String, _ timeout: TimeInterval) throws -> URLRequest {
-        guard let s = server, let u = url(path) else { throw NetError.out }
+    /// to: this computer, rather than the one being used.
+    func request(_ path: String, _ timeout: TimeInterval, to: Server? = nil) throws -> URLRequest {
+        guard let s = to ?? server, let u = URL(string: path, relativeTo: s.url)?.absoluteURL else { throw NetError.out }
         var r = URLRequest(url: u, timeoutInterval: timeout)
         r.setValue("Bearer " + s.key, forHTTPHeaderField: "Authorization"); r.setValue("1", forHTTPHeaderField: "X-Messages")
         return r
@@ -78,8 +105,8 @@ final class Net: @unchecked Sendable {
             return u
         } catch let e as NetError { throw e } catch let e as URLError where e.code == .cancelled { throw CancellationError() } catch is CancellationError { throw CancellationError() } catch { throw NetError.lost }
     }
-    @discardableResult func post(_ path: String, _ body: [String: JSONValue], timeout: TimeInterval = 35) async throws -> [String: JSONValue] {
-        var r = try request(path, timeout); r.httpMethod = "POST"; r.setValue("application/json", forHTTPHeaderField: "Content-Type"); r.httpBody = try JSONEncoder().encode(body)
+    @discardableResult func post(_ path: String, _ body: [String: JSONValue], timeout: TimeInterval = 35, to: Server? = nil) async throws -> [String: JSONValue] {
+        var r = try request(path, timeout, to: to); r.httpMethod = "POST"; r.setValue("application/json", forHTTPHeaderField: "Content-Type"); r.httpBody = try JSONEncoder().encode(body)
         let (d, h) = try await go(r)
         if h.statusCode >= 500 { throw NetError.lost }
         guard h.statusCode == 200 else { throw NetError.said(Self.why(d)) }
@@ -89,7 +116,7 @@ final class Net: @unchecked Sendable {
     private static func why(_ d: Data) -> String { if let o = try? JSONDecoder().decode([String: JSONValue].self, from: d), case .str(let s)? = o["error"] { return s }; return "Your computer said no." }
 
     /// The code shown on the computer, for a key of this phone's own.
-    func pair(_ address: String, code: String, name: String) async throws {
+    func pair(_ address: String, code: String, name: String, adding: Bool = false) async throws {
         var a = address.trimmingCharacters(in: .whitespacesAndNewlines)
         if !a.contains("://") { a = "https://" + a }
         guard var c = URLComponents(string: a), let host = c.host, !host.isEmpty else { throw NetError.said("That address doesn’t look right.") }
@@ -103,21 +130,21 @@ final class Net: @unchecked Sendable {
         let (d, h) = try await go(r)
         guard h.statusCode == 200 else { throw h.statusCode >= 500 ? NetError.lost : NetError.said(Self.why(d)) }
         guard let k = h.value(forHTTPHeaderField: "Set-Cookie")?.components(separatedBy: "mp_key=").dropFirst().first?.components(separatedBy: ";").first, !k.isEmpty else { throw NetError.said("Your computer answered, but not as expected. Is Messages up to date there?") }
-        set(Server(url: base, key: k))
+        let s = Server(url: base, key: k); if adding { add(s) } else { set(s) }
     }
 }
 
 /// The key that lets this phone in, kept in the Keychain on this phone only.
 enum Keys {
     private static let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "messagesreader", kSecAttrAccount as String: "server"]
-    static func load() -> Server? {
+    static func load() -> [Server] {
         var r: AnyObject? = nil
-        guard SecItemCopyMatching(q.merging([kSecReturnData as String: true]) { $1 } as CFDictionary, &r) == errSecSuccess, let d = r as? Data else { return nil }
-        return try? JSONDecoder().decode(Server.self, from: d)
+        guard SecItemCopyMatching(q.merging([kSecReturnData as String: true]) { $1 } as CFDictionary, &r) == errSecSuccess, let d = r as? Data else { return [] }
+        return (try? JSONDecoder().decode([Server].self, from: d)) ?? (try? JSONDecoder().decode(Server.self, from: d)).map { [$0] } ?? []      // (it was only one at first)
     }
-    static func save(_ s: Server?) {
+    static func save(_ l: [Server]) {
         SecItemDelete(q as CFDictionary)
-        guard let s, let d = try? JSONEncoder().encode(s) else { return }
+        guard !l.isEmpty, let d = try? JSONEncoder().encode(l) else { return }
         let e = SecItemAdd(q.merging([kSecValueData as String: d, kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]) { $1 } as CFDictionary, nil)
         if e != errSecSuccess { print("Keychain:", e) }
     }

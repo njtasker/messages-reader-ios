@@ -6,6 +6,8 @@ struct Out: Codable, Identifiable, Equatable {
     var reply: Point? = nil, replyWho = "", replyWords = "", ref: String? = nil
     var at = Date().timeIntervalSince1970 * 1000, since = Date().timeIntervalSince1970 * 1000, ended = 0.0, n0 = 0
     var state = "waiting", why = "", known = false, asked = false, lost = false
+    /// The computer that was asked: only that one knows whether it has gone, so it isn't asked of another.
+    var srv: String? = nil
 }
 
 /// The message box's words for one conversation.
@@ -85,8 +87,15 @@ struct ReplyTo: Codable, Equatable { var to: Point, who: String, words: String, 
                 let x = out[k]
                 // several in a row (a draft) stop at the first that doesn't go
                 if out[..<k].contains(where: { $0.batch == x.batch && ($0.state == "failed" || $0.state == "unsure") }) { end(x.id, "failed", "The one before it didn’t go."); continue }
+                let mine = x.asked || x.known || x.lost      // it may have arrived: only the computer that was asked knows
+                if !mine {
+                    // with two computers, wait to see which of them answers
+                    if Net.shared.servers.count > 1, Store.shared.link != .ok { if now - x.since > tryFor { end(x.id, "failed", "Can’t reach either computer. Is Tailscale on?") } else { try? await Task.sleep(for: .seconds(1)) }; continue }
+                    if x.srv != Net.shared.server?.id { change(x.id) { $0.srv = Net.shared.server?.id } }
+                }
+                guard let to = mine ? (x.srv.map { Net.shared.of($0) } ?? Net.shared.server) : Net.shared.server else { end(x.id, "unsure", "The computer that was asked isn’t connected any more."); continue }
                 do {
-                    let r = try await Asking.once(x.known ? ["id": .str(x.id), "known": .bool(true)] : ["id": .str(x.id), "kind": .str("send"), "file": .str(x.file), "app": .str(x.app), "text": .str(x.text), "md": .bool(x.md), "reply": x.reply.map { .of($0) } ?? .null, "ref": x.ref.map { .str($0) } ?? .null])
+                    let r = try await Asking.once(to: to, x.known ? ["id": .str(x.id), "known": .bool(true)] : ["id": .str(x.id), "kind": .str("send"), "file": .str(x.file), "app": .str(x.app), "text": .str(x.text), "md": .bool(x.md), "reply": x.reply.map { .of($0) } ?? .null, "ref": x.ref.map { .str($0) } ?? .null])
                     change(x.id) { $0.since = now }
                     if r.state == "going" { change(x.id) { $0.known = true; $0.state = "sending" }; continue }
                     if r.state == "sent", !r.why.isEmpty { Store.shared.say("Sent, but " + r.why) }
@@ -128,31 +137,31 @@ struct ReplyTo: Codable, Equatable { var to: Point, who: String, words: String, 
 /// Requests to Messages on the computer.
 enum Asking {
     struct Answer { var state = "", why = "" }
-    static func once(_ b: [String: JSONValue], timeout: TimeInterval = 35) async throws -> Answer {
+    static func once(to: Server? = nil, _ b: [String: JSONValue], timeout: TimeInterval = 35) async throws -> Answer {
         do {
-            let r = try await Net.shared.post("/api/ask", b, timeout: timeout)
+            let r = try await Net.shared.post("/api/ask", b, timeout: timeout, to: to)
             var a = Answer(); if case .str(let s)? = r["state"] { a.state = s }; if case .str(let s)? = r["why"] { a.why = s }
             if a.state.isEmpty { throw NetError.lost }
             return a
         } catch NetError.said(let why) { return Answer(state: "failed", why: why) }
     }
     /// Notes and comments whose answer never came: they may have arrived, so saving the same words again uses the same id, and can't save them twice.
-    @MainActor private static var lost: [String: String] = [:]
-    @MainActor private static func again(_ what: String) -> String? { lost.removeValue(forKey: what) }
-    @MainActor private static func keep(_ what: String, _ id: String) { if !what.isEmpty { lost[what] = id } }
+    @MainActor private static var lost: [String: (id: String, srv: Server?)] = [:]
+    @MainActor private static func again(_ what: String) -> (id: String, srv: Server?)? { lost.removeValue(forKey: what) }
+    @MainActor private static func keep(_ what: String, _ id: String, _ srv: Server?) { if !what.isEmpty { lost[what] = (id, srv) } }
     /// Asks until there's an answer (the same id each time, so it's done once): notes, comments, reactions, drafts.
     static func sure(_ kind: String, _ file: String, _ more: [String: JSONValue], giveUp: Double = 45) async -> Answer {
         let e = JSONEncoder(); e.outputFormatting = .sortedKeys
         let what = kind == "note" || kind == "comment" ? kind + "|" + file + "|" + ((try? e.encode(more)).flatMap { String(data: $0, encoding: .utf8) } ?? "") : ""
-        let id = await again(what) ?? Outbox.newID(), t0 = Date(); var known = false
+        let was = await again(what), id = was?.id ?? Outbox.newID(), srv = was?.srv ?? Net.shared.server, t0 = Date(); var known = false      // (always the same computer, as only that one knows whether it's done)
         while true {
             do {
-                let r = try await once(known ? ["id": .str(id), "known": .bool(true)] : more.merging(["id": .str(id), "kind": .str(kind), "file": .str(file)]) { $1 })
+                let r = try await once(to: srv, known ? ["id": .str(id), "known": .bool(true)] : more.merging(["id": .str(id), "kind": .str(kind), "file": .str(file)]) { $1 })
                 if r.state != "going" { return r }
                 known = true
             } catch {
                 if case NetError.out = error { return Answer(state: "failed", why: error.localizedDescription) }
-                if Date().timeIntervalSince(t0) > giveUp || Task.isCancelled { await keep(what, id); return Answer(state: known ? "unsure" : "failed", why: "Can’t reach your computer.") }
+                if Date().timeIntervalSince(t0) > giveUp || Task.isCancelled { await keep(what, id, srv); return Answer(state: known ? "unsure" : "failed", why: "Can’t reach your computer.") }
                 try? await Task.sleep(for: .seconds(2.5))
             }
         }

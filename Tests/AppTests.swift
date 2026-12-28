@@ -263,6 +263,13 @@ final class AppTests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'In a moment'")).firstMatch.tap(); let ok = board.buttons["Allow"].firstMatch; if ok.waitForExistence(timeout: 6) { ok.tap() }; XCTAssertTrue(has("Reminder set", 5)); shot("65-set"); app.navigationBars.buttons.element(boundBy: 0).tap(); await rest(); shot("65-list"); XCUIDevice.shared.press(.home)
         let n = board.otherElements["NotificationShortLookView"].firstMatch; XCTAssertTrue(n.waitForExistence(timeout: 25)); board.screenshot(); shot("65-notification"); n.tap(); XCTAssertTrue(app.collectionViews["thread"].waitForExistence(timeout: 12)); XCTAssertTrue(message("I also washed it").waitForExistence(timeout: 5)); await rest(); shot("65-tapped")
     }
+    /// Two computers with the same messages: when the one in use stops answering, the other is used, and a message still goes once.
+    @MainActor func test46Two() async throws {
+        start(); XCTAssertTrue(chat("Dad").waitForExistence(timeout: 20)); app.buttons["settings"].tap(); await rest(); let add = app.descendants(matching: .any)["add-computer"].firstMatch; for _ in 0..<4 where !(add.exists && add.isHittable) { app.swipeUp(); await rest(0.6) }; shot("66-one"); add.tap(); await rest()
+        let a = app.textFields["address"]; XCTAssertTrue(a.waitForExistence(timeout: 5)); a.tap(); a.typeText("http://localhost:8800"); app.textFields["code"].tap(); shot("66-add"); app.textFields["code"].typeText("12345678"); XCTAssertTrue(has("In reserve", 10)); await rest(2); shot("66-two"); XCTAssertTrue(has("Connected"))
+        try await post("/test/set", ["down": "two"]); app.navigationBars["Settings"].buttons.firstMatch.tap(); await rest(); open("Aroha Ngata"); let box = app.textFields["box"].exists ? app.textFields["box"] : app.textViews["box"]; box.tap(); box.typeText("by the other one"); app.buttons["send"].tap(); await rest(9); shot("66-sent")
+        let n = try await sent("send", "by the other one"); try await post("/test/set", ["down": false]); XCTAssertEqual(n, 1, "it went \(n) times")
+    }
     /// Searching also looks in your own notes about people.
     @MainActor func test28Notes() async throws {
         start(); XCTAssertTrue(chat("Dad").waitForExistence(timeout: 20)); let s = app.searchFields.firstMatch; s.tap(); s.typeText("calls run"); let h = app.buttons["note-hit"].firstMatch; XCTAssertTrue(h.waitForExistence(timeout: 10)); shot("46-notes"); h.tap()

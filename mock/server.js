@@ -10,7 +10,7 @@ const PORT = +(process.argv[2] || 8799), ROOT = process.argv[3] || fs.mkdtempSyn
 make(ROOT);
 const KEY = 'test-key', asks = new Map(), log = [];
 let can = ['small', 'end']; const got = [];
-let send = { imessage: true, sms: true, discord: true, instagram: true }, waiters = [], answer = 'sent', replies = true, down = false;
+let send = { imessage: true, sms: true, discord: true, instagram: true }, waiters = [], answer = 'sent', replies = true, off = false;
 const TYPES = { '.md': 'text/markdown; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.gif': 'image/gif', '.mp4': 'video/mp4', '.caf': 'audio/x-caf', '.ogg': 'audio/ogg', '.json': 'application/json' };
 
 const prefs = () => JSON.parse(fs.readFileSync(path.join(ROOT, 'prefs.json'), 'utf8'));
@@ -59,12 +59,13 @@ function act(b) {
 }
 
 let faces = 0; const notes = [];
-http.createServer((q, r) => {
+const talk = (first) => (q, r) => {
+  const isDown = () => off === true || off === (first ? 'one' : 'two'), down = isDown();
   const u = new URL(q.url, 'http://x'), p = decodeURIComponent(u.pathname);
   const json = (o, s, h) => { r.writeHead(s || 200, Object.assign({ 'Content-Type': 'application/json' }, h)); r.end(JSON.stringify(o)); };
   let body = ''; q.on('data', (d) => { body += d; }); q.on('end', async () => {
     let b = {}; try { b = JSON.parse(body || '{}'); } catch (_) { /* not JSON */ }
-    if (p === '/test/set') { if (b.answer) answer = b.answer; if ('replies' in b) replies = b.replies; if (b.can) can = b.can; if (b.send) { send = b.send; changed(); } if ('down' in b) { down = b.down; changed(); } return json({ ok: true }); }
+    if (p === '/test/set') { if (b.answer) answer = b.answer; if ('replies' in b) replies = b.replies; if (b.can) can = b.can; if (b.send) { send = b.send; changed(); } if ('down' in b) { off = b.down; changed(); } return json({ ok: true }); }
     if (p === '/test/incoming') { incoming(b.file, b.text); return json({ ok: true }); }
     if (p === '/test/big') { require('./big.js')(ROOT); changed(); return json({ ok: true }); }
     if (p === '/test/page') { r.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return r.end('<title>A page to share</title><h1>A page to share</h1>'); }
@@ -93,7 +94,7 @@ http.createServer((q, r) => {
       const have = u.searchParams.get('have'), wait = Math.min(50, +(u.searchParams.get('wait') || 0)), t0 = Date.now(); let l = list(), w = JSON.stringify(send);
       while (have && l.rev === have && Date.now() - t0 < wait * 1000 && !r.destroyed && w === JSON.stringify(send)) { await new Promise((f) => { waiters.push(f); setTimeout(f, 1000); }); l = list(); }
       const text = l.files.filter((e) => u.searchParams.get('all') === '1' || /^data\/(Conversations|Drafts)\/|^data\/(Me\.md|prefs\.json)$/.test(e.p));
-      return down ? q.socket.destroy() : json({ rev: l.rev, files: have === l.rev ? null : text, can, sync: { at: Date.now() - 60000, laptop: true, other: true, linked: true, running: true, send }, now: Date.now(), version: 'mock' });
+      return isDown() ? q.socket.destroy() : json({ rev: l.rev, files: have === l.rev ? null : text, can, sync: { at: Date.now() - 60000, laptop: true, other: true, linked: true, running: true, send }, now: Date.now(), version: 'mock' });
     }
     if (p === '/api/seen') { const x = prefs(); delete x.unread[b.file]; savePrefs(x); return json({ ok: true }); }
     if (p === '/api/set') { const x = prefs(), k = b.what === 'reply' ? 'replyMarks' : 'hiddenConvs'; if (b.value) x[k][b.file] = b.value; else delete x[k][b.file]; savePrefs(x); return json({ ok: true }); }
@@ -117,4 +118,6 @@ http.createServer((q, r) => {
     const n = +u.searchParams.get('small'); if (n && can.includes('small') && /\.(png|jpe?g)$/i.test(f)) { const to = path.join(os.tmpdir(), 'small-' + n + '-' + crypto.createHash('md5').update(f).digest('hex') + '.jpg'); if (!fs.existsSync(to)) require('child_process').spawnSync('sips', ['-Z', n, '-s', 'format', 'jpeg', f, '--out', to]); if (fs.existsSync(to)) { const z = fs.readFileSync(to); r.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': z.length }); return r.end(z); } }
     r.writeHead(200, { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Content-Length': all.length, ETag: '"' + all.length + '"' }); r.end(all);
   });
-}).listen(PORT, '127.0.0.1', () => console.log('A pretend computer on http://localhost:' + PORT + ' (' + ROOT + ')'));
+};
+http.createServer(talk(true)).listen(PORT, '127.0.0.1', () => console.log('A pretend computer on http://localhost:' + PORT + ' (' + ROOT + ')'));
+http.createServer(talk(false)).listen(PORT + 1, '127.0.0.1');

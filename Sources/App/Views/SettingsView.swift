@@ -7,6 +7,7 @@ struct SettingsView: View {
     @State private var syncing = false
     @State private var trouble = false
     @State private var report: URL? = nil
+    @State private var computers = Net.shared.servers
     private let store = Store.shared, keeper = Keeper.shared
     var body: some View {
         List {
@@ -28,16 +29,20 @@ struct SettingsView: View {
                 tip("textformat.size", "Pinch a conversation to change the text size")
                 tip("person.crop.circle", "Tap the name at the top for details and notes")
             }
-            Section("Your computer") {
-                LabeledContent("Address", value: Net.shared.server?.url.host() ?? "")
+            Section {
+                ForEach(computers) { s in
+                    LabeledContent(s.name) { if computers.count == 1 || s.id == Net.shared.server?.id { Text(store.link == .ok ? "Connected" : store.link == .offline ? "Not answering" : "Checking…").foregroundStyle(store.link == .ok ? Color(hex: "#2fb551") : Theme.dim) } else { Text("In reserve") } }
+                        .swipeActions { if computers.count > 1 { Button("Remove", role: .destructive) { Net.shared.remove(s.id); computers = Net.shared.servers; store.pause(); store.follow() } } }
+                }
                 LabeledContent("Up to date", value: store.link == .ok ? "Now" : store.last.map { $0.formatted(.relative(presentation: .named)) } ?? "Never")
+                if computers.count == 1 { NavigationLink("Add your other computer") { ConnectView(adding: true) }.accessibilityIdentifier("add-computer") }
                 if let a = store.sync.at { LabeledContent("Last checked for messages", value: a.formatted(.relative(presentation: .named))) }
                 Button { syncing = true; Task { let a = await Asking.sync(); store.say(a.state == "sent" ? "Checked for new messages" : a.why); syncing = false } } label: { HStack { Text("Check for messages now"); if syncing { Spacer(); ProgressView() } } }.disabled(syncing)
-            }
+            } header: { Text(computers.count == 1 ? "Your computer" : "Your computers") } footer: { if computers.count == 1 { Text("With two, the app uses whichever answers.") } else { Text("Whichever answers is used. Swipe one to take it off.") } }
             if trouble { Section { Button("Share what went wrong lately", systemImage: "ladybug") { report = Trouble.shared.file }; Button("Forget it", systemImage: "trash") { Trouble.shared.clear(); trouble = false } } footer: { Text("Crashes and faults of this app, for Claude to read. No messages are in it.") } }
             Section { Button("Disconnect this phone", role: .destructive) { ask = true } } footer: { Text("Version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""))") }
         }.sheet(item: $report) { ShareSheet(items: [$0]).presentationDetents([.medium, .large]) }
-        .bar("Settings").task { trouble = Trouble.shared.any; await keeper.run() }
+        .bar("Settings").task { trouble = Trouble.shared.any; computers = Net.shared.servers; await keeper.run() }
         .confirmationDialog("Disconnect this phone? The copy of your messages here is removed. Nothing changes on your computer.", isPresented: $ask, titleVisibility: .visible) { Button("Disconnect", role: .destructive) { Task { await store.disconnect() } } }
     }
 }

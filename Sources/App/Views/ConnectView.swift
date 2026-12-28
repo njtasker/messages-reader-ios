@@ -3,6 +3,9 @@ import VisionKit
 import AVFoundation
 
 struct ConnectView: View {
+    /// Another computer, beside the one there is.
+    var adding = false
+    @Environment(\.dismiss) private var dismiss
     @State private var address = ""
     @State private var code = ""
     @State private var why = ""
@@ -15,9 +18,10 @@ struct ConnectView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 Image(systemName: "bubble.left.and.text.bubble.right.fill").font(.system(size: 46)).foregroundStyle(Theme.solid.gradient).padding(.top, 44)
-                Text("Connect to your computer").font(.largeTitle.bold())
-                if Store.shared.again { Text("This phone was disconnected, so its copy of your messages was removed. Connect again to carry on.").font(.callout).padding(14).background(Theme.note, in: .rect(cornerRadius: 14)) }
-                Text("On your computer, open Messages Phone and choose **Connect a phone**. It shows a square code to scan and an 8-digit number.").foregroundStyle(Theme.dim)
+                Text(adding ? "Add your other computer" : "Connect to your computer").font(.largeTitle.bold())
+                if adding { Text("It needs the same messages, kept the same by Messages Phone. When one computer is off or asleep, the other is used.").foregroundStyle(Theme.dim) }
+                if Store.shared.again, !adding { Text("This phone was disconnected, so its copy of your messages was removed. Connect again to carry on.").font(.callout).padding(14).background(Theme.note, in: .rect(cornerRadius: 14)) }
+                Text("On \(adding ? "that" : "your") computer, open Messages Phone and choose **Connect a phone**. It shows a square code to scan and an 8-digit number.").foregroundStyle(Theme.dim)
                 if DataScannerViewController.isSupported { BigButton(t: "Scan the code", icon: "qrcode.viewfinder") { Task { if await AVCaptureDevice.requestAccess(for: .video) { why = ""; scan = true } else { why = "My Messages isn’t allowed to use the camera. Type the address instead, or allow it in the iPhone’s Settings, under Apps." } } } }
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Address").font(.subheadline.weight(.semibold))
@@ -35,7 +39,7 @@ struct ConnectView: View {
     }
     private func go() {
         guard !busy else { return }; busy = true; why = ""; on = nil
-        Task { do { try await Net.shared.pair(address, code: digits, name: name); Buzz.good(); await Store.shared.connected() } catch { why = error.localizedDescription; code = ""; Buzz.bad() }; busy = false }
+        Task { do { try await Net.shared.pair(address, code: digits, name: name, adding: adding); Buzz.good(); if adding { Store.shared.pause(); Store.shared.follow(); dismiss() } else { await Store.shared.connected() } } catch { why = error.localizedDescription; code = ""; Buzz.bad() }; busy = false }
     }
 }
 

@@ -88,6 +88,7 @@ import WidgetKit
     /* ------------------------------------------------------------ staying up to date */
     func follow() {
         guard phase == .ready, loop == nil else { return }
+        if Net.shared.servers.count > 1, link == .ok { link = .checking }      // (which of them answers now?)
         turn += 1; let mine = turn
         loop = Task { await run(); if turn == mine { loop = nil } }
         Keeper.shared.look()
@@ -106,7 +107,7 @@ import WidgetKit
         await ready()      // (what was kept is read in first)
         while !Task.isCancelled {
             do {
-                if link != .ok { link = tags.isEmpty ? .first : .checking }
+                if link != .ok { link = tags.isEmpty ? .first : .checking; await Net.shared.pick() }
                 let asked = Date(), ok = try await once(hold)
                 if Task.isCancelled { return }
                 hold = ok ? 40 : 0; tries = 0; refused = 0
@@ -117,11 +118,16 @@ import WidgetKit
                 if quick > 3 { try await Task.sleep(for: .seconds(min(20, quick))) }
             } catch is CancellationError { return } catch NetError.out {
                 // said once, it could be a computer that's just starting: being forgotten takes everything here with it
-                refused += 1; hold = 0; if refused >= 4 { await forget(again: true); return }
+                refused += 1; hold = 0
+                if refused >= 4 {
+                    guard Net.shared.servers.count > 1, let s = Net.shared.server else { await forget(again: true); return }
+                    Net.shared.remove(s.id); link = .checking; refused = 0; say("\(s.name) doesn’t let this phone in any more, so it’s been taken off"); continue      // (the other one has everything too)
+                }
                 try? await Task.sleep(for: .seconds(4))
             } catch {
                 if Task.isCancelled { return }
                 link = .offline; hold = 0; tries += 1
+                if Net.shared.servers.count > 1, tries == 1 { continue }      // (the other computer, straight away)
                 try? await Task.sleep(for: .seconds(min(30, 3 * tries)))
             }
         }
@@ -140,7 +146,7 @@ import WidgetKit
         if Task.isCancelled { throw CancellationError() }
         rev = ok ? j.rev : ""
         last = Date(); UserDefaults.standard.set(last!.timeIntervalSince1970, forKey: "last")
-        if link != .ok { link = .ok; Task { await emojiMap() }; Outbox.shared.pump(); Keeper.shared.look(); for f in seenLate { sayRead(f) } }
+        if link != .ok { link = .ok; Net.shared.works(); Task { await emojiMap() }; Outbox.shared.pump(); Keeper.shared.look(); for f in seenLate { sayRead(f) } }
         return ok
     }
     private func update(_ l: [Entry]) async throws -> Bool {
