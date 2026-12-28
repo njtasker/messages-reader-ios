@@ -42,12 +42,12 @@ jobs:
               last = sha; sh('git checkout -q -f ' + sha); const tests = (/^tests: (.*)$/m.exec(sh('git log -1 --format=%B')) || [])[1] || '', id = sha.slice(0, 7);
               if (tests === 'stop') break;
               console.log('round ' + id + ': ' + tests); fs.rmSync('out', { recursive: true, force: true }); fs.mkdirSync('out/shots', { recursive: true });
-              const run = spawn('bash', ['.github/round.sh', tests], { stdio: 'inherit', detached: true }); let over = false, part = 0, looked = Date.now(); const sent = new Set(); run.on('exit', () => { over = true; });
-              const news = () => files('out').filter((f) => !sent.has(f) && !/test\.log|mock\.log/.test(f) && fs.statSync(f).size && Date.now() - fs.statSync(f).mtimeMs > 4000);
+              const run = spawn('bash', ['.github/round.sh', tests], { stdio: 'inherit', detached: true }); let over = false, part = 0, looked = Date.now(); const sent = new Map(); run.on('exit', () => { over = true; });
+              const news = () => files('out').filter((f) => sent.get(f) !== fs.statSync(f).mtimeMs && !/test\.log|mock\.log/.test(f) && fs.statSync(f).size && Date.now() - fs.statSync(f).mtimeMs > 4000);
               // what there is so far, once a minute at most: the build's result, then the pictures as they come
               while (!over) {
                 await wait(3); if (Date.now() - looked < (part ? 45000 : 8000)) continue; looked = Date.now();
-                const l = fs.existsSync('out/times.txt') ? news() : []; if (l.length) { l.forEach((f) => sent.add(f)); sent.delete('out/result.txt'); sent.delete('out/times.txt'); await put('part-' + id + '-' + ++part, l); }
+                const l = fs.existsSync('out/times.txt') ? news() : []; if (l.length) { l.forEach((f) => sent.set(f, fs.statSync(f).mtimeMs)); await put('part-' + id + '-' + ++part, l); }
                 const h = head(); if (h !== last && /^now: /m.test(sh('git log -1 --format=%B FETCH_HEAD'))) { console.log('a newer one can\'t wait'); try { process.kill(-run.pid); } catch (e) { /* over */ } break; }
               }
               await put('round-' + id, files('out').filter((f) => fs.statSync(f).size)); idle = Date.now();

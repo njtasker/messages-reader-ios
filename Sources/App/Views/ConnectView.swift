@@ -17,8 +17,7 @@ struct ConnectView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                Image(systemName: "bubble.left.and.text.bubble.right.fill").font(.system(size: 46)).foregroundStyle(Theme.solid.gradient).padding(.top, 44)
-                Text(adding ? "Add your other computer" : "Connect to your computer").font(.largeTitle.bold())
+                if !adding { Image(systemName: "bubble.left.and.text.bubble.right.fill").font(.system(size: 46)).foregroundStyle(Theme.solid.gradient).padding(.top, 44); Text("Connect to your computer").font(.largeTitle.bold()) }
                 if adding { Text("It needs the same messages, kept the same by Messages Phone. When one computer is off or asleep, the other is used.").foregroundStyle(Theme.dim) }
                 if Store.shared.again, !adding { Text("This phone was disconnected, so its copy of your messages was removed. Connect again to carry on.").font(.callout).padding(14).background(Theme.note, in: .rect(cornerRadius: 14)) }
                 Text("On \(adding ? "that" : "your") computer, open Messages Phone and choose **Connect a phone**. It shows a square code to scan and an 8-digit number.").foregroundStyle(Theme.dim)
@@ -32,8 +31,8 @@ struct ConnectView: View {
                 if !why.isEmpty { Label(why, systemImage: "exclamationmark.circle.fill").font(.callout).foregroundStyle(Theme.red).accessibilityIdentifier("why") }
                 BigButton(t: "Connect", busy: busy) { go() }.disabled(address.isEmpty || digits.count < 8).accessibilityIdentifier("connect")
                 Text("Tailscale needs to be on, on this phone and on the computer. Your messages go straight between the two, and nowhere else.").font(.footnote).foregroundStyle(Theme.dim)
-            }.padding(.horizontal, 24).padding(.bottom, 40)
-        }.scrollDismissesKeyboard(.interactively).background(Color(.systemBackground))
+            }.padding(.horizontal, 24).padding(.top, adding ? 14 : 0).padding(.bottom, 40)
+        }.scrollDismissesKeyboard(.interactively).background(Color(.systemBackground)).navigationTitle(adding ? "Your other computer" : "").navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $scan) { CodeScanner { t in scan = false; if let u = URL(string: t), let h = u.host(), h.hasSuffix(".ts.net") { address = "https://" + h + (u.port.map { ":\($0)" } ?? ""); on = 2 } else { why = "That code isn’t from Messages Phone." } }.ignoresSafeArea() }
         .onChange(of: digits) { _, d in if d.count == 8, !address.isEmpty, !busy { go() } }
     }

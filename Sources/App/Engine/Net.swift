@@ -34,7 +34,7 @@ final class Net: @unchecked Sendable {
     func add(_ s: Server) { put([s] + servers.filter { $0.id != s.id }) }
     func remove(_ id: String) { let now = server?.id; put(servers.filter { $0.id != id }.sorted { a, _ in a.id == now }) }
     /// This one works: it's asked first from now on.
-    func works() { let l = mine.withLock { m -> [Server]? in guard m.at > 0, m.at < m.l.count else { return nil }; m.l.insert(m.l.remove(at: m.at), at: 0); m.at = 0; return m.l }; if let l { Keys.save(l) } }
+    func works() { let l = mine.withLock { m -> [Server]? in guard m.at > 0, m.at < m.l.count else { return nil }; m.l.insert(m.l.remove(at: m.at), at: 0); m.at = 0; return m.l }; if let l { Keys.save(l); Task { @MainActor in Keeper.shared.look() } } }
     /// With two computers: the one that answers first, the one used last with a head start. A sleeping computer doesn't say no, it says nothing.
     func pick() async {
         let l = servers; guard l.count > 1 else { return }; let first = server?.id

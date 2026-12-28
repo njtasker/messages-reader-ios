@@ -4,7 +4,7 @@ struct ListScreen: View {
     @Bindable private var store = Store.shared
     @State private var q = ""
     @State private var found = Found()
-    @State private var asked = ""
+    @State private var asked: [String] = []
     @State private var settings = false
     @State private var hiddenOpen = false
     @State private var details: ConvRow? = nil
@@ -12,11 +12,16 @@ struct ListScreen: View {
     /// The search field is open. With nothing in it yet, there's everything to look through.
     @State private var looking = false
     @State private var browse: Browsing? = nil
-    private var searching: Bool { !q.trimmingCharacters(in: .whitespaces).isEmpty }
+    /// Only yours or theirs, and only one kind of thing, as in the PC's search. With either, words aren't needed.
+    @State private var who = ""
+    @State private var kind = ""
+    private var filtered: Bool { !who.isEmpty || !kind.isEmpty }
+    private var searching: Bool { !q.blank || filtered }
+    private var question: [String] { [q, who, kind] }
 
     var body: some View {
         NavigationStack(path: $store.path) {
-            List { if searching { results } else if looking { BrowseRows { browse = $0 } } else { chats } }
+            List { if searching || looking { SearchChips(who: $who, kind: $kind).listRowSeparator(.hidden).listRowInsets(EdgeInsets(top: 4, leading: 14, bottom: 4, trailing: 0)) }; if searching { results } else if looking { BrowseRows { Self.keysAway(); browse = $0 } } else { chats } }
                 .listStyle(.plain)
                 .overlay { empty }
                 .navigationTitle("Messages")
@@ -26,16 +31,20 @@ struct ListScreen: View {
                     DefaultToolbarItem(kind: .search, placement: .bottomBar)
                 }
                 .searchable(text: $q, isPresented: $looking, prompt: "People and messages")
-                .task(id: q) { try? await Task.sleep(for: .milliseconds(140)); if Task.isCancelled || !searching { return }; await Core.shared.all(); let r: Found = await Core.shared.ask("search", .str(q)) ?? Found(); if !Task.isCancelled { found = r; asked = q } }
+                .onChange(of: looking) { if !looking { who = ""; kind = "" } }
+                .task(id: question) { try? await Task.sleep(for: .milliseconds(140)); if Task.isCancelled || !searching { return }; await Core.shared.all(); let r: Found = await Core.shared.ask("search", .str(q), .str(who), .str(kind)) ?? Found(); if !Task.isCancelled { found = r; asked = question } }
                 .refreshable { let a = await Asking.sync(); if a.state != "sent" { store.say(a.why.isEmpty ? "Couldn’t check for new messages." : a.why) }; _ = try? await store.once(0) }
                 .navigationDestination(for: Place.self) { ThreadView(place: $0).id($0.id) }
         }
         .sheet(isPresented: $settings) { SettingsView() }
-        .onChange(of: store.path) { if !store.path.isEmpty { details = nil; settings = false; browse = nil } }
+        .onChange(of: store.path) { if !store.path.isEmpty { Self.keysAway(); details = nil; settings = false; browse = nil } }
         .sheet(item: $remind) { r in RemindView(file: r.f, name: r.n) }
         .sheet(item: $browse) { b in NavigationStack { b.view }.presentationDragIndicator(.visible) }
         .sheet(item: $details) { r in DetailsView(file: r.f) { i in details = nil; store.open(r.f, at: i) } }
     }
+
+    /// The keyboard goes before another page comes: otherwise that page can keep a gap where it was.
+    static func keysAway() { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
 
     @ViewBuilder private var chats: some View {
         if let n = store.list.nudge { NudgeCard(n: n, later: (store.list.online + store.list.rest).first { $0.f == n.f }?.m ?? []) { store.open(n.f) }.listRowSeparator(.hidden).listRowInsets(EdgeInsets(top: 4, leading: 14, bottom: 8, trailing: 14)) }
@@ -50,7 +59,7 @@ struct ListScreen: View {
             .accessibilityIdentifier("chat-" + r.f)
             .swipeActions(edge: .leading) { if r.u == 1 { Button("Read", systemImage: "checkmark") { Task { await store.seen(r.f) } }.tint(Theme.solid) } }
             .swipeActions(edge: .trailing, allowsFullSwipe: false) { hide(r) }
-            .contextMenu { RowMenu(r: r, remind: { remind = r }) { details = r } }
+            .contextMenu { RowMenu(r: r, remind: { remind = r }) { details = r } } preview: { PeekView(r: r) }
     }
     private func hide(_ r: ConvRow) -> some View { Button(r.h == 1 ? "Show" : "Hide", systemImage: r.h == 1 ? "eye" : "eye.slash") { Task { await store.set("hide", r.f, r.h == 1 ? .null : .str("active")) } }.tint(.gray) }
 
@@ -60,10 +69,10 @@ struct ListScreen: View {
             head("Your notes")
             ForEach(found.notes, id: \.self) { h in Button { details = ConvRow(f: h.f) } label: { HStack(alignment: .top, spacing: 12) { AvatarView(a: h.a, size: 40); VStack(alignment: .leading, spacing: 2) { HStack { Text(h.n).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text); Spacer(); Text(h.t).font(.caption).foregroundStyle(Theme.dim) }; HitText(h: h) } }.padding(.vertical, 5).contentShape(.rect) }.buttonStyle(RowPress()).accessibilityIdentifier("note-hit").listRowInsets(EdgeInsets(top: 0, leading: 14, bottom: 0, trailing: 14)) }
         }
-        if !found.hits.isEmpty { head(found.more == 1 ? "Messages · the latest 100" : "Messages · \(found.hits.count)"); ForEach(found.hits, id: \.self) { h in Button { store.path = [Place(file: h.f, at: h.i, q: asked)] } label: { HStack(alignment: .top, spacing: 12) { AvatarView(a: h.a, size: 40); VStack(alignment: .leading, spacing: 2) { HStack { Text(h.n).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text).lineLimit(1); Spacer(); Text(h.t).font(.caption).foregroundStyle(Theme.dim) }; HitText(h: h) } } }.accessibilityIdentifier("hit") } }
+        if !found.hits.isEmpty { head(found.more == 1 ? "Messages · the latest 100" : "Messages · \(found.hits.count)"); ForEach(found.hits, id: \.self) { h in Button { store.path = [Place(file: h.f, at: h.i, q: filtered || q.blank ? nil : q)] } label: { HStack(alignment: .top, spacing: 12) { AvatarView(a: h.a, size: 40); VStack(alignment: .leading, spacing: 2) { HStack { Text(h.n).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text).lineLimit(1); Spacer(); Text(h.t).font(.caption).foregroundStyle(Theme.dim) }; HitText(h: h) } } }.accessibilityIdentifier("hit") } }
     }
     @ViewBuilder private var empty: some View {
-        if searching { if asked == q, found.people.isEmpty, found.hits.isEmpty, found.notes.isEmpty { ContentUnavailableView.search(text: q) } } else if store.list.total == 0 {
+        if searching { if asked == question, found.people.isEmpty, found.hits.isEmpty, found.notes.isEmpty { if filtered { ContentUnavailableView("Nothing found", systemImage: "magnifyingglass") } else { ContentUnavailableView.search(text: q) } } } else if store.list.total == 0 {
             if store.link == .offline { ContentUnavailableView { Label("Can’t reach your computer", systemImage: "wifi.slash") } description: { Text("Check that Tailscale is on, here and on the computer.") } actions: { Button("Try again") { store.hurry() }.buttonStyle(.glassProminent).tint(Theme.solid) } } else { VStack(spacing: 14) { ProgressView(); Text("Getting your conversations…").foregroundStyle(Theme.dim) } }
         }
     }
@@ -73,6 +82,21 @@ struct ListScreen: View {
         case .checking, .first: if store.list.total > 0 { ProgressView().controlSize(.small) }
         case .ok: EmptyView()
         }
+    }
+}
+
+/// Whose, and what kind: beside each other above what's found.
+struct SearchChips: View {
+    @Binding var who: String
+    @Binding var kind: String
+    private static let whose = [("", "Anyone"), ("me", "From you"), ("them", "From others")]
+    private static let kinds = [("", "Anything"), ("pictures", "Pictures"), ("videos", "Videos"), ("voice", "Voice messages"), ("links", "Links"), ("files", "Files"), ("calls", "Calls"), ("reacted", "With a reaction"), ("replies", "Replies"), ("comments", "With a comment"), ("edited", "Edited"), ("deleted", "Deleted")]
+    var body: some View {
+        HStack(spacing: 8) { chip($who, Self.whose, "from"); chip($kind, Self.kinds, "kind"); if !who.isEmpty || !kind.isEmpty { Button("Clear") { who = ""; kind = "" }.font(.subheadline).foregroundStyle(Theme.accent).padding(.leading, 4) }; Spacer(minLength: 0) }.buttonStyle(.plain)
+    }
+    private func chip(_ v: Binding<String>, _ l: [(String, String)], _ id: String) -> some View {
+        let on = !v.wrappedValue.isEmpty
+        return Menu { Picker("", selection: v) { ForEach(l, id: \.0) { Text($0.1).tag($0.0) } } } label: { HStack(spacing: 5) { Text(l.first { $0.0 == v.wrappedValue }?.1 ?? ""); Image(systemName: "chevron.down").font(.caption2.weight(.bold)) }.font(.subheadline.weight(.medium)).foregroundStyle(on ? Color.white : Theme.text).padding(.horizontal, 13).padding(.vertical, 8).background(on ? AnyShapeStyle(Theme.solid) : AnyShapeStyle(Theme.card), in: .capsule) }.accessibilityIdentifier("chip-" + id)
     }
 }
 
@@ -88,6 +112,25 @@ struct RowMenu: View {
         Button("Details and notes", systemImage: "person.text.rectangle", action: details)
         if r.h == 1 { Button("Show in the list", systemImage: "eye") { Task { await store.set("hide", r.f, .null) } } } else {
             Menu("Hide", systemImage: "eye.slash") { Button("Until there’s a new message") { Task { await store.set("hide", r.f, .str("active")) } }; Button("Until I show it again") { Task { await store.set("hide", r.f, .str("manual")) } } }
+        }
+    }
+}
+
+/// The latest messages, while a conversation is held in the list. Looking this way doesn't count as having read it.
+struct PeekView: View {
+    let r: ConvRow
+    @State private var rows: [Row] = []
+    private var style: RowStyle { RowStyle(look: Store.shared.look, size: min(16, Prefs.shared.size), width: 360, group: r.g == 1, links: false, quiet: true) }
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) { RingAvatar(a: r.a, o: r.o, size: 32); VStack(alignment: .leading, spacing: 0) { Text(r.n).font(.headline).lineLimit(1); if let t = r.o?.tip, !t.isEmpty { Text(t).font(.caption).foregroundStyle(Theme.dim).lineLimit(1) } }; Spacer(minLength: 0) }.padding(.horizontal, 14).padding(.vertical, 10)
+            Theme.line.frame(height: 1)
+            Color.clear.overlay(alignment: .bottom) { VStack(spacing: 0) { ForEach(rows) { RowView(row: $0, style: style, act: RowActions()) } }.fixedSize(horizontal: false, vertical: true).padding(.bottom, 14) }.clipped()
+        }.frame(width: 360, height: 470).background(Color(.systemBackground))
+        .task {
+            await Store.shared.ready()
+            guard let o: OpenInfo = await Core.shared.ask("open", .str(r.f), .null) else { return }
+            rows = await Core.shared.ask("rows", .str(r.f), .num(Double(max(0, o.count - 18))), .num(Double(o.count)), .num(-1), .null) ?? []
         }
     }
 }

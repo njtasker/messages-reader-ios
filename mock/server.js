@@ -41,7 +41,13 @@ function act(b) {
     if (fs.existsSync(dp)) { const v = require('../core/lib/drafts.js').parse(fs.readFileSync(dp, 'utf8')).versions.pop(), l = v && v.messages[v.messages.length - 1]; if (l && l.trim() === b.text.trim()) setTimeout(() => { try { fs.unlinkSync(dp); changed(); } catch (_) { /* gone */ } }, 3000); }
     if (replies) setTimeout(() => incoming(b.file, 'Got it! (This is a pretend reply.)'), 2500);
   } else if (b.kind === 'react') change(b.file, (c) => { const m = pick(c, b.to); if (!m) return; m.reactions = m.reactions.filter((r) => !(r.by === 'Me' && (b.app !== 'discord' || r.emoji === b.emoji))); if (b.on) m.reactions.push({ emoji: b.emoji, by: 'Me' }); });
+  else if (b.kind === 'comment' && b.was) change(b.file, (c) => { const m = pick(c, b.to), i = m ? m.comments.findIndex((x) => x.by === b.was.by && x.at === b.was.at && x.text === b.was.text) : -1; if (i < 0) return; if (b.remove) m.comments.splice(i, 1); else m.comments[i].text = b.text; });
   else if (b.kind === 'comment') change(b.file, (c) => { const m = pick(c, b.to), d = new Date(); if (m) m.comments.push({ by: 'Sam', at: iso(d) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()), text: b.text }); });
+  else if (b.kind === 'note' && b.about) change(b.file, (c) => { for (const k of ['notes', 'birthday']) if (k in b.about) c.meta[k] = b.about[k]; });
+  else if (b.kind === 'note' && b.was) change(b.file, (c) => {
+    const g = c.notes.find((x) => x.name === b.was.group), i = g ? g.entries.findIndex((e) => (e.date || '') === b.was.date && e.title === b.was.title && e.text === b.was.text) : -1; if (i < 0) return;
+    if (b.remove) g.entries.splice(i, 1); else g.entries[i] = F.newNote({ date: b.date || null, time: b.time || null, title: b.title || '', text: b.text });
+  });
   else if (b.kind === 'note') change(b.file, (c) => { let g = c.notes.find((x) => x.name === b.group); if (!g) c.notes.push(g = F.newNoteGroup(b.group)); g.entries.push(F.newNote({ date: b.date || null, title: b.title || '', text: b.text })); });
   else if (b.kind === 'draft' && b.messages && b.messages.length) {
     const p = path.join(ROOT, 'data', 'Drafts', path.basename(b.file)), Drafts = require('../core/lib/drafts.js'), Markup = require('../core/lib/markup.js'), d = fs.existsSync(p) ? Drafts.parse(fs.readFileSync(p, 'utf8')) : { meta: { markup: 'messages', platform: 'Discord' }, versions: [], ideas: [], comments: [] }, t = new Date();
@@ -94,7 +100,7 @@ const talk = (first) => (q, r) => {
       const have = u.searchParams.get('have'), wait = Math.min(50, +(u.searchParams.get('wait') || 0)), t0 = Date.now(); let l = list(), w = JSON.stringify(send);
       while (have && l.rev === have && Date.now() - t0 < wait * 1000 && !r.destroyed && w === JSON.stringify(send)) { await new Promise((f) => { waiters.push(f); setTimeout(f, 1000); }); l = list(); }
       const text = l.files.filter((e) => u.searchParams.get('all') === '1' || /^data\/(Conversations|Drafts)\/|^data\/(Me\.md|prefs\.json)$/.test(e.p));
-      return isDown() ? q.socket.destroy() : json({ rev: l.rev, files: have === l.rev ? null : text, can, sync: { at: Date.now() - 60000, laptop: true, other: true, linked: true, running: true, send }, now: Date.now(), version: 'mock' });
+      return isDown() ? q.socket.destroy() : json({ rev: l.rev, files: have === l.rev ? null : text, can, sync: { at: Date.now() - 60000, ui: '2.45.0', laptop: true, other: true, linked: true, running: true, send }, now: Date.now(), version: 'mock' });
     }
     if (p === '/api/seen') { const x = prefs(); delete x.unread[b.file]; savePrefs(x); return json({ ok: true }); }
     if (p === '/api/set') { const x = prefs(), k = b.what === 'reply' ? 'replyMarks' : 'hiddenConvs'; if (b.value) x[k][b.file] = b.value; else delete x[k][b.file]; savePrefs(x); return json({ ok: true }); }

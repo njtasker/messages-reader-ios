@@ -11,7 +11,7 @@ struct LinkRef: Codable, Hashable { var u = "", h = "", p = "", c = 0 }
 struct Att: Codable, Hashable { var k = "", f = "", d = "", len: String? = nil, tr: String? = nil, ds: String? = nil, url: String? = nil, mk: [String]? = nil /* found in what's said */ }
 struct Quote: Codable, Hashable { var i = -1, s = "", t: [Run] = [], f = "" }
 struct Reaction: Codable, Hashable, Identifiable { var e = "", id = "", img = "", n = 1, me = 0, w: [String] = [], pend: Int? = nil }
-struct SideNote: Codable, Hashable { var by = "", t = "", at = "" }
+struct SideNote: Codable, Hashable { var by = "", t = "", at = "", raw: String? = nil /* your name there, on one of your own comments */ }
 struct PlatCount: Codable, Hashable { var p = Plat(), n = "" }
 
 /// One thing in a conversation. k: m message, d day, t time, p platform, s event, c call, n new, i the top, o on its way
@@ -37,7 +37,7 @@ struct ListData: Codable, Hashable { var nudge: Nudge? = nil, online: [ConvRow] 
 struct Way: Codable, Hashable, Identifiable { var id = "", ok = 1, l = "", cost = 0, p = Plat() }
 struct DraftPeek: Codable, Hashable { var n = 0, t: [Run] = [] }
 struct OpenInfo: Codable, Hashable {
-    var f = "", n = "", short = "", sub = "", a = Avatar(), o: RingState? = nil, count = 0, g = 0, first = "", ways: [Way] = [], way = "", no = "", draft: DraftPeek? = nil
+    var f = "", n = "", short = "", sub = "", a = Avatar(), o: RingState? = nil, count = 0, g = 0, first = "", ways: [Way] = [], way = "", no = "", apple: [String] = [], draft: DraftPeek? = nil
     var current: Way? { ways.first { $0.id == way } }
 }
 /// A message pointed at exactly, for the computer to find it by.
@@ -61,16 +61,18 @@ struct Filters: Codable, Hashable { var who: [MenuItem] = [], kinds: [MenuItem] 
 struct OnDate: Codable { var i = 0, exact = 1, day = "" }
 
 struct KV: Codable, Hashable { var k = "", v = "", u = "" }
-struct NoteEntry: Codable, Hashable { var t = "", d = "", b: [Block] = [] }
+/// A note exactly as it's in the file: what the computer needs to find it when it's changed.
+struct NoteWas: Codable, Hashable { var group = "", date = "", time = "", title = "", text = "" }
+struct NoteEntry: Codable, Hashable, Identifiable { var id: String { was.group + was.date + was.time + was.title + String(was.text.count) }; var t = "", d = "", b: [Block] = [], was = NoteWas() }
 struct NoteGroup: Codable, Hashable { var n = "", d = "", e: [NoteEntry] = [] }
 struct Member: Codable, Hashable { var n = "", was = "", a = Avatar(), f = "" }
-struct Details: Codable, Hashable { var f = "", n = "", a = Avatar(), o: RingState? = nil, g = 0, kv: [KV] = [], about: [Block] = [], people: [Member] = [], log: [String] = [], photos: [String] = [], groups: [String] = [], notes: [NoteGroup] = [], pics = 0, links = 0, files = 0 }
+struct Details: Codable, Hashable { var f = "", n = "", a = Avatar(), o: RingState? = nil, g = 0, kv: [KV] = [], about: [Block] = [], people: [Member] = [], log: [String] = [], photos: [String] = [], groups: [String] = [], notes: [NoteGroup] = [], aboutT = "", born = "", pics = 0, links = 0, files = 0 }
 struct Pic: Codable, Hashable, Identifiable { var f = "", i = 0, v = 0, who = "", t = "", d = "", m: String? = nil /* its month */, c: String? = nil /* its conversation, when looking through all of them */; var id: String { "\(i)|\(f)" } }
 /// This day in an earlier year.
 struct Past: Codable, Hashable { var y = "", d = "", l: [Hit] = [], p: [Pic] = [] }
 struct Talked: Codable, Hashable { var f = "", n = "", a = Avatar(), me = 0, them = 0 }
 struct Everyone: Codable, Hashable { var me = 0, them = 0, months: [MonthCount] = [], hours: [Int] = [], facts: [KV] = [], people: [Talked] = [] }
-struct Browse: Codable, Hashable { var pics = 0, past = 0, said = 0 }
+struct Browse: Codable, Hashable { var drafts: Int? = nil, pics = 0, past = 0, said = 0 }
 struct FileItem: Codable, Hashable { var i = 0, a = Att(), who = "", t = "" }
 struct LinkItem: Codable, Hashable { var u = "", i = 0, h = "", r = "", who = "", t = "" }
 struct MonthCount: Codable, Hashable { var m = "", me = 0, them = 0 }

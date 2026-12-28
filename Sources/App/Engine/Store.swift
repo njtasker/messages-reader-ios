@@ -22,7 +22,9 @@ import WidgetKit
     var path: [Place] = []                  // what's open
     var ways: [String: Bool]? = nil
 
-    struct SyncInfo: Equatable { var at: Date?, running = true, laptop = false }
+    struct SyncInfo: Equatable { var at: Date?, running = true, laptop = false, ui = ""
+        /// Messages there can change a note, or who they are (2.45).
+        var edits: Bool { let p = ui.split(separator: ".").compactMap { Int($0) }; return p.count > 1 && (p[0] > 2 || (p[0] == 2 && p[1] >= 45)) } }
     struct Toast: Equatable { var text: String, id = UUID() }
 
     private var tags: [String: String] = [:]
@@ -99,7 +101,7 @@ import WidgetKit
     func hurry() { guard phase == .ready, link == .offline else { return }; pause(); follow() }
 
     private struct Entry: Decodable { var p: String, s: Int64, t: Int64; var tag: String { "\(s)-\(t)" } }
-    private struct Sync: Decodable { var at: Double?, laptop: Bool?, running: Bool?, send: [String: Bool]? }
+    private struct Sync: Decodable { var at: Double?, ui: String?, laptop: Bool?, running: Bool?, send: [String: Bool]? }
     private struct Listing: Decodable { var rev: String, files: [Entry]?, sync: Sync?, can: [String]? }
 
     private func run() async {
@@ -137,7 +139,7 @@ import WidgetKit
         let d = try await Net.shared.get("/api/list?have=\(Net.value(rev))&wait=\(hold)", timeout: TimeInterval(hold + 20))
         guard let j = try? JSONDecoder().decode(Listing.self, from: d) else { throw NetError.lost }
         if let s = j.sync {
-            sync = SyncInfo(at: (s.at ?? 0) > 0 ? Date(timeIntervalSince1970: s.at! / 1000) : nil, running: s.running ?? true, laptop: s.laptop ?? false)
+            sync = SyncInfo(at: (s.at ?? 0) > 0 ? Date(timeIntervalSince1970: s.at! / 1000) : nil, running: s.running ?? true, laptop: s.laptop ?? false, ui: s.ui ?? "")
             if s.send != ways { ways = s.send; await Core.shared.setSend((try? JSONEncoder().encode(s.send)).flatMap { String(data: $0, encoding: .utf8) } ?? "null"); bumpAll() }
         }
         if Set(j.can ?? []) != Net.shared.can { Net.shared.can = Set(j.can ?? []); UserDefaults.standard.set(j.can ?? [], forKey: "can") }

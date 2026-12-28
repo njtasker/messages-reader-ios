@@ -27,6 +27,9 @@ for (const f of files) {
 t = performance.now(); const s = call('search', 'the'); const tFind = performance.now() - t;
 console.log(JSON.stringify({ conversations: files.length, messages: msgs, kinds, loadMs: Math.round(tLoad), listMs: Math.round(tList), searchMs: Math.round(tFind), slowestPerMessageMs: +slow.toFixed(3), hits: s.hits.length }));
 if (!real) {
+  { const all = call('search', '', '', 'pictures'), me = call('search', '', 'me', ''), th = call('search', '', 'them', 'links'), w = call('search', 'the', 'them', ''), none = call('search', '', '', ''), n = (h) => call('info', h.f, h.i);
+    ok(all.hits.length > 0 && !all.people.length && all.hits.every((h) => h.i >= 0), 'search: only pictures, without words'); ok(me.hits.every((h) => n(h).me === 1), 'search: only yours'); ok(th.hits.every((h) => { const x = n(h); return x.me === 0 && /https?:/.test(x.text); }), 'search: links from others'); ok(w.hits.length > 0 && w.hits.every((h) => n(h).me === 0 && /the/i.test(h.h)), 'search: words, from others'); ok(!none.hits.length, 'search: nothing asked'); }
+  { const d = call('draftList'), l = call('list'), have = [...l.online, ...l.rest, ...l.away].filter((r) => r.d === 1).length; ok(d.length > 0 && d.length <= have && d.every((x) => x.n && x.b), 'every draft', [d.length, have]); }
   { const p = call('past'), a = call('pics', ''), s = call('comments'), b = call('browse'), l = call('list');
     ok('on this day', p.length === 2 && p[0].y === 'A year ago' && p[1].y === '3 years ago' && p[0].l[0].f === 'Lena Fischer.md' && p[0].l[0].t === '3 messages' && p[0].p.length === 1 && p[0].p[0].c === 'Lena Fischer.md' && /museum/.test(p[0].l[0].b + p[0].l[0].z));
     ok('every picture', a.length === 12 && a.every((x) => x.c && x.f) && new Set(a.map((x) => x.c)).size > 3 && a.some((x) => /^You to /.test(x.who)) && a.some((x) => / in Tramping Crew$/.test(x.who)), a.length);

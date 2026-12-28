@@ -97,20 +97,40 @@ struct CommentView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
     @State private var busy = false
+    /// One of your own that's being changed.
+    @State private var was: SideNote? = nil
+    @State private var gone: SideNote? = nil
     @FocusState private var on: Bool
+    private var there: [SideNote] { i.cm.filter { !$0.at.isEmpty } }
+    private func mine(_ c: SideNote) -> Bool { !(c.raw ?? "").isEmpty && Store.shared.sync.edits }
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("\(Text(i.who).fontWeight(.semibold).foregroundStyle(Theme.text)) \(i.words)").font(.subheadline).foregroundStyle(Theme.dim).lineLimit(3)
-            TextField("Context, a thought, a question for Claude…", text: $text, axis: .vertical).lineLimit(4...10).focused($on).padding(14).background(Theme.card, in: .rect(cornerRadius: 16)).accessibilityIdentifier("comment-box")
-            Text("Never sent. It stays with the message, where you and Claude can read it.").font(.footnote).foregroundStyle(Theme.dim)
-            BigButton(t: "Save comment", busy: busy) { busy = true; Task { if await Saver.go("comment", file, ["to": .of(i.to), "text": .str(text)], done: "Comment saved") { dismiss() }; busy = false } }.disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            Spacer(minLength: 0)
-        }.padding(18).bar("Comment", written: !text.blank).presentationDetents([.medium, .large]).onAppear { on = true }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("\(Text(i.who).fontWeight(.semibold).foregroundStyle(Theme.text)) \(i.words)").font(.subheadline).foregroundStyle(Theme.dim).lineLimit(3)
+                ForEach(there, id: \.self) { c in
+                    HStack(alignment: .top, spacing: 8) {
+                        VStack(alignment: .leading, spacing: 3) { Text(c.by).font(.caption.weight(.semibold)).foregroundStyle(Theme.accent); Text(c.t).font(.subheadline) }.frame(maxWidth: .infinity, alignment: .leading)
+                        if mine(c) { Menu { Button("Change", systemImage: "pencil") { was = c; text = c.t; on = true }; Button("Delete", systemImage: "trash", role: .destructive) { gone = c } } label: { Image(systemName: "ellipsis").foregroundStyle(Theme.dim).frame(width: 36, height: 30).contentShape(.rect) }.accessibilityLabel("Change or delete this comment").accessibilityIdentifier("comment-more") }
+                    }.padding(12).background(Theme.card.opacity(was == c ? 1 : 0.6), in: .rect(cornerRadius: 14))
+                }
+                TextField("Context, a thought, a question for Claude…", text: $text, axis: .vertical).lineLimit(4...10).focused($on).padding(14).background(Theme.card, in: .rect(cornerRadius: 16)).accessibilityIdentifier("comment-box")
+                Text("Never sent. It stays with the message, where you and Claude can read it.").font(.footnote).foregroundStyle(Theme.dim)
+                BigButton(t: was == nil ? "Save comment" : "Save changes", busy: busy) { save(["text": .str(text)], was, was == nil ? "Comment saved" : "Comment changed") }.disabled(text.blank || text == was?.t).accessibilityIdentifier("save-comment")
+                if was != nil { Button("Write a new one instead") { was = nil; text = "" }.font(.subheadline).frame(maxWidth: .infinity) }
+            }.padding(18)
+        }.scrollDismissesKeyboard(.interactively).bar("Comment", written: was == nil ? !text.blank : text != was?.t).presentationDetents([.medium, .large]).onAppear { on = there.isEmpty }
+            .confirmationDialog("Delete this comment?", isPresented: Binding { gone != nil } set: { if !$0 { gone = nil } }, titleVisibility: .visible) { Button("Delete", role: .destructive) { if let g = gone { save(["remove": .bool(true), "text": .str("x")], g, "Comment deleted") } } }
+    }
+    private func save(_ o: [String: JSONValue], _ w: SideNote?, _ done: String) {
+        var o = o; o["to"] = .of(i.to); if let w { o["was"] = .obj(["by": .str(w.raw ?? ""), "at": .str(w.at), "text": .str(w.t)]) }
+        busy = true; Task { if await Saver.go("comment", file, o, done: done) { dismiss() }; busy = false }
     }
 }
 
 struct NoteView: View {
     let file: String, groups: [String]
+    /// The note being changed, if it isn't a new one.
+    var was: NoteWas? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var group = ""
     @State private var date = Date()
@@ -118,12 +138,52 @@ struct NoteView: View {
     @State private var title = ""
     @State private var text = ""
     @State private var busy = false
+    @State private var gone = false
+    private var written: Bool { if let was { text != was.text || title != was.title || group != was.group || day != was.date } else { !text.blank || !title.blank } }
+    private var day: String { let c = Calendar.current.dateComponents([.year, .month, .day], from: date); return dated ? String(format: "%04d-%02d-%02d", c.year ?? 2000, c.month ?? 1, c.day ?? 1) : "" }
     var body: some View {
         Form {
             Section { Picker("Group", selection: $group) { ForEach(groups.isEmpty ? ["Notes"] : groups, id: \.self) { Text($0) } }; Toggle("Has a date", isOn: $dated).tint(Theme.toggle); if dated { DatePicker("Date", selection: $date, displayedComponents: .date) } }
             Section { TextField("Title (optional)", text: $title); TextField("What happened, or what you think", text: $text, axis: .vertical).lineLimit(6...18) }
-            Section { BigButton(t: "Save note", busy: busy) { busy = true; Task { let c = Calendar.current.dateComponents([.year, .month, .day], from: date); if await Saver.go("note", file, ["group": .str(group), "date": .str(dated ? String(format: "%04d-%02d-%02d", c.year ?? 2000, c.month ?? 1, c.day ?? 1) : ""), "title": .str(title), "text": .str(text)], done: "Note saved") { dismiss() }; busy = false } }.disabled((text + title).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) }.listRowBackground(Color.clear).listRowInsets(EdgeInsets())
-        }.bar("New note", written: !text.blank || !title.blank).onAppear { group = groups.first { $0.localizedCaseInsensitiveContains("real") || $0.localizedCaseInsensitiveContains("interaction") } ?? groups.first ?? "Notes" }
+            Section { BigButton(t: was == nil ? "Save note" : "Save changes", busy: busy) { save() }.disabled((text.blank && title.blank) || (was != nil && !written)).listRowInsets(EdgeInsets()).listRowBackground(Color.clear).accessibilityIdentifier("save-note") }
+            if was != nil { Section { Button("Delete this note", role: .destructive) { gone = true } } }
+        }.bar(was == nil ? "New note" : "Edit note", written: written).onAppear {
+            guard let was else { group = groups.first { $0.localizedCaseInsensitiveContains("real") || $0.localizedCaseInsensitiveContains("interaction") } ?? groups.first ?? "Notes"; return }
+            group = was.group; title = was.title; text = was.text; let p = was.date.split(separator: "-").compactMap { Int($0) }; dated = p.count == 3; if dated { date = Calendar.current.date(from: DateComponents(year: p[0], month: p[1], day: p[2], hour: 12)) ?? date }
+        }
+        .confirmationDialog("Delete this note? Your computer keeps a backup.", isPresented: $gone, titleVisibility: .visible) { Button("Delete", role: .destructive) { go(["was": .of(was ?? NoteWas()), "remove": .bool(true), "title": .str("note")], "Note deleted") } }
+    }
+    private func save() {
+        var o: [String: JSONValue] = ["group": .str(group), "date": .str(day), "title": .str(title), "text": .str(text)]
+        if let was { o["was"] = .of(was); if day == was.date { o["time"] = .str(was.time) } }
+        go(o, was == nil ? "Note saved" : "Note changed")
+    }
+    private func go(_ o: [String: JSONValue], _ done: String) { busy = true; Task { if await Saver.go("note", file, o, done: done) { dismiss() }; busy = false } }
+}
+
+/// A few lines on who they are, and their birthday.
+struct AboutView: View {
+    let file: String, name: String, was: String, born: String, group: Bool
+    @Environment(\.dismiss) private var dismiss
+    @State private var text = ""
+    @State private var known = false
+    @State private var date = Date()
+    @State private var busy = false
+    private var day: String { let c = Calendar.current.dateComponents([.year, .month, .day], from: date); return known ? String(format: "%04d-%02d-%02d", c.year ?? 2000, c.month ?? 1, c.day ?? 1) : "" }
+    private var written: Bool { text != was || (!group && day != born) }
+    var body: some View {
+        Form {
+            Section { TextField("Who they are and how you know them", text: $text, axis: .vertical).lineLimit(5...16).accessibilityIdentifier("about-text") } footer: { Text("Claude reads this first when helping with a reply.") }
+            if !group { Section { Toggle("I know their birthday", isOn: $known).tint(Theme.toggle); if known { DatePicker("Birthday", selection: $date, in: ...Date(), displayedComponents: .date) } } }
+            Section { BigButton(t: "Save", busy: busy) { save() }.disabled(!written).listRowInsets(EdgeInsets()).listRowBackground(Color.clear).accessibilityIdentifier("save-about") }
+        }.bar("About \(name)", written: written).onAppear {
+            text = was; let p = born.split(separator: "-").compactMap { Int($0) }; known = p.count == 3
+            date = Calendar.current.date(from: DateComponents(year: known ? p[0] : 2000, month: known ? p[1] : 1, day: known ? p[2] : 1, hour: 12)) ?? date
+        }
+    }
+    private func save() {
+        var a: [String: JSONValue] = ["notes": .str(text)], w: [String: JSONValue] = ["notes": .str(was)]; if !group { a["birthday"] = .str(day); w["birthday"] = .str(born) }; a["was"] = .obj(w)
+        busy = true; Task { if await Saver.go("note", file, ["about": .obj(a), "title": .str("About")], done: "Saved") { dismiss() }; busy = false }
     }
 }
 

@@ -42,7 +42,7 @@ struct SettingsView: View {
             if trouble { Section { Button("Share what went wrong lately", systemImage: "ladybug") { report = Trouble.shared.file }; Button("Forget it", systemImage: "trash") { Trouble.shared.clear(); trouble = false } } footer: { Text("Crashes and faults of this app, for Claude to read. No messages are in it.") } }
             Section { Button("Disconnect this phone", role: .destructive) { ask = true } } footer: { Text("Version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""))") }
         }.sheet(item: $report) { ShareSheet(items: [$0]).presentationDetents([.medium, .large]) }
-        .bar("Settings").task { trouble = Trouble.shared.any; computers = Net.shared.servers; await keeper.run() }
+        .bar("Settings").onAppear { computers = Net.shared.servers }.onChange(of: store.link) { computers = Net.shared.servers }.task { trouble = Trouble.shared.any; await keeper.run() }
         .confirmationDialog("Disconnect this phone? The copy of your messages here is removed. Nothing changes on your computer.", isPresented: $ask, titleVisibility: .visible) { Button("Disconnect", role: .destructive) { Task { await store.disconnect() } } }
     }
 }

@@ -11,7 +11,7 @@ import LocalAuthentication
     var body: some Scene {
         WindowGroup {
             RootView().tint(Theme.accent)
-                .preferredColorScheme(scheme).background { Raised(on: prefs.grey) }
+                .background { Raised(on: prefs.grey, style: scheme) }
                 .task { Trouble.shared.begin(); await store.start() }
                 .onOpenURL { u in if u.host() == "c", let f = u.path(percentEncoded: true).dropFirst().removingPercentEncoding, !f.isEmpty { store.open(f) } }
         }
@@ -24,17 +24,26 @@ import LocalAuthentication
         }
         .backgroundTask(.appRefresh("app.messagesreader.refresh")) { await Self.later(); await MainActor.run { }; await Store.shared.background() }
     }
-    private var scheme: ColorScheme? { let t = prefs.theme.isEmpty ? store.look.theme : prefs.theme; return t == "dark" ? .dark : t == "light" ? .light : nil }
+    private var scheme: UIUserInterfaceStyle { let t = prefs.theme.isEmpty ? store.look.theme : prefs.theme; return t == "dark" ? .dark : t == "light" ? .light : .unspecified }
     /// Now and then iOS gives the app a moment to catch up, so it (and its widgets) are up to date when you look.
     @MainActor static func later() { let r = BGAppRefreshTaskRequest(identifier: "app.messagesreader.refresh"); r.earliestBeginDate = Date(timeIntervalSinceNow: 20 * 60); try? BGTaskScheduler.shared.submit(r) }
 }
 
 /// Dark grey instead of black: iOS's own lighter dark, for the whole window.
 struct Raised: UIViewRepresentable {
-    let on: Bool
-    final class V: UIView { var on = false { didSet { put() } }; override func didMoveToWindow() { super.didMoveToWindow(); put() }; private func put() { if on { window?.traitOverrides.userInterfaceLevel = .elevated } else if window?.traitOverrides.contains(UITraitUserInterfaceLevel.self) == true { window?.traitOverrides.remove(UITraitUserInterfaceLevel.self) } } }
-    func makeUIView(context: Context) -> V { let v = V(); v.isHidden = true; return v }
-    func updateUIView(_ v: V, context: Context) { if v.on != on { v.on = on } }
+    let on: Bool, style: UIUserInterfaceStyle
+    final class V: UIView {
+        var on = false, style = UIUserInterfaceStyle.unspecified
+        override func didMoveToWindow() { super.didMoveToWindow(); put() }
+        func put() {
+            guard let w = window else { return }
+            if on { w.traitOverrides.userInterfaceLevel = .elevated } else if w.traitOverrides.contains(UITraitUserInterfaceLevel.self) { w.traitOverrides.remove(UITraitUserInterfaceLevel.self) }
+            // on the window, so that sheets that are open change with it (SwiftUI's own way leaves those as they were)
+            if w.overrideUserInterfaceStyle != style { w.overrideUserInterfaceStyle = style }
+        }
+    }
+    func makeUIView(context: Context) -> V { let v = V(); v.isHidden = true; v.on = on; v.style = style; return v }
+    func updateUIView(_ v: V, context: Context) { if v.on != on || v.style != style { v.on = on; v.style = style; v.put() } }
 }
 
 /// Holding the app's icon: the people you'd most likely want next.
@@ -165,6 +174,12 @@ struct LockScreen: View {
     nonisolated static var still2: Bool { ProcessInfo.processInfo.environment["TEST_LAYOUT"] != nil }
     /// Something for the test's own log.
     static func note(_ t: String) { if still { Task { _ = try? await Net.shared.post("/test/note", ["t": .str(t)]) } } }
+    /// A file the app made, put with the test's pictures.
+    static func keep(_ u: URL) {
+        #if DEBUG && targetEnvironment(simulator)
+        if let d = ProcessInfo.processInfo.environment["TEST_OUT"] { try? FileManager.default.copyItem(at: u, to: URL(fileURLWithPath: d).appendingPathComponent("made-" + u.lastPathComponent)) }
+        #endif
+    }
     static func prepare() {
         #if DEBUG
         let e = ProcessInfo.processInfo.environment

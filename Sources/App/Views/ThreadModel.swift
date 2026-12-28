@@ -42,7 +42,7 @@ import SwiftUI
     private var spots: [String: Spot] { get { UserDefaults.standard.data(forKey: "spots").flatMap { try? JSONDecoder().decode([String: Spot].self, from: $0) } ?? [:] } set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: "spots") } }
     struct Finding: Equatable { var q: String, name = "", hits: [Hit], at: Int }
     struct Held: Equatable { var row: Row, frame: CGRect, info: Info? }
-    enum Sheet: Identifiable { case details, photos, draft, find, date, info(Info), comment(Info), emoji(Info), remind(Info?), words(String), share(String), file(URL); var id: String { switch self { case .details: "details"; case .photos: "photos"; case .draft: "draft"; case .find: "find"; case .date: "date"; case .info(let i): "i" + i.id; case .comment(let i): "c" + i.id; case .emoji(let i): "e" + i.id; case .remind: "remind"; case .words: "words"; case .share: "share"; case .file: "file" } } }
+    enum Sheet: Identifiable { case details, photos, draft, find, date, info(Info), comment(Info), emoji(Info), remind(Info?), words(String), share(String), file(URL), out([URL]), apple([URL]); var id: String { switch self { case .details: "details"; case .photos: "photos"; case .draft: "draft"; case .find: "find"; case .date: "date"; case .info(let i): "i" + i.id; case .comment(let i): "c" + i.id; case .emoji(let i): "e" + i.id; case .remind: "remind"; case .words: "words"; case .share: "share"; case .file: "file"; case .out: "out"; case .apple: "apple" } } }
     struct Reviewing: Identifiable { let id = UUID(); var r: Review, only: Bool, way: String, quick: Bool, hasDraft: Bool, done: (Answer) -> Void }
     enum Answer { case send, draft, no }
     struct Viewing: Identifiable { let id = UUID(); var pics: [Pic], at: Int }
@@ -120,6 +120,23 @@ import SwiftUI
     func pick(_ i: Int?) { guard let i, picked != nil else { return }; Buzz.tick(); if picked!.contains(i) { picked!.remove(i) } else { picked!.insert(i) } }
     func shareCopy(_ days: Int) { let f = file; Task { if let u = await store.copy(of: f, days: days) { sheet = .file(u) } else { store.say("That couldn’t be copied") } } }
     func sharePicked() { let l = (picked ?? []).sorted(); guard !l.isEmpty else { return }; Task { if let t: String = await core.ask("copy", f, .of(l)) { sheet = .share(t) }; withAnimation(.snappy) { picked = nil } } }
+    /// The chosen messages as one picture, looking as they do here. Your comments aren't in it.
+    func picturePicked() {
+        let want = picked ?? []; guard !want.isEmpty else { return }
+        var l: [Row] = [], day: Row? = nil, was: Row? = nil
+        for r in rows {
+            if r.k == "d" { day = r } else if r.k == "m", let i = r.i, want.contains(i) {
+                if let d = day { l.append(d); day = nil; was = nil }
+                var x = r; x.cm = nil; if was?.s != r.s || was?.me != r.me { x.fst = 1 }; l.append(x); was = r
+            }
+        }
+        busy = true
+        Task {
+            let i = await Snapshot.picture(l, RowStyle(look: store.look, size: Prefs.shared.size, width: 390, group: info?.g == 1, links: Prefs.shared.links)); busy = false
+            guard let i, let u = Outgoing.png(i) else { store.say("That’s too much for one picture"); return }
+            Testing.keep(u); sheet = .out([u]); withAnimation(.snappy) { picked = nil }
+        }
+    }
     func copyPicked() { let l = (picked ?? []).sorted(); guard !l.isEmpty else { return }; Task { if let t: String = await core.ask("copy", f, .of(l)) { UIPasteboard.general.string = t; store.say(l.count == 1 ? "Copied" : "\(l.count) messages copied") }; withAnimation(.snappy) { picked = nil } } }
 
     func jump(_ i: Int) {

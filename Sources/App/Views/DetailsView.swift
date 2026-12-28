@@ -6,6 +6,9 @@ struct DetailsPage: View {
     let file: String, jump: ((Int) -> Void)?
     @State private var d: Details? = nil
     @State private var noting = false
+    @State private var changing: NoteEntry? = nil
+    @State private var about = false
+    private var edits: Bool { Store.shared.sync.edits }
     @State private var look: ThreadModel.Viewing?
     @Environment(\.openURL) private var open
     var body: some View {
@@ -16,8 +19,9 @@ struct DetailsPage: View {
                     Text(d.n).font(.title.bold()).multilineTextAlignment(.center)
                     if let o = d.o, !o.tip.isEmpty { Text(o.tip).font(.subheadline).foregroundStyle(Theme.dim).multilineTextAlignment(.center) }
                 }.frame(maxWidth: .infinity).listRowBackground(Color.clear).listRowInsets(EdgeInsets())
+                if d.g == 0, !reach(d).isEmpty { HStack(spacing: 10) { ForEach(reach(d), id: \.t) { w in Button { open(w.u) } label: { VStack(spacing: 5) { Image(systemName: w.i).font(.system(size: 18)); Text(w.t).font(.caption.weight(.medium)).lineLimit(1).minimumScaleFactor(0.8) }.foregroundStyle(Theme.accent).frame(maxWidth: .infinity).padding(.vertical, 11).background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 16)) }.buttonStyle(.plain).accessibilityIdentifier("reach-" + w.t) } }.listRowBackground(Color.clear).listRowInsets(EdgeInsets()) }
                 if d.o != nil { ReplySection(f: file) }
-                if !d.about.isEmpty { Section("About") { rich(d.about) } }
+                if !d.about.isEmpty || edits { Section("About") { if !d.about.isEmpty { rich(d.about) }; if edits { Button(d.about.isEmpty ? "Say who they are" : "Edit", systemImage: "pencil") { about = true }.accessibilityIdentifier("edit-about") } } }
                 Section {
                     if d.pics > 0 { NavigationLink { GalleryView(file: file, jump: go) } label: { LabeledContent { Text("\(d.pics)") } label: { Label("Photos and videos", systemImage: "photo.on.rectangle") } }.accessibilityIdentifier("photos") }
                     if d.links > 0 { NavigationLink { LinksView(file: file, jump: go) } label: { LabeledContent { Text("\(d.links)") } label: { Label("Links", systemImage: "link") } } }
@@ -26,7 +30,7 @@ struct DetailsPage: View {
                 }
                 Section("Details") { ForEach(d.kv, id: \.self) { x in if let u = URL(string: x.u), !x.u.isEmpty { Button { open(u) } label: { LabeledContent(x.k) { Text(x.v).foregroundStyle(Theme.accent) } }.foregroundStyle(Theme.text) } else { LabeledContent(x.k, value: x.v) } } }
                 if !d.people.isEmpty { Section("\(d.people.count) people") { ForEach(d.people, id: \.self) { p in Person(p: p) } } }
-                ForEach(d.notes, id: \.self) { g in Section { ForEach(Array(g.e.enumerated()), id: \.offset) { _, e in NoteRow(e: e) } } header: { Text(g.n) } footer: { if !g.d.isEmpty { Text(g.d) } } }
+                ForEach(d.notes, id: \.self) { g in Section { ForEach(Array(g.e.enumerated()), id: \.offset) { _, e in NoteRow(e: e).accessibilityElement(children: .contain).accessibilityIdentifier("note").contextMenu { if edits { Button("Edit", systemImage: "pencil") { changing = e } }; Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = e.was.text } }.swipeActions { if edits { Button("Edit", systemImage: "pencil") { changing = e }.tint(Theme.solid) } } } } header: { Text(g.n) } footer: { if !g.d.isEmpty { Text(g.d) } } }
                 Section { Button("Add a note", systemImage: "square.and.pencil") { noting = true }.accessibilityIdentifier("add-note") }
                 if d.photos.count > 1 { Section("Pictures over time") { ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 12) { ForEach(Array(d.photos.enumerated()), id: \.offset) { i, f in Button { show(d, i) } label: { AvatarView(a: Avatar(p: f, t: d.a.t, h: d.a.h, g: d.a.g), size: 74) }.buttonStyle(.plain).accessibilityLabel("Picture \(i + 1)") } }.padding(.vertical, 4) } } }
                 if !d.log.isEmpty { Section("Who joined and left") { ForEach(Array(d.log.enumerated()), id: \.offset) { Text($0.element).font(.subheadline) } } }
@@ -36,7 +40,18 @@ struct DetailsPage: View {
         .navigationTitle("Details").navigationBarTitleDisplayMode(.inline)
         .fullScreenCover(item: $look) { v in ViewerView(pics: v.pics, at: v.at, go: nil) }
         .task(id: Store.shared.tick(file)) { d = await Core.shared.ask("details", .str(file)) ?? d }
+        .sheet(item: $changing) { e in NoteView(file: file, groups: d?.groups ?? [], was: e.was) }
+        .sheet(isPresented: $about) { AboutView(file: file, name: d?.n ?? "", was: d?.aboutT ?? "", born: d?.born ?? "", group: d?.g == 1) }
         .sheet(isPresented: $noting) { NoteView(file: file, groups: d?.groups ?? []) }
+    }
+    /// Ways to reach them that are other apps' to do: a call, or their chat there.
+    private func reach(_ d: Details) -> [(t: String, i: String, u: URL)] {
+        var l: [(t: String, i: String, u: URL)] = []
+        func add(_ t: String, _ i: String, _ s: String) { if !l.contains(where: { $0.t == t }), let u = URL(string: s) { l.append((t, i, u)) } }
+        for x in d.kv where !x.u.isEmpty {
+            if x.u.hasPrefix("tel:") { add("Call", "phone.fill", x.u); add("FaceTime", "video.fill", "facetime:" + x.u.dropFirst(4)) } else if x.u.hasPrefix("mailto:") { add("Mail", "envelope.fill", x.u) } else { add(x.k, x.k == "Discord" ? "gamecontroller.fill" : "camera.fill", x.u) }
+        }
+        return Array(l.prefix(5))
     }
     private var go: (Int) -> Void { jump ?? { Store.shared.open(file, at: $0) } }
     /// Their pictures over the years, the newest first. The name of each file starts with its date.

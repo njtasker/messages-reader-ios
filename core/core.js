@@ -207,6 +207,14 @@ const Core = (function () {
     if (w === 'sms' && prefs.avoidSms !== false) w = ok.includes('imessage') && usesIMessage(c) !== 'no' ? 'imessage' : ok.find((x) => x !== 'sms' && x !== 'imessage') || (ok.includes('imessage') ? 'imessage' : 'sms');
     return w;
   }
+  /** Who Apple's own message window would write to: their number or address, or everyone's in a group that's on iMessage or SMS. */
+  function apple(c) {
+    const one = (m) => String(m.phone || '').split(',')[0].replace(/[^\d+]/g, '') || String(m.email || '').split(',')[0].trim();
+    if (!D.isGroup(c)) return [one(c.meta)].filter(Boolean);
+    if (!/^(iMessage|SMS|MMS|RCS)$/i.test(F.defaultService(c.meta))) return [];
+    const l = F.participants(c.meta).map((n) => { const p = D.member(c, n); return p ? one(p.meta) : ''; });
+    return l.length && l.every(Boolean) ? l : [];
+  }
   function open(f, picked) {
     const c = get(f); if (!c) return null;
     let sub = '';
@@ -214,7 +222,7 @@ const Core = (function () {
     else if (D.isGroup(c)) sub = F.participants(c.meta).map((n) => D.who(c, n).split(' ')[0]).join(', ');
     const l = ways(c), w = way(c, picked), d = draftOf(c);
     const no = w ? '' : !l.length ? (D.isGroup(c) ? 'This group can’t be written to from here.' : 'There’s no way to write to them from here yet.') : 'Messages isn’t signed in to ' + l.map((x) => WAYS[x.id].label).join(' or ') + ' on a computer that’s on.';
-    return { f, n: D.nameOf(c), short: convShort(c), sub, a: avatarOf(c), o: ring(c), count: c.messages.length, g: D.isGroup(c) ? 1 : 0, first: (c.messages.find((m) => m.date) || {}).date || '', ways: l.map((x) => Object.assign({ id: x.id, ok: x.ok ? 1 : 0, l: WAYS[x.id].label, cost: WAYS[x.id].cost ? 1 : 0 }, { p: platOf(WAYS[x.id].plat) })), way: w || '', no, draft: d ? { n: d.v.n, t: line((d.v.reacts || []).map((r) => D.emoji(D.esc(r.emoji))).join('') + ' ' + D.esc(Markup.toPlain(d.v.messages.join(' ')).replace(/\s+/g, ' ').slice(0, 90))) } : null };
+    return { f, n: D.nameOf(c), short: convShort(c), sub, a: avatarOf(c), o: ring(c), count: c.messages.length, g: D.isGroup(c) ? 1 : 0, first: (c.messages.find((m) => m.date) || {}).date || '', ways: l.map((x) => Object.assign({ id: x.id, ok: x.ok ? 1 : 0, l: WAYS[x.id].label, cost: WAYS[x.id].cost ? 1 : 0 }, { p: platOf(WAYS[x.id].plat) })), way: w || '', no, apple: apple(c), draft: d ? { n: d.v.n, t: line((d.v.reacts || []).map((r) => D.emoji(D.esc(r.emoji))).join('') + ' ' + D.esc(Markup.toPlain(d.v.messages.join(' ')).replace(/\s+/g, ' ').slice(0, 90))) } : null };
   }
   /** Where "New" goes: the first of theirs you haven't read. */
   function newAt(f) {
@@ -250,7 +258,7 @@ const Core = (function () {
     return l.slice(0, 3).map(card).filter(Boolean);
   }
   const by = (s) => (/claude/i.test(s || '') ? 'Claude' : 'You');
-  const notesOf = (m) => (m.note ? [{ by: 'Note', t: m.note, at: '' }] : []).concat((m.comments || []).map((x) => ({ by: by(x.by), t: x.text, at: x.at || '' })));
+  const notesOf = (m) => (m.note ? [{ by: 'Note', t: m.note, at: '' }] : []).concat((m.comments || []).map((x) => ({ by: by(x.by), t: x.text, at: x.at || '', raw: /^claude/i.test(x.by || '') ? '' : x.by || '' })));
   const quote = (c, m) => (D.plain(c, m) || (m.attachments[0] ? m.attachments[0].kind : '')).replace(/\s+/g, ' ').slice(0, 120);
   const jumboRe = /^(?:\p{RI}\p{RI}|\p{Extended_Pictographic}|\p{EMod}|\ufe0f|\u200d)+$/u;
   function jumbo(t) {
@@ -404,9 +412,9 @@ const Core = (function () {
   /** Where all of these are in a text, or null. */
   function spot(l, t) { let first = null; for (const re of l) { re.lastIndex = 0; const m = re.exec(t); if (!m) return null; if (!first) first = m; } return first; }
   const together = (c, a) => !a.all || hay(c).some((t, i) => !c._twinSkip.has(c.messages[i].uid) && spot(a.one, t));
-  function find1(c, l, most) {
+  function find1(c, l, most, fits) {
     const out = [], t = hay(c);
-    for (let i = t.length - 1; i >= 0 && out.length < most; i--) { if (c._twinSkip.has(c.messages[i].uid)) continue; const m = spot(l, t[i]); if (m) out.push({ c, i, at: m.index, n: m[0].length, t: t[i] }); }
+    for (let i = t.length - 1; i >= 0 && out.length < most; i--) { const y = c.messages[i]; if (c._twinSkip.has(y.uid) || (fits && !fits(c, y))) continue; if (!l) { out.push({ c, i, at: 0, n: 0, t: t[i] || (y.unsent ? 'Unsent' : 'Attachment') }); continue; } const m = spot(l, t[i]); if (m) out.push({ c, i, at: m.index, n: m[0].length, t: t[i] }); }
     return out;
   }
   function hit(x, name) {
@@ -432,7 +440,13 @@ const Core = (function () {
     }
     return out.sort((a, b) => (a.k < b.k ? 1 : a.k > b.k ? -1 : 0)).slice(0, 30).map(({ k, ...x }) => x);
   }
-  function search(q) {
+  /** Everywhere. who: 'me' or 'them'; kind: one of FIND_KINDS. With either, words aren't needed, and only messages are looked for. */
+  function search(q, who, kind) {
+    if (who || kind) {
+      const fits = (c, m) => (kind === 'calls' || (m.sender !== 'System' && (!who || (who === 'me') === (m.sender === 'Me')))) && (!kind || hasKind(c, m, kind)), w = bare(q).length > 1 ? asked(q) : null, k = (x) => { const m = x.c.messages[x.i]; return (m.date || '') + (m.time || ''); }; let l = [];
+      for (const y of w ? [w.one, w.all] : [null]) if ((y || !w) && !l.length) for (const c of S.convs) l = l.concat(find1(c, y, 101, fits));
+      l.sort((a, b) => (k(a) < k(b) ? 1 : k(a) > k(b) ? -1 : 0)); return { people: [], hits: l.slice(0, 100).map((x) => hit(x, true)), more: l.length > 100 ? 1 : 0, notes: [] };
+    }
     if (!q.trim()) return { people: [], hits: [], more: 0, notes: [] };
     const w = asked(q), cs = S.convs.slice().sort(newest);
     const people = cs.filter((c) => [D.nameOf(c), c.meta.nickname, c.meta.first_name, c.meta.surname, c.meta.participants, c.meta.phone, c.meta.email].some((n) => n && spot(w.all || w.one, n)));
@@ -475,12 +489,12 @@ const Core = (function () {
     for (const p of String(m.phone || '').split(',').map((s) => s.trim()).filter(Boolean)) add('Phone', p, 'tel:' + p.replace(/[^\d+]/g, ''));
     for (const e of String(m.email || '').split(',').map((s) => s.trim()).filter(Boolean)) add('Email', e, 'mailto:' + e);
     add('Birthday', /^\d{4}-\d\d-\d\d$/.test(m.birthday || '') ? dateLong(m.birthday) : m.birthday);
-    for (const a of F.accounts(m)) if (a.handle && a.handle !== 'group') add(a.platform, a.handle);
+    for (const a of F.accounts(m)) if (a.handle && a.handle !== 'group') add(a.platform, a.handle, a.platform === 'Discord' && /^\d{15,}$/.test(a.id || '') ? 'https://discord.com/users/' + a.id : a.platform === 'Instagram' && /^[\w.]+$/.test(a.handle) ? 'https://ig.me/m/' + a.handle : '');
     const when = (s) => s.replace(/^(\d{4}-\d\d-\d\d)(?: (\d\d:\d\d))?/, (_, d, t) => D.day(d) + (t ? ' ' + D.time(t) : ''));
     if (g) { add('Made', m.created && when(m.created)); add('Owner', m.owner); add('Admins', m.admins); }
     const f1 = c.messages.find((x) => x.date); add('Messages', c.messages.length.toLocaleString('en-NZ') + (f1 ? ' since ' + new Date(f1.date + 'T12:00').toLocaleDateString('en-NZ', { month: 'long', year: 'numeric' }) : ''));
     return { f, n: D.nameOf(c), a: avatarOf(c), o: ring(c), g: g ? 1 : 0, kv, about: m.notes ? text(m.notes) : [], people: g ? F.participants(m).map((n) => { const p = D.member(c, n); return { n: D.who(c, n), was: p && D.nameOf(p) !== n ? n : '', a: avatarIn(c, n), f: p ? p.file : '' }; }) : [], log: String(m.member_log || '').split('\n').filter((x) => x.trim()).reverse().map(when),
-      photos: F.photoList(m), groups: c.notes.map((n) => n.name), notes: c.notes.filter((n) => n.entries.length || n.desc).map((n) => ({ n: n.name, d: n.desc || '', e: n.entries.map((e) => ({ t: e.title || (e.date ? D.day(e.date) : 'Note'), d: e.title && e.date ? D.day(e.date) : '', b: text(e.text) })) })), pics: pics(f).length, links: links(f).length, files: files(f).length };
+      photos: F.photoList(m), groups: c.notes.map((n) => n.name), notes: c.notes.filter((n) => n.entries.length || n.desc).map((n) => ({ n: n.name, d: n.desc || '', e: n.entries.map((e) => ({ t: e.title || (e.date ? D.day(e.date) : 'Note'), d: e.title && e.date ? D.day(e.date) : '', b: text(e.text), was: { group: n.name, date: e.date || '', time: e.time || '', title: e.title || '', text: e.text || '' } })) })), aboutT: String(m.notes || ''), born: String(m.birthday || ''), pics: pics(f).length, links: links(f).length, files: files(f).length };
   }
   /** Those of one conversation, or with no name those of all of them. */
   function pics(f) {
@@ -627,8 +641,12 @@ const Core = (function () {
     if (calls) fact('Calls', calls.toLocaleString('en-NZ') + (mins ? ' · ' + dur(mins) : ''));
     return { me, them, months: [...mo].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([k, v]) => ({ m: k, me: v[0], them: v[1] })), hours: hr, facts, people: people.slice(0, 30) };
   }
+  /** Everyone there's a draft for, the one changed last first. */
+  function draftList() {
+    return S.convs.map((c) => ({ c, d: draftOf(c) })).filter((x) => x.d).map(({ c, d }) => ({ k: (d.v.date || '') + (d.v.time || ''), h: { f: c.file, i: -1, n: D.nameOf(c), a: avatarOf(c), t: d.v.date ? D.day(d.v.date) : '', who: d.v.author || '', b: d.v.messages.map((t) => (isMd(d.d) ? Markup.toPlain(t) : draftText(d.d, t))).join('\n').trim().slice(0, 400) || ((d.v.reacts || []).length ? 'Reactions: ' + d.v.reacts.map((r) => r.emoji).join(' ') : ''), h: '', z: '' } })).sort((a, b) => (a.k < b.k ? 1 : a.k > b.k ? -1 : 0)).map((x) => x.h);
+  }
   /** How many of each there are. */
-  const browse = () => ({ pics: pics('').length, past: past().reduce((n, y) => n + y.l.length, 0), said: comments().length });
+  const browse = () => ({ drafts: draftList().length, pics: pics('').length, past: past().reduce((n, y) => n + y.l.length, 0), said: comments().length });
 
   /* ------------------------------------------------------------ for the widgets */
   function widget() {
@@ -637,7 +655,7 @@ const Core = (function () {
   }
   const people = () => S.convs.filter((c) => c.messages.length && !hidden(c)).sort(newest).map((c) => ({ f: c.file, n: D.nameOf(c), a: avatarOf(c), w: way(c) ? 1 : 0, k: [c.meta.nickname, c.meta.first_name, c.meta.surname].filter(Boolean).join(' ') }));
 
-  const api = { setPrefs, setLayout, look, load, drop, loadDraft, dropDraft, ready, setSend, setRead, setEmoji, list, seen, tidyRead, replyMenu, mark, hide, open, newAt, rows, shown, onDate, days, info, emojis, oneEmoji, review, settle, pending, search, find, filters, copy, details, pics, links, files, media, activity, draft, excerpt, escapeMd, ref, widget, people, past, comments, everyone, browse, whereIs };
+  const api = { setPrefs, setLayout, look, load, drop, loadDraft, dropDraft, ready, setSend, setRead, setEmoji, list, draftList, seen, tidyRead, replyMenu, mark, hide, open, newAt, rows, shown, onDate, days, info, emojis, oneEmoji, review, settle, pending, search, find, filters, copy, details, pics, links, files, media, activity, draft, excerpt, escapeMd, ref, widget, people, past, comments, everyone, browse, whereIs };
   /** The one way in for Swift: a name and its arguments as JSON. → JSON */
   function call(name, args) { const r = api[name].apply(null, args ? JSON.parse(args) : []); return r === undefined ? 'null' : JSON.stringify(r); }
   return Object.assign({ call, blocksOf }, api);

@@ -1,6 +1,7 @@
 import SwiftUI
 import Translation
 import NaturalLanguage
+import PhotosUI
 
 struct ThreadView: View {
     let place: Place
@@ -47,6 +48,8 @@ struct ThreadView: View {
             case .remind(let i): RemindView(file: place.file, name: m.info?.n ?? "", key: i?.key ?? "", words: i?.words ?? "")
             case .words(let t): WordsView(text: t)
             case .file(let u): ShareSheet(items: [u]).presentationDetents([.medium, .large])
+            case .out(let u): ShareSheet(items: u).presentationDetents([.medium, .large])
+            case .apple(let u): AppleWindow(to: m.info?.apple ?? [], files: u) { m.sheet = nil; if $0 { Buzz.good(); store.say("Sent by your iPhone. It shows here once your computer has it.") } }.ignoresSafeArea()
             case .share(let t): ShareSheet(items: [t]).presentationDetents([.medium, .large])
             } }.onAppear { m.showing = true }
         }
@@ -119,7 +122,7 @@ struct PickBar: View {
     let m: ThreadModel
     private var n: Int { m.picked?.count ?? 0 }
     var body: some View {
-        HStack { Button("Cancel") { withAnimation(.snappy) { m.picked = nil } }; Spacer(); Text(n == 0 ? "Choose messages" : "\(n) chosen").foregroundStyle(Theme.dim); Spacer(); Button { m.sharePicked() } label: { Image(systemName: "square.and.arrow.up") }.accessibilityLabel("Share").disabled(n == 0).padding(.trailing, 14); Button("Copy") { m.copyPicked() }.fontWeight(.semibold).disabled(n == 0) }
+        HStack { Button("Cancel") { withAnimation(.snappy) { m.picked = nil } }; Spacer(); Text(n == 0 ? "Choose messages" : "\(n) chosen").foregroundStyle(Theme.dim); Spacer(); Menu { Button("Share the words", systemImage: "text.alignleft") { m.sharePicked() }; Button("Share a picture", systemImage: "photo") { m.picturePicked() } } label: { Image(systemName: "square.and.arrow.up") }.accessibilityLabel("Share").accessibilityIdentifier("share-picked").disabled(n == 0).padding(.trailing, 14); Button("Copy") { m.copyPicked() }.fontWeight(.semibold).disabled(n == 0) }
             .padding(.horizontal, 20).frame(height: 52).glassEffect(.regular, in: .capsule).padding(.horizontal, 12).padding(.vertical, 4)
     }
 }
@@ -128,6 +131,10 @@ struct PickBar: View {
 struct Composer: View {
     @Bindable var m: ThreadModel
     @FocusState private var on: Bool
+    @State private var choosing = false
+    @State private var taking = false
+    @State private var chosen: [PhotosPickerItem] = []
+    @State private var getting = false
     private let box = Outbox.shared, prefs = Prefs.shared
     private var typed: Typed { box[m.file] }
     private var empty: Bool { typed.t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -137,17 +144,30 @@ struct Composer: View {
         VStack(spacing: 8) {
             if let d = m.info?.draft, !box.draftWent(m.file, d.n) { Button { m.sheet = .draft } label: { HStack(spacing: 7) { Image(systemName: "square.and.pencil").foregroundStyle(Theme.accent); Line(runs: d.t, size: 15, lead: Text("Draft").fontWeight(.semibold).foregroundStyle(Theme.accent)).lineLimit(1); Spacer(minLength: 0) }.padding(.horizontal, 15).padding(.vertical, 10).contentShape(.capsule) }.buttonStyle(.plain).glassEffect(.regular.interactive(), in: .capsule).accessibilityIdentifier("draft") }
             if let i = m.info {
-                if i.way.isEmpty { Text(i.no).font(.footnote).foregroundStyle(Theme.dim).multilineTextAlignment(.center).padding(12).frame(maxWidth: .infinity).glassEffect(.regular, in: .rect(cornerRadius: 20)) } else { writer }
+                if i.way.isEmpty, !i.apple.isEmpty, AppleWindow.can { Button { m.sheet = .apple([]) } label: { Label("Write in Apple’s message window", systemImage: "message").font(.subheadline.weight(.semibold)).padding(.vertical, 13).frame(maxWidth: .infinity) }.buttonStyle(.plain).foregroundStyle(Theme.accent).glassEffect(.regular.interactive(), in: .capsule).accessibilityIdentifier("apple") } else if i.way.isEmpty { Text(i.no).font(.footnote).foregroundStyle(Theme.dim).multilineTextAlignment(.center).padding(12).frame(maxWidth: .infinity).glassEffect(.regular, in: .rect(cornerRadius: 20)) } else { writer }
             }
         }
         .padding(.horizontal, 10).padding(.top, 6).padding(.bottom, on ? 8 : 2)
         .onReceive(NotificationCenter.default.publisher(for: .write)) { if $0.object as? String == m.file { on = true } }
+        .photosPicker(isPresented: $choosing, selection: $chosen, maxSelectionCount: 10, matching: .any(of: [.images, .videos]), preferredItemEncoding: .compatible)
+        .onChange(of: chosen) { _, l in guard !l.isEmpty else { return }; chosen = []; getting = true; Task { let u = await Outgoing.files(l); try? await Task.sleep(for: .milliseconds(600)); getting = false; if u.isEmpty { Store.shared.say("Those couldn’t be read") } else { give(u) } } }
+        .fullScreenCover(isPresented: $taking) { CameraView { i in taking = false; if let i, let u = Outgoing.photo(i) { Task { try? await Task.sleep(for: .milliseconds(500)); give([u]) } } }.ignoresSafeArea() }
+        .overlay(alignment: .top) { if getting { Label { Text("Getting them ready…") } icon: { ProgressView() }.font(.footnote.weight(.semibold)).padding(.horizontal, 16).padding(.vertical, 10).glassEffect(.regular, in: .capsule).offset(y: -44) } }
+    }
+    /// The computer can't send pictures, so the iPhone does: in Apple's own message window for iMessage, otherwise by sharing them to the app. Either way you press Send.
+    private func give(_ u: [URL]) {
+        let apple = ["imessage", "sms", ""].contains(m.info?.way ?? "") && !(m.info?.apple ?? []).isEmpty
+        m.sheet = apple && AppleWindow.can ? .apple(u) : .out(u)
+        if m.sheet?.id == "out", let i = m.info { Store.shared.say("Choose \(way?.l ?? "the app"), then \(i.short)") }
     }
     private var writer: some View {
         GlassEffectContainer(spacing: 8) {
             HStack(alignment: .bottom, spacing: 8) {
                 Menu {
                     Picker("Send by", selection: Binding { m.info?.way ?? "" } set: { w in box[m.file].way = w; Task { await m.refresh() } }) { ForEach((m.info?.ways ?? []).filter { $0.ok == 1 }) { w in Text(w.cost == 1 ? w.l + " (may cost you)" : w.l).tag(w.id) } }
+                    Divider()
+                    Button("Send photos or videos", systemImage: "photo.on.rectangle.angled") { choosing = true }
+                    if UIImagePickerController.isSourceTypeAvailable(.camera) { Button("Take a photo to send", systemImage: "camera") { taking = true } }
                     Divider()
                     Button("Save as a draft", systemImage: "tray.and.arrow.down") { Task { await m.keepDraft() } }.disabled(empty)
                     if m.info?.draft != nil { Button("See the draft", systemImage: "square.and.pencil") { m.sheet = .draft } }

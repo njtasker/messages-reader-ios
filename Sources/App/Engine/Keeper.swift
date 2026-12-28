@@ -90,6 +90,7 @@ import os
         if known.isEmpty { state = net.on ? .looking : .away; return }
         if miss.isEmpty { state = .done; anyway = false; await Fetcher.shared.stop(); Testing.note("keeper: everything is here, \(want.count) files"); return }
         state = !net.on ? .away : free ? .going : .waiting
+        if Testing.still, !free { return }      // (a simulated iPhone only pretends to be on mobile data: iOS would fetch it all the same)
         // handed to iOS even on mobile data: it starts by itself on the next Wi-Fi, whether the app is open or not
         await Fetcher.shared.want(miss, anyway: anyway)
     }
@@ -151,10 +152,11 @@ final class Fetcher: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
 
     /// These, in this order; nothing else.
     func want(_ l: [Keeper.Item], anyway: Bool) async {
-        let names = Set(l.map(\.f)); var going: Set<String> = []
+        let names = Set(l.map(\.f)), from = Net.shared.server?.url; var going: Set<String> = []
         for t in await session.allTasks {
             let n = t.taskDescription ?? ""
-            if !names.contains(n) || t.originalRequest?.allowsExpensiveNetworkAccess != anyway || going.contains(n) || t.state == .canceling { t.cancel() } else { going.insert(n) }
+            let u = t.originalRequest?.url, there = u?.host() == from?.host() && u?.port == from?.port      // (with two computers, the one that's asked may be another one now)
+            if !names.contains(n) || !there || t.originalRequest?.allowsExpensiveNetworkAccess != anyway || going.contains(n) || t.state == .canceling { t.cancel() } else { going.insert(n) }
         }
         let had = going; mine.withLock { $0 = Mine(names: had, rest: l.filter { !had.contains($0.f) }, anyway: anyway) }
         more()

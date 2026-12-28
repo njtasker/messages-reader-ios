@@ -21,7 +21,7 @@ import UserNotifications
     /// key: the message it's about, if it's about one.
     func set(_ f: String, _ name: String, key: String, at: Date) async -> Bool {
         guard (try? await centre.requestAuthorization(options: [.alert, .sound])) == true else { Store.shared.say("Allow notifications for My Messages in the iPhone’s Settings first"); return false }
-        let c = UNMutableNotificationContent()
+        let at = max(at, Date().addingTimeInterval(3)), c = UNMutableNotificationContent()      // (a time that has just passed would never come)
         c.title = Prefs.shared.lock ? "Messages" : name; c.body = "You wanted to get back to \(Prefs.shared.lock ? "someone" : "this")"; c.sound = .default; c.userInfo = ["f": f, "key": key]; c.threadIdentifier = f
         let t = UNCalendarNotificationTrigger(dateMatching: Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: at), repeats: false)
         do { try await centre.add(UNNotificationRequest(identifier: "remind " + f, content: c, trigger: t)) } catch { Store.shared.say("The reminder couldn’t be set"); return false }
@@ -52,21 +52,21 @@ struct RemindView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var d = Date().addingTimeInterval(3 * 3600)
     private var there: Reminders.One? { Reminders.shared.of(file) }
-    private struct Time: Identifiable { var t: String, i: String, d: Date; var id: String { t } }
+    private struct Time: Identifiable { var t: String, i: String, d: Date, soon = 0.0, short = ""; var id: String { t }; var when: Date { soon > 0 ? Date().addingTimeInterval(soon) : d } }
     private var times: [Time] {
         let c = Calendar.current, now = Date(), hour = c.component(.hour, from: now), day = c.component(.weekday, from: now)
         func at(_ days: Int, _ h: Int) -> Date { c.date(bySettingHour: h, minute: 0, second: 0, of: c.date(byAdding: .day, value: days, to: now) ?? now) ?? now }
-        var l = [Time(t: "In an hour", i: "clock", d: now.addingTimeInterval(3600))]
-        if Testing.still { l.insert(Time(t: "In a moment", i: "clock", d: now.addingTimeInterval(12)), at: 0) }
+        var l = [Time(t: "In an hour", i: "clock", d: now.addingTimeInterval(3600), soon: 3600)]
+        if Testing.still { l.insert(Time(t: "In a moment", i: "clock", d: now.addingTimeInterval(12), soon: 12), at: 0) }
         if hour < 18 { l.append(Time(t: "This evening", i: "moon", d: at(0, 19))) }
         l.append(Time(t: "Tomorrow morning", i: "sunrise", d: at(1, 9))); l.append(Time(t: "Tomorrow evening", i: "moon.stars", d: at(1, 19)))
-        if day != 6, day != 7 { l.append(Time(t: "On Saturday", i: "calendar", d: at(7 - day, 10))) }
+        if day != 6, day != 7 { let s = at(7 - day, 10); l.append(Time(t: "On Saturday", i: "calendar", d: s, short: s.formatted(.dateTime.day().month(.abbreviated)) + ", ")) }
         return l
     }
     var body: some View {
         List {
             if !words.isEmpty { Section { Text(words).lineLimit(3).foregroundStyle(Theme.dim) } }
-            Section { ForEach(times) { x in Button { put(x.d) } label: { HStack(spacing: 14) { Image(systemName: x.i).foregroundStyle(Theme.accent).frame(width: 26); Text(x.t).foregroundStyle(Theme.text); Spacer(); Text(Reminders.when(x.d)).font(.subheadline).foregroundStyle(Theme.dim) }.contentShape(.rect) } } }
+            Section { ForEach(times) { x in Button { put(x.when) } label: { HStack(spacing: 14) { Image(systemName: x.i).foregroundStyle(Theme.accent).frame(width: 26); Text(x.t).foregroundStyle(Theme.text); Spacer(); Text(x.short + x.d.formatted(date: .omitted, time: .shortened)).font(.subheadline).foregroundStyle(Theme.dim) }.contentShape(.rect) } } }
             Section { DatePicker("Another time", selection: $d, in: Date()...); Button("Remind me then") { put(d) } }
             if let there { Section { Button("Remove the reminder for \(Reminders.when(there.date))", role: .destructive) { Reminders.shared.remove(file); dismiss() } } }
         }.bar("Remind me about \(name)").presentationDetents([.large])

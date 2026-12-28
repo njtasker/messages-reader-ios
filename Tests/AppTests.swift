@@ -250,7 +250,7 @@ final class AppTests: XCTestCase {
     private func fetched() async throws -> [String] { let l = try await JSONSerialization.jsonObject(with: post("/test/got", [:])) as? [[String: Any]] ?? []; return l.compactMap { $0["f"] as? String }.filter { !$0.hasSuffix(".md") } }
     /// The empty search field offers everything to look through: all the pictures, this day in earlier years, comments.
     @MainActor func test44Browse() async throws {
-        start(); XCTAssertTrue(chat("Dad").waitForExistence(timeout: 20)); await rest(); shot("64-birthday"); let s = app.searchFields.firstMatch; s.tap(); let past = app.descendants(matching: .any)["browse-past"].firstMatch; XCTAssertTrue(past.waitForExistence(timeout: 8)); await rest(); shot("64-browse")
+        start(); XCTAssertTrue(chat("Dad").waitForExistence(timeout: 20)); await rest(); shot("64-birthday"); let s = app.searchFields.firstMatch; s.tap(); let past = app.descendants(matching: .any)["browse-past"].firstMatch; XCTAssertTrue(past.waitForExistence(timeout: 8)); await rest(); shot("64-browse"); app.descendants(matching: .any)["browse-drafts"].firstMatch.tap(); await rest(1.5); shot("64-drafts"); app.swipeDown(velocity: .fast); await rest(1.5)
         past.tap(); XCTAssertTrue(has("A year ago", 8)); await rest(1.5); shot("64-past"); app.swipeDown(velocity: .fast); await rest(1.5)
         app.descendants(matching: .any)["browse-said"].firstMatch.tap(); await rest(1.5); shot("64-comments"); app.swipeDown(velocity: .fast); await rest(1.5)
         app.descendants(matching: .any)["browse-everyone"].firstMatch.tap(); await rest(1.5); shot("64-everyone"); app.buttons["Ever"].firstMatch.tap(); await rest(1.2); app.swipeUp(); await rest(); shot("64-everyone-down"); up(); app.swipeDown(velocity: .fast); await rest(1.5)
@@ -261,14 +261,48 @@ final class AppTests: XCTestCase {
     @MainActor func test45Remind() async throws {
         let board = XCUIApplication(bundleIdentifier: "com.apple.springboard"); start(); open("Aroha Ngata"); await rest(1.5); let t = message("I also washed it"); XCTAssertTrue(t.waitForExistence(timeout: 5)); t.press(forDuration: 0.6); await rest(); shot("65-menu"); app.buttons["Remind me"].firstMatch.tap(); await rest(1.2); shot("65-remind")
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'In a moment'")).firstMatch.tap(); let ok = board.buttons["Allow"].firstMatch; if ok.waitForExistence(timeout: 6) { ok.tap() }; XCTAssertTrue(has("Reminder set", 5)); shot("65-set"); app.navigationBars.buttons.element(boundBy: 0).tap(); await rest(); shot("65-list"); XCUIDevice.shared.press(.home)
-        let n = board.otherElements["NotificationShortLookView"].firstMatch; XCTAssertTrue(n.waitForExistence(timeout: 25)); board.screenshot(); shot("65-notification"); n.tap(); XCTAssertTrue(app.collectionViews["thread"].waitForExistence(timeout: 12)); XCTAssertTrue(message("I also washed it").waitForExistence(timeout: 5)); await rest(); shot("65-tapped")
+        let n = board.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'NotificationShortLookView' OR label CONTAINS 'wanted to get back'")).firstMatch, came = n.waitForExistence(timeout: 25); shot("65-notification"); XCTAssertTrue(came, "no reminder"); n.tap(); XCTAssertTrue(app.collectionViews["thread"].waitForExistence(timeout: 12)); XCTAssertTrue(message("I also washed it").waitForExistence(timeout: 5)); await rest(); shot("65-tapped")
     }
     /// Two computers with the same messages: when the one in use stops answering, the other is used, and a message still goes once.
     @MainActor func test46Two() async throws {
         start(); XCTAssertTrue(chat("Dad").waitForExistence(timeout: 20)); app.buttons["settings"].tap(); await rest(); let add = app.descendants(matching: .any)["add-computer"].firstMatch; for _ in 0..<4 where !(add.exists && add.isHittable) { app.swipeUp(); await rest(0.6) }; shot("66-one"); add.tap(); await rest()
-        let a = app.textFields["address"]; XCTAssertTrue(a.waitForExistence(timeout: 5)); a.tap(); a.typeText("http://localhost:8800"); app.textFields["code"].tap(); shot("66-add"); app.textFields["code"].typeText("12345678"); XCTAssertTrue(has("In reserve", 10)); await rest(2); shot("66-two"); XCTAssertTrue(has("Connected"))
+        let a = app.textFields["address"]; XCTAssertTrue(a.waitForExistence(timeout: 5)); a.tap(); a.typeText("http://localhost:8800"); app.textFields["code"].tap(); shot("66-add"); app.textFields["code"].typeText("12345678"); await rest(4); shot("66-two"); XCTAssertTrue(has("In reserve", 10)); await rest(2); XCTAssertTrue(has("Connected"))
         try await post("/test/set", ["down": "two"]); app.navigationBars["Settings"].buttons.firstMatch.tap(); await rest(); open("Aroha Ngata"); let box = app.textFields["box"].exists ? app.textFields["box"] : app.textViews["box"]; box.tap(); box.typeText("by the other one"); app.buttons["send"].tap(); await rest(9); shot("66-sent")
         let n = try await sent("send", "by the other one"); try await post("/test/set", ["down": false]); XCTAssertEqual(n, 1, "it went \(n) times")
+    }
+    /// A note can be changed and taken out, and who somebody is written down.
+    @MainActor func test47Notes() async throws {
+        start(); open("Maya Lindqvist"); app.navigationBars.buttons.matching(NSPredicate(format: "label CONTAINS 'Maya'")).firstMatch.tap(); await rest()
+        let about = app.buttons["edit-about"]; XCTAssertTrue(about.waitForExistence(timeout: 6), "no way to change it"); shot("67-details"); about.tap(); await rest(); shot("67-about")
+        let a = app.textViews["about-text"].exists ? app.textViews["about-text"] : app.textFields["about-text"]; a.tap(); a.typeText("Plays the cello. "); shot("67-about-typed"); app.buttons["save-about"].tap(); XCTAssertTrue(has("Plays the cello", 12)); await rest()
+        let row = app.descendants(matching: .any).matching(identifier: "note").firstMatch; for _ in 0..<8 where !(row.exists && row.isHittable && row.frame.maxY < app.frame.height - 120) { app.swipeUp(velocity: 500); await rest(0.6) }; row.press(forDuration: 1); await rest(); shot("67-note-menu"); app.buttons["Edit"].firstMatch.tap(); await rest(); shot("67-note")
+        let t = app.textFields["Title (optional)"]; t.tap(); t.typeText(" (changed)"); app.buttons["save-note"].tap(); XCTAssertTrue(has("(changed)", 12)); await rest(); shot("67-changed")
+        app.buttons["Close"].firstMatch.tap(); await rest(); let m = message("Thank you for listening"); XCTAssertTrue(m.waitForExistence(timeout: 6)); m.press(forDuration: 0.6); app.buttons["Comment"].tap(); await rest(); var c = app.descendants(matching: .any)["comment-box"].firstMatch; if !c.isSelected { c.tap() }; c.typeText("First thought"); app.buttons["save-comment"].tap(); await rest(3)
+        m.press(forDuration: 0.6); app.buttons["Comment"].tap(); await rest(); shot("67-comments"); let more = app.buttons["comment-more"].firstMatch; XCTAssertTrue(more.waitForExistence(timeout: 5), "can't be changed"); more.tap(); await rest(); app.buttons["Change"].tap(); await rest(); c = app.descendants(matching: .any)["comment-box"].firstMatch; c.typeText(" (and a second)"); shot("67-comment-change"); app.buttons["save-comment"].tap(); await rest(3); shot("67-comment-changed"); XCTAssertTrue(has("and a second", 6))
+        let l = try await log().compactMap { $0["b"] as? [String: Any] }.filter { $0["kind"] as? String == "note" }; XCTAssertEqual(l.count, 2); XCTAssertNotNil(l.last?["was"])
+    }
+    /// Photos leave by the share sheet for Discord (the simulated iPhone has no Messages to send with).
+    @MainActor func test48Photos() async throws {
+        start(); open("Maya Lindqvist"); await rest(2); app.buttons["ways"].tap(); await rest(); shot("68-menu"); app.buttons["Send photos or videos"].tap(); await rest(4); shot("68-picker")
+        let p = app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo'")).firstMatch; XCTAssertTrue(p.waitForExistence(timeout: 20), "no photos to choose"); p.tap(); await rest(); app.buttons["Add"].firstMatch.tap(); await rest(4); shot("68-share")
+        XCTAssertTrue(has("Choose Discord", 2) || app.otherElements["ActivityListView"].waitForExistence(timeout: 12), "nothing to share it with"); let n = try await log().count { ($0["b"] as? [String: Any])?["kind"] as? String == "send" }; XCTAssertEqual(n, 0)
+    }
+    /// Searching everywhere for one kind of thing, or only yours, with words or without.
+    @MainActor func test49Filters() async throws {
+        start(); XCTAssertTrue(chat("Dad").waitForExistence(timeout: 20)); let s = app.searchFields.firstMatch; s.tap(); let kind = app.buttons["chip-kind"].firstMatch; XCTAssertTrue(kind.waitForExistence(timeout: 8)); kind.tap(); await rest(); shot("69-kinds"); app.buttons["Voice messages"].firstMatch.tap(); await rest(1.5); shot("69-voice"); XCTAssertTrue(has("Messages · ", 5))
+        app.buttons["chip-from"].firstMatch.tap(); await rest(); app.buttons["From you"].firstMatch.tap(); await rest(1.5); shot("69-mine"); app.buttons["Clear"].firstMatch.tap(); await rest(); XCTAssertTrue(app.descendants(matching: .any)["browse-pics"].firstMatch.waitForExistence(timeout: 5))
+    }
+    /// Chosen messages as one picture.
+    @MainActor func test50Picture() async throws {
+        start(more: ["TEST_OUT": ProcessInfo.processInfo.environment["SHOTS"] ?? NSTemporaryDirectory()]); open("Maya Lindqvist"); await rest(2); let t = app.collectionViews["thread"]
+        func on() -> [XCUIElement] { t.descendants(matching: .any).matching(identifier: "message").allElementsBoundByIndex.filter { $0.isHittable } }
+        on().last!.press(forDuration: 0.6); app.buttons["Select more"].tap(); await rest(0.7); for m in on().dropLast().suffix(4) { m.tap(); await rest(0.3) }; shot("70-chosen"); app.buttons["share-picked"].firstMatch.tap(); await rest(); app.buttons["Share a picture"].tap(); await rest(5); shot("70-share")
+        XCTAssertFalse(has("too much", 1)); XCTAssertTrue(app.otherElements["ActivityListView"].waitForExistence(timeout: 10) || app.buttons["Copy"].exists)
+    }
+    /// Holding a conversation in the list shows its latest messages, without marking them as read.
+    @MainActor func test51Peek() async throws {
+        start(); let c = chat("Maya Lindqvist"); XCTAssertTrue(c.waitForExistence(timeout: 20)); await rest(); c.press(forDuration: 1.2); await rest(2.5); shot("71-peek"); XCTAssertTrue(app.buttons["Details and notes"].waitForExistence(timeout: 5))
+        let n = try await log().count { ($0["p"] as? String) == "/api/seen" }; XCTAssertEqual(n, 0, "it was marked as read")
     }
     /// Searching also looks in your own notes about people.
     @MainActor func test28Notes() async throws {
