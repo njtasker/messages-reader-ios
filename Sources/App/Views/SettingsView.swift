@@ -13,6 +13,7 @@ struct SettingsView: View {
             Section {
                 NavigationLink { LookView() } label: { Label { VStack(alignment: .leading, spacing: 1) { Text("How conversations look"); Text(prefs.own ? "Some of it chosen here" : "As on the computer").font(.footnote).foregroundStyle(Theme.dim) } } icon: { Image(systemName: "textformat.size") } }.accessibilityIdentifier("look")
                 NavigationLink { StorageView() } label: { Label { VStack(alignment: .leading, spacing: 1) { Text("Storage and mobile data"); Text(keeper.said).font(.footnote).foregroundStyle(Theme.dim).monospacedDigit() } } icon: { Image(systemName: "internaldrive") } }.accessibilityIdentifier("storage")
+                if Net.shared.can.contains("claude") { NavigationLink { ClaudeSettings() } label: { Label { VStack(alignment: .leading, spacing: 1) { Text("Claude"); Text(prefs.how).font(.footnote).foregroundStyle(Theme.dim) } } icon: { Image(systemName: "sparkles") } }.accessibilityIdentifier("claude-settings") }
             }
             Section {
                 Toggle("Lock with Face ID", isOn: Binding { prefs.lock } set: { v in if v { Task { if await Lock.turnOn() { prefs.lock = true } } } else { prefs.lock = false } })

@@ -118,6 +118,16 @@ final class Net: @unchecked Sendable {
             if s == 400 { throw NetError.said(Self.why(d)) }; if s != 200 { throw NetError.lost }
         } catch let e as NetError { throw e } catch { throw NetError.lost }
     }
+    /// One picture that goes with a message: the message is asked for afterwards, with the same id.
+    func picture(_ u: URL, _ id: String, _ n: Int, to: Server?) async throws {
+        var r = try request("/api/picture", 120, to: to); r.httpMethod = "POST"; let e = u.pathExtension
+        r.setValue("image/" + (e == "jpg" ? "jpeg" : e), forHTTPHeaderField: "Content-Type"); r.setValue(id, forHTTPHeaderField: "X-Id"); r.setValue("\(n)", forHTTPHeaderField: "X-N")
+        guard FileManager.default.fileExists(atPath: u.path) else { throw NetError.said("The picture isn’t on this iPhone any more.") }
+        do {
+            let (d, x) = try await session.upload(for: r, fromFile: u, delegate: Meter.shared); let s = (x as? HTTPURLResponse)?.statusCode ?? 0
+            if s == 400 || s == 413 { throw NetError.said(Self.why(d)) }; if s != 200 { throw NetError.lost }
+        } catch let e as NetError { throw e } catch { throw NetError.lost }
+    }
     @discardableResult func post(_ path: String, _ body: [String: JSONValue], timeout: TimeInterval = 35, to: Server? = nil) async throws -> [String: JSONValue] {
         var r = try request(path, timeout, to: to); r.httpMethod = "POST"; r.setValue("application/json", forHTTPHeaderField: "Content-Type"); r.httpBody = try JSONEncoder().encode(body)
         let (d, h) = try await go(r)

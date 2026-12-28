@@ -26,7 +26,7 @@ struct AskView: View {
     private var going: Bool { one?.state == "going" }
     private var text: String { asker.typed[file] ?? "" }
     /// Why it can't be asked at all.
-    private var cannot: String? { !Net.shared.can.contains("claude") ? "old" : store.claude == "none" || store.claude == "out" ? store.claude : nil }
+    private var cannot: String? { !Net.shared.can.contains("claude") ? "old" : ["none", "out", "key"].contains(store.claude) ? store.claude : nil }
     private struct Now: Equatable { var one: Asker.One?, tick: Int }
 
     var body: some View {
@@ -42,7 +42,7 @@ struct AskView: View {
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom, spacing: 0) { if cannot == nil { bottom } }
         .toolbar { ToolbarItem(placement: .topBarTrailing) { Menu {
-            Picker("Answers", selection: $prefs.model) { Text("Best answers").tag("opus"); Text("Quicker answers").tag("sonnet") }
+            HowClaude()
             if let copy { Button("Share a copy instead", systemImage: "square.and.arrow.up") { copy() } }
             if talk?.l.isEmpty == false { Button("Start again", systemImage: "arrow.counterclockwise") { clearing = true }.disabled(going) }
         } label: { Image(systemName: "ellipsis") }.accessibilityLabel("More").accessibilityIdentifier("ask-more") } }
@@ -72,8 +72,8 @@ struct AskView: View {
     private func unable(_ c: String) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             Image(systemName: "desktopcomputer").font(.system(size: 30)).foregroundStyle(Theme.accent)
-            Text(c == "out" ? "Sign in to Claude on your computer" : c == "none" ? "Your computer needs Claude Code" : "Your computer needs its update first").font(.title3.weight(.semibold))
-            Text(c == "old" ? "Asking Claude from here needs a newer Messages Phone there. It updates by itself when both computers are on." : "It’s set up once, on the computer this phone is connected to. There, right-click Messages by the clock, choose “iPhone and computers…” and press the button under Claude. It uses your own Claude plan.").foregroundStyle(Theme.dim)
+            Text(c == "out" ? "Sign in to Claude on your computer" : c == "key" ? "Sign in with your Claude plan" : c == "none" ? "Your computer needs Claude Code" : "Your computer needs its update first").font(.title3.weight(.semibold))
+            Text(c == "old" ? "Asking Claude from here needs a newer Messages Phone there. It updates by itself when both computers are on." : c == "key" ? "Claude on your computer is signed in to an account that pays for what it uses, so it isn’t used. There, right-click Messages by the clock, choose “iPhone and computers…” and sign in with your plan." : "It’s set up once, on the computer this phone is connected to. There, right-click Messages by the clock, choose “iPhone and computers…” and press the button under Claude. It uses your own Claude plan, and never anything paid extra.").foregroundStyle(Theme.dim)
             if let copy { Text("Until then, a copy of the conversation can go to the Claude app.").foregroundStyle(Theme.dim); BigButton(t: "Share a copy", icon: "square.and.arrow.up") { copy() } }
         }.padding(.top, 10)
     }
@@ -164,6 +164,41 @@ struct AskView: View {
                     else { Button { let t = text; asker.typed[file] = nil; on = false; asker.ask(file, t) } label: { Image(systemName: "arrow.up").font(.system(size: 16, weight: .bold)).foregroundStyle(text.blank ? Theme.dim : .white).frame(width: 34, height: 34).background(text.blank ? AnyShapeStyle(.clear) : AnyShapeStyle(Theme.solid), in: .circle) }.buttonStyle(.plain).disabled(text.blank).padding(5).accessibilityLabel("Ask").accessibilityIdentifier("ask-go") }
                 }
             }.glassEffect(.regular.interactive(), in: .rect(cornerRadius: 22, style: .continuous)).padding(.horizontal, 12)
-        }.padding(.top, 8).padding(.bottom, 8)
+            if !on, !going { Menu { HowClaude(open: true) } label: { HStack(spacing: 4) { Text(prefs.how); Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .bold)) }.font(.footnote.weight(.medium)).foregroundStyle(Theme.dim).padding(.horizontal, 26).frame(minHeight: 30).contentShape(.rect) }.menuOrder(.fixed).accessibilityLabel("Model and effort: \(prefs.how)").accessibilityIdentifier("ask-how") }
+        }.padding(.top, 8).padding(.bottom, on || going ? 8 : 0)
+    }
+}
+
+/// Which Claude answers and how hard it thinks, in a menu: the two one after the other (open), or behind their names. The same on the computers.
+struct HowClaude: View {
+    var open = false
+    private let prefs = Prefs.shared
+    private var new: Bool { Net.shared.can.contains("effort") }
+    var body: some View {
+        if open { Section("Model") { models }; if new { Section("Effort") { efforts } } }
+        else { Menu("Model", systemImage: "cpu") { models }; if new { Menu("Effort", systemImage: "gauge.with.needle") { efforts } } }
+    }
+    private var models: some View { ForEach(Prefs.models.filter { new || $0.0 != "haiku" }, id: \.0) { x in Toggle(isOn: Binding { prefs.model == x.0 } set: { _ in prefs.model = x.0 }) { Text(x.1); Text(x.2) } } }
+    private var efforts: some View { ForEach(Prefs.efforts, id: \.0) { x in Toggle(x.1, isOn: Binding { prefs.effort == x.0 } set: { _ in prefs.effort = x.0 }) } }
+}
+
+/// Settings: the same choices with what they mean, and that it only ever uses the plan.
+struct ClaudeSettings: View {
+    @Bindable private var prefs = Prefs.shared
+    private let store = Store.shared
+    private var new: Bool { Net.shared.can.contains("effort") }
+    var body: some View {
+        List {
+            Section { ForEach(Prefs.models.filter { new || $0.0 != "haiku" }, id: \.0) { m in row(m.1, m.2, prefs.model == m.0) { prefs.model = m.0 } } } header: { Text("Model") }
+            if new { Section { ForEach(Prefs.efforts, id: \.0) { e in row(e.1, e.0.isEmpty ? "As Claude sees fit" : "", prefs.effort == e.0) { prefs.effort = e.0 } } } header: { Text("Effort") } footer: { Text("More effort thinks longer, and uses more of your plan’s limit.") } }
+            Section {
+                LabeledContent("On your computer", value: ["ok": "Ready", "out": "Not signed in", "none": "Not installed", "key": "Not on your plan"][store.claude] ?? "Not known yet")
+                Link(destination: URL(string: "https://claude.ai/settings/usage")!) { Label("How much of your plan is used", systemImage: "chart.bar") }
+            } footer: { Text("Claude runs on your computer, on your own Claude plan. It isn’t used with an account that pays for what it uses, and it’s stopped if an answer would use paid usage credits. To be certain, leave usage credits off on that page.") }
+            Section { Link(destination: URL(string: "https://claude.ai/code")!) { Label("Open the Claude app", systemImage: "arrow.up.forward.app") } } footer: { Text("For bigger jobs: under Code there, choose the computer and its Messages folder. Drafts and notes it makes are here by themselves.") }
+        }.contentMargins(.top, 6, for: .scrollContent).navigationTitle("Claude").navigationBarTitleDisplayMode(.inline)
+    }
+    private func row(_ t: String, _ s: String, _ on: Bool, _ act: @escaping () -> Void) -> some View {
+        Button { Buzz.tap(); act() } label: { HStack { VStack(alignment: .leading, spacing: 1) { Text(t).foregroundStyle(Theme.text); if !s.isEmpty { Text(s).font(.footnote).foregroundStyle(Theme.dim) } }; Spacer(); if on { Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(Theme.accent) } }.contentShape(.rect) }.buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
     }
 }

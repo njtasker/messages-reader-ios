@@ -12,6 +12,11 @@ enum Outgoing {
         for i in l { if let p = try? await i.loadTransferable(type: Picked.self) { out.append(p.url) } }
         return out
     }
+    /// Those shared from another app: out of the folder they waited in.
+    static func take(_ l: [URL]) -> [URL] {
+        let to = FileManager.default.temporaryDirectory.appendingPathComponent("shared-" + UUID().uuidString.prefix(8), isDirectory: true); try? FileManager.default.createDirectory(at: to, withIntermediateDirectories: true)
+        return l.enumerated().compactMap { k, u in let t = to.appendingPathComponent("Photo \(k + 1)").appendingPathExtension(u.pathExtension); return (try? FileManager.default.moveItem(at: u, to: t)) != nil ? t : nil }
+    }
     static func photo(_ i: UIImage) -> URL? { fresh(); let u = dir.appendingPathComponent("Photo.jpg"); do { try i.jpegData(compressionQuality: 0.88)?.write(to: u); return u } catch { return nil } }
     static func png(_ i: UIImage) -> URL? { fresh(); let u = dir.appendingPathComponent("Messages.png"); do { try i.pngData()?.write(to: u); return u } catch { return nil } }
     static func keep(_ u: URL) throws -> URL {

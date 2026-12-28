@@ -2,7 +2,7 @@
 var inNode = typeof process !== 'undefined', A = inNode ? process.argv.slice(2) : typeof scriptArgs !== 'undefined' ? scriptArgs : arguments, here = A[0], root = A[1];
 var say = inNode ? console.log : print, text = inNode ? (p) => require('fs').readFileSync(p, 'utf8') : (p) => readFile(p);
 var clock = () => (inNode ? performance.now() : preciseTime() * 1000);
-var t0 = clock(), src = ['shim', 'lib/format', 'lib/richtext', 'lib/markup', 'lib/drafts', 'lib/talk', 'lib/savepage', 'lib/draw', 'shim2', 'lib/online', 'core'].map((f) => text(here + '/' + f + '.js'));
+var t0 = clock(), src = ['shim', 'lib/format', 'lib/richtext', 'lib/markup', 'lib/drafts', 'lib/talk', 'lib/bring', 'lib/savepage', 'lib/draw', 'shim2', 'lib/online', 'core'].map((f) => text(here + '/' + f + '.js'));
 var out = {}, time = (n, f) => { var t = clock(), r = f(); out[n] = Math.round((clock() - t) * 10) / 10; return r; };
 var Core = time('scripts', () => (0, eval)('(function () {' + src.join('\n') + '\nreturn Core; }).call(this)'));
 var files = JSON.parse(text(root + '/files.json')), texts = files.map((f) => text(root + '/data/Conversations/' + f)), order = files.map((_, i) => i).sort((a, b) => texts[b].length - texts[a].length);

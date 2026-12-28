@@ -9,8 +9,8 @@ const F = require('../core/lib/format.js'), { make, iso, pad } = require('./data
 const PORT = +(process.argv[2] || 8799), ROOT = process.argv[3] || fs.mkdtempSync(path.join(os.tmpdir(), 'messages-mock-'));
 make(ROOT);
 const KEY = 'test-key', asks = new Map(), log = [];
-let can = ['small', 'end', 'shots', 'claude', 'look', 'remind']; const got = [];
-let send = { imessage: true, sms: true, discord: true, instagram: true }, waiters = [], answer = 'sent', replies = true, off = false;
+let can = ['small', 'end', 'shots', 'claude', 'look', 'remind', 'effort']; const got = [];
+let send = { imessage: true, sms: true, discord: true, instagram: true, pictures: true }, waiters = [], pictures = new Map(), answer = 'sent', replies = true, off = false;
 const TYPES = { '.md': 'text/markdown; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.gif': 'image/gif', '.mp4': 'video/mp4', '.caf': 'audio/x-caf', '.ogg': 'audio/ogg', '.json': 'application/json' };
 
 const prefs = () => JSON.parse(fs.readFileSync(path.join(ROOT, 'prefs.json'), 'utf8'));
@@ -33,9 +33,14 @@ function incoming(file, text, n) {
   change(file, (c) => { c.messages.push(nowMsg({ sender: F.convType(c.meta) === 'group' ? F.participants(c.meta)[0] : F.contactLabel(c.meta), text })); });
   const p = prefs(), u = p.unread[file] || { n: 0 }; p.unread[file] = { n: u.n + (n || 1) }; savePrefs(p);
 }
+/** What a photo's hidden details would give away: the camera, the day, the place. */
+function tells(b) {
+  const at = b.indexOf('Exif\0\0'); if (at < 0) return []; const t = b.subarray(at + 6), le = t[0] === 0x49, u16 = (o) => (le ? t.readUInt16LE(o) : t.readUInt16BE(o)), u32 = (o) => (le ? t.readUInt32LE(o) : t.readUInt32BE(o)), out = [], SAY = { 0x010f: 'camera', 0x0110: 'camera', 0x0132: 'day', 0x9003: 'day', 0x8825: 'place' };
+  const ifd = (o) => { for (let i = 0; i < u16(o); i++) { const e = o + 2 + i * 12, tag = u16(e); if (SAY[tag]) out.push(SAY[tag]); if (tag === 0x8769) ifd(u32(e + 8)); } }; try { ifd(u32(4)); } catch (_) { out.push('unreadable'); } return out;
+}
 function act(b) {
   if (b.kind === 'send') {
-    change(b.file, (c) => { const m = nowMsg({ sender: 'Me', text: b.text, service: PLAT[b.app] }); if (b.reply) { const o = pick(c, b.reply); if (o) m.replyTo = o.uid; } c.messages.push(m); });
+    change(b.file, (c) => { const m = nowMsg({ sender: 'Me', text: b.text, service: PLAT[b.app] }); for (const [k, x] of (b.pics ? pictures.get(b.id) || [] : []).entries()) { const rel = 'Attachments/' + b.file.replace(/\.md$/, '') + '/sent ' + b.id.slice(0, 6) + ' ' + (k + 1) + (x[0] === 0xFF ? '.jpg' : x[0] === 0x47 ? '.gif' : '.png'), to = path.join(ROOT, 'data', rel); fs.mkdirSync(path.dirname(to), { recursive: true }); fs.writeFileSync(to, x); m.attachments.push({ kind: 'photo', desc: '', file: rel }); } if (b.reply) { const o = pick(c, b.reply); if (o) m.replyTo = o.uid; } c.messages.push(m); });
     // like Messages: a draft whose last message has gone is put away
     const dp = path.join(ROOT, 'data', 'Drafts', path.basename(b.file));
     if (fs.existsSync(dp)) { const v = require('../core/lib/drafts.js').parse(fs.readFileSync(dp, 'utf8')).versions.pop(), l = v && v.messages[v.messages.length - 1]; if (l && l.trim() === b.text.trim()) setTimeout(() => { try { fs.unlinkSync(dp); changed(); } catch (_) { /* gone */ } }, 3000); }
@@ -103,7 +108,8 @@ const talk = (first) => (q, r) => {
   const isDown = () => off === true || off === (first ? 'one' : 'two'), down = isDown();
   const u = new URL(q.url, 'http://x'), p = decodeURIComponent(u.pathname);
   const json = (o, s, h) => { r.writeHead(s || 200, Object.assign({ 'Content-Type': 'application/json' }, h)); r.end(JSON.stringify(o)); };
-  let body = ''; q.on('data', (d) => { body += d; }); q.on('end', async () => {
+  const chunks = []; q.on('data', (d) => { chunks.push(d); }); q.on('end', async () => {
+    const raw = Buffer.concat(chunks), body = /^image\//.test(q.headers['content-type'] || '') ? '' : raw.toString();
     let b = {}; try { b = JSON.parse(body || '{}'); } catch (_) { /* not JSON */ }
     if (p === '/test/set') { if (b.answer) answer = b.answer; if ('replies' in b) replies = b.replies; if (b.can) can = b.can; if ('claude' in b) { claude = b.claude; changed(); } if (b.send) { send = b.send; changed(); } if ('down' in b) { off = b.down; changed(); } return json({ ok: true }); }
     if (p === '/test/prefs') { if (q.method === 'POST') savePrefs(Object.assign(prefs(), b)); return json(prefs()); }
@@ -124,8 +130,9 @@ const talk = (first) => (q, r) => {
     if (p === '/test/polls') return json({ n: polls });
     if (p === '/test/log') return json(log);
     if (down) { q.socket.destroy(); return; }
-    if (q.method === 'POST' && (!/^(application\/json|image\/jpeg)/.test(q.headers['content-type'] || '') || (!q.headers.origin && q.headers['x-messages'] !== '1'))) return json({ error: 'Not allowed' }, 403);
+    if (q.method === 'POST' && (!/^(application\/json|image\/(jpeg|png|gif))/.test(q.headers['content-type'] || '') || (!q.headers.origin && q.headers['x-messages'] !== '1'))) return json({ error: 'Not allowed' }, 403);
     if (p === '/api/pair') return String(b.code).replace(/\D/g, '') === '12345678' ? json({ ok: true }, 200, { 'Set-Cookie': 'mp_key=' + KEY + '; Path=/; Max-Age=34560000; HttpOnly; SameSite=Strict' }) : json({ error: 'That’s not the code.' }, 403);
+    if (p === '/api/picture' && q.headers.authorization === 'Bearer ' + KEY) { log.push({ p, b: { id: q.headers['x-id'], n: +q.headers['x-n'], type: q.headers['content-type'], size: raw.length, tells: tells(raw) } }); if (!pictures.has(q.headers['x-id'])) pictures.set(q.headers['x-id'], []); pictures.get(q.headers['x-id'])[+q.headers['x-n'] - 1] = raw; return json({ ok: true }); }
     if (p === '/api/shot' && q.headers.authorization === 'Bearer ' + KEY) { log.push({ p, b: { to: decodeURIComponent(q.headers['x-to'] || ''), id: q.headers['x-id'], n: +q.headers['x-n'], at: q.headers['x-at'], type: q.headers['content-type'], size: +q.headers['content-length'] } }); return json({ ok: true }); }
     if (q.headers.authorization !== 'Bearer ' + KEY && !(q.headers.cookie || '').includes('mp_key=' + KEY)) return json({ error: 'This device isn’t connected' }, 401);
     if (q.method === 'POST') log.push({ p, b });
@@ -146,7 +153,7 @@ const talk = (first) => (q, r) => {
     if (p === '/api/front') return json({ ok: true });
     if (p === '/api/ask') {
       if (!/^[A-Za-z0-9-]{16,40}$/.test(b.id || '')) return json({ error: 'That isn’t a request' }, 400);
-      if (!asks.has(b.id)) { if (b.known) return json({ state: 'unsure', why: 'The computer no longer remembers this one.' }); const s = answer === 'refused' ? 'failed' : b.kind === 'send' ? answer : 'sent'; asks.set(b.id, s); await new Promise((f) => setTimeout(f, 900)); if (s === 'sent') act(b); }
+      if (!asks.has(b.id)) { if (b.known) return json({ state: 'unsure', why: 'The computer no longer remembers this one.' }); const s = answer === 'refused' || (b.pics && (pictures.get(b.id) || []).filter(Boolean).length !== b.pics) ? 'failed' : b.kind === 'send' ? answer : 'sent'; asks.set(b.id, s); await new Promise((f) => setTimeout(f, 900)); if (s === 'sent') act(b); }
       return json({ state: asks.get(b.id), why: asks.get(b.id) === 'sent' ? '' : 'This is a pretend problem.' });
     }
     if (p === '/emoji/map.json') { r.writeHead(200, { 'Content-Type': 'application/json' }); return r.end(fs.readFileSync(path.join(__dirname, 'media/emoji-map.json'))); }

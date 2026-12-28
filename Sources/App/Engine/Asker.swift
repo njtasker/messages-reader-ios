@@ -48,7 +48,7 @@ import SwiftUI
                     if !sent {
                         // (the same id again if its answer got lost: it's asked once)
                         let more: String = f == Self.everyone ? await Core.shared.ask("latest") ?? "" : ""
-                        let o = try await Net.shared.post("/api/claude", ["id": .str(y.id), "file": .str(f), "text": .str(y.q), "about": .str(y.about), "model": .str(Prefs.shared.model), "more": .str(more)], to: srv)
+                        let o = try await Net.shared.post("/api/claude", ["id": .str(y.id), "file": .str(f), "text": .str(y.q), "about": .str(y.about), "model": .str(Prefs.shared.model), "effort": .str(Prefs.shared.effort), "more": .str(more)], to: srv)
                         h = try JSONDecoder().decode(How.self, from: JSONEncoder().encode(o)); sent = true
                     } else {
                         h = try JSONDecoder().decode(How.self, from: await Net.shared.get("/api/claude?id=\(y.id)&ver=\(y.ver)&turn=\(y.turn)&have=\(y.text.utf16.count)&wait=25", timeout: 45, to: srv))

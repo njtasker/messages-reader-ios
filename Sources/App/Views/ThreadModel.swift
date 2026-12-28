@@ -47,7 +47,7 @@ import SwiftUI
     struct Finding: Equatable { var q: String, name = "", hits: [Hit], at: Int }
     struct Held: Equatable { var row: Row, frame: CGRect, info: Info? }
     enum Sheet: Identifiable { case details, photos, draft, find, date, info(Info), comment(Info), fix(Info), emoji(Info), remind(Info?), words(String), share(String), file(URL), out([URL]), apple([URL]), bring, claude, page; var id: String { switch self { case .page: "page"; case .details: "details"; case .photos: "photos"; case .draft: "draft"; case .find: "find"; case .date: "date"; case .info(let i): "i" + i.id; case .comment(let i): "c" + i.id; case .fix(let i): "f" + i.id; case .emoji(let i): "e" + i.id; case .remind: "remind"; case .words: "words"; case .share: "share"; case .file: "file"; case .out: "out"; case .bring: "bring"; case .claude: "claude"; case .apple: "apple" } } }
-    struct Reviewing: Identifiable { let id = UUID(); var r: Review, only: Bool, way: String, quick: Bool, hasDraft: Bool, done: (Answer) -> Void }
+    struct Reviewing: Identifiable { let id = UUID(); var r: Review, pics: [String] = [], only: Bool, way: String, quick: Bool, hasDraft: Bool, done: (Answer) -> Void }
     /// (wait: not now, but in their morning)
     enum Answer { case send, draft, no, wait }
     struct Viewing: Identifiable { let id = UUID(); var pics: [Pic], at: Int }
@@ -105,6 +105,7 @@ import SwiftUI
             guard let p: PendingLook = await core.ask("pending", f, .str(x.text), .bool(x.md), .str(x.app)) else { continue }
             var r = Row(); r.k = "o"; r.id = "o" + x.id; r.out = x.id; r.me = 1; r.b = p.b; r.j = p.j; r.p = p.p; r.a = p.a; r.s = p.s; r.lst = 1; r.st = x.state
             r.fst = k == 0 && !(base.last?.k == "m" && base.last?.me == 1) ? 1 : 0
+            if let l = x.pics { r.at = l.map { Att(k: "image", f: $0) }; if x.text.isEmpty { r.b = [] } }
             if x.reply != nil { r.re = Quote(i: -1, s: x.replyWho, t: [Run(t: x.replyWords)], f: "") }
             r.t = x.state == "sent" ? "Sent by " + p.l : x.state == "failed" || x.state == "unsure" ? x.why : x.asked && store.link == .offline ? "Waiting for a connection…" : "Sending by " + p.l + "…"
             l.append(r)
@@ -205,22 +206,23 @@ import SwiftUI
     }
 
     /* ------------------------------------------------------------ sending */
-    private func ask(_ texts: [String], way: String, md: Bool, reacts: [(String, Int)], quick: Bool) async -> Answer {
-        guard let r: Review = await core.ask("review", f, .of(texts), .str(way), .arr(reacts.map { .obj(["emoji": .str($0.0), "i": .num(Double($0.1))]) }), .bool(md)) else { return .no }
+    private func ask(_ texts: [String], way: String, md: Bool, reacts: [(String, Int)], quick: Bool, pics: [String] = []) async -> Answer {
+        guard let r: Review = await core.ask("review", f, .of(texts), .str(way), .arr(reacts.map { .obj(["emoji": .str($0.0), "i": .num(Double($0.1))]) }), .bool(md), .num(Double(pics.count))) else { return .no }
         if !r.long.isEmpty { store.say(r.long); return .no }
         if r.online == 0 && r.cost == 0 { return .send }
         await closed()
-        return await withCheckedContinuation { c in var told = false; review = Reviewing(r: r, only: texts.isEmpty, way: way, quick: quick, hasDraft: info?.draft != nil) { [file] a in if !told { told = true; if a == .wait, let t = r.there { Task { _ = await Reminders.shared.set(file, r.short, key: "", at: t.morning) } }; c.resume(returning: a == .wait ? .no : a) } } }
+        return await withCheckedContinuation { c in var told = false; review = Reviewing(r: r, pics: pics, only: texts.isEmpty && pics.isEmpty, way: way, quick: quick, hasDraft: info?.draft != nil) { [file] a in if !told { told = true; if a == .wait, let t = r.there { Task { _ = await Reminders.shared.set(file, r.short, key: "", at: t.morning) } }; c.resume(returning: a == .wait ? .no : a) } } }
     }
     /// One at a time: a second tap while the first is still being looked over mustn't send it again.
     @ObservationIgnored private var sending = false
     func send() async {
         guard !sending else { return }; sending = true; defer { sending = false }
-        let t = box[file], text = t.t.trimmingCharacters(in: .whitespacesAndNewlines); guard !text.isEmpty, let way = info?.way, !way.isEmpty else { return }
-        guard await ask([text], way: way, md: false, reacts: [], quick: false) == .send else { return }
+        let t = box[file], text = t.t.trimmingCharacters(in: .whitespacesAndNewlines); let pics = t.pics ?? []; guard !text.isEmpty || !pics.isEmpty, let way = info?.way, !way.isEmpty else { return }
+        if !pics.isEmpty, way != "discord" { store.say("Pictures only go by Discord from here: choose Discord, or take them out"); return }
+        guard await ask(text.isEmpty ? [] : [text], way: way, md: false, reacts: [], quick: false, pics: pics) == .send else { return }
         let words = way == "discord" ? (await core.ask("spell", .str(text), .str(way)) ?? text) : text      // (:name: is one of Discord's own emoji)
-        box.add(file, [words], way: way, md: false, reply: t.re, refs: [], count: count)
-        if box[file].t == t.t { box[file] = Typed(way: box[file].way) } else { box[file].re = nil }
+        box.add(file, [words], way: way, md: false, reply: t.re, refs: [], count: count, pics: pics)
+        if box[file].t == t.t { box[file] = Typed(way: box[file].way) } else { box[file].re = nil; box[file].pics = nil }
         Buzz.tap(); await draw(); list?.toEnd(true)
     }
     func sendDraft(_ d: Draft) async {
@@ -240,7 +242,7 @@ import SwiftUI
         switch a {
         case "retry": box.retry(id)
         case "again": box.sendAgain(id, count: count)
-        case "edit": if let x = box.out.first(where: { $0.id == id }) { box.drop(id); Task { box.put(file, x.md ? (await core.ask("review", f, .arr([.str(x.text)]), .str(x.app), .arr([]), .bool(true), as: Review.self)?.texts.first ?? x.text) : x.text.replacingOccurrences(of: "<a?:(\\w+):\\d+>", with: ":$1:", options: .regularExpression)); if let r = x.reply { box[file].re = ReplyTo(to: r, who: x.replyWho, words: x.replyWords, way: x.app, i: -1) }; NotificationCenter.default.post(name: .write, object: file) } }
+        case "edit": if let x = box.out.first(where: { $0.id == id }) { box.drop(id, keep: true); if let p = x.pics { box[file].pics = (box[file].pics ?? []) + p }; Task { box.put(file, x.md ? (await core.ask("review", f, .arr([.str(x.text)]), .str(x.app), .arr([]), .bool(true), as: Review.self)?.texts.first ?? x.text) : x.text.replacingOccurrences(of: "<a?:(\\w+):\\d+>", with: ":$1:", options: .regularExpression)); if let r = x.reply { box[file].re = ReplyTo(to: r, who: x.replyWho, words: x.replyWords, way: x.app, i: -1) }; NotificationCenter.default.post(name: .write, object: file) } }
         default: box.drop(id)
         }
         Task { await draw(); await store.redraw() }

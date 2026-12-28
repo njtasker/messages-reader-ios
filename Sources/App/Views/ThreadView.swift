@@ -174,6 +174,9 @@ struct Composer: View {
     private let box = Outbox.shared, prefs = Prefs.shared
     private var typed: Typed { box[m.file] }
     private var empty: Bool { typed.t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private var pics: [String] { typed.pics ?? [] }
+    /// Nothing to send: no words and no pictures.
+    private var bare: Bool { empty && pics.isEmpty }
     private var way: Way? { m.info?.current }
 
     var body: some View {
@@ -187,12 +190,23 @@ struct Composer: View {
         .onReceive(NotificationCenter.default.publisher(for: .write)) { if $0.object as? String == m.file { on = true } }
         .photosPicker(isPresented: $choosing, selection: $chosen, maxSelectionCount: 10, matching: .any(of: [.images, .videos]), preferredItemEncoding: .compatible)
         .onChange(of: chosen) { _, l in guard !l.isEmpty else { return }; chosen = []; getting = true; Task { let u = await Outgoing.files(l); try? await Task.sleep(for: .milliseconds(600)); getting = false; if u.isEmpty { Store.shared.say("Those couldn’t be read") } else { give(u) } } }
+        .onChange(of: m.info != nil && box.given[m.file] != nil, initial: true) { _, y in if y, let u = box.given.removeValue(forKey: m.file) { Task { try? await Task.sleep(for: .milliseconds(500)); give(u) } } }
         .task(id: way?.id) { if way?.id == "discord" { own = await Core.shared.ask("custom") ?? [] } }
         .fullScreenCover(isPresented: $taking) { CameraView { i in taking = false; if let i, let u = Outgoing.photo(i) { Task { try? await Task.sleep(for: .milliseconds(500)); give([u]) } } }.ignoresSafeArea() }
         .overlay(alignment: .top) { if getting { Label { Text("Getting them ready…") } icon: { ProgressView() }.font(.footnote.weight(.semibold)).padding(.horizontal, 16).padding(.vertical, 10).glassEffect(.regular, in: .capsule).offset(y: -44) } }
     }
-    /// The computer can't send pictures, so the iPhone does: in Apple's own message window for iMessage, otherwise by sharing them to the app. Either way you press Send.
+    /// By Discord the computer sends them, with what's written. It can't by the others, or videos, so the iPhone does: in Apple's own message window for iMessage, otherwise by sharing them to the app. Either way you press Send.
     private func give(_ u: [URL]) {
+        if way?.id == "discord", Store.shared.ways?["pictures"] == true, u.allSatisfy(Pics.still) {
+            getting = true
+            Task {
+                let small = await !Wire.known().free, l = await Task.detached(priority: .userInitiated) { u.compactMap { Pics.take($0, small: small) } }.value, room = max(0, Pics.most - pics.count)
+                getting = false; withAnimation(.snappy(duration: 0.25)) { box[m.file].pics = pics + l.prefix(room) }; Pics.drop(Array(l.dropFirst(room)))
+                if l.count > room { Store.shared.say("Discord takes \(Pics.most) pictures in a message") } else if l.count < u.count { Store.shared.say(u.count == 1 ? "That picture couldn’t be read" : "Some of those couldn’t be read") }
+                if !l.isEmpty { on = true }
+            }
+            return
+        }
         let apple = ["imessage", "sms", ""].contains(m.info?.way ?? "") && !(m.info?.apple ?? []).isEmpty
         m.sheet = apple && AppleWindow.can ? .apple(u) : .out(u)
         if m.sheet?.id == "out", let i = m.info { Store.shared.say("Choose \(way?.l ?? "the app"), then \(i.short)") }
@@ -222,6 +236,7 @@ struct Composer: View {
                     Button("Things to bring up", systemImage: "lightbulb") { m.sheet = .bring }
                     Button("Send photos or videos", systemImage: "photo.on.rectangle.angled") { choosing = true }
                     if UIImagePickerController.isSourceTypeAvailable(.camera) { Button("Take a photo to send", systemImage: "camera") { taking = true } }
+                    if UIPasteboard.general.hasImages { Button("Paste the picture", systemImage: "doc.on.clipboard") { if let i = UIPasteboard.general.image, let u = Outgoing.png(i) { give([u]) } else { Store.shared.say("There’s no picture to paste") } } }
                     Divider()
                     Button("Save as a draft", systemImage: "tray.and.arrow.down") { Task { await m.keepDraft() } }.disabled(empty)
                     if m.info?.draft != nil { Button("See the draft", systemImage: "square.and.pencil") { m.sheet = .draft } }
@@ -235,13 +250,14 @@ struct Composer: View {
                             Button { withAnimation(.snappy(duration: 0.2)) { box[m.file].re = nil } } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.dim) }.buttonStyle(.plain).accessibilityLabel("Not a reply")
                         }.padding(.leading, 15).padding(.trailing, 12).padding(.top, 10).padding(.bottom, 2)
                     }
+                    if !pics.isEmpty { PicRow(l: pics) { n in withAnimation(.snappy(duration: 0.2)) { let l = pics.filter { $0 != n }; box[m.file].pics = l.isEmpty ? nil : l }; Pics.drop([n]) } }
                     if way?.id == "discord" { emojiRow }
                     HStack(alignment: .bottom, spacing: 4) {
                         TextField(way?.l ?? "Message", text: Binding { typed.t } set: { box[m.file].t = $0 }, axis: .vertical).lineLimit(1...8).font(.system(size: max(16, prefs.size))).focused($on).padding(.leading, 16).padding(.vertical, 11).accessibilityIdentifier("box")
                         if on, let w = way?.id, !Mark.of(w).isEmpty { Button { Buzz.tick(); withAnimation(.snappy(duration: 0.2)) { marking.toggle() } } label: { Image(systemName: "textformat").font(.system(size: 17)).foregroundStyle(marking ? Theme.accent : Theme.dim).frame(width: 34, height: 44).contentShape(.rect) }.buttonStyle(.plain).accessibilityLabel("Bold, italic and more").accessibilityIdentifier("marks") }
                         if way?.id == "discord", !own.isEmpty { Button { Buzz.tick(); withAnimation(.snappy(duration: 0.2)) { picking.toggle() } } label: { Image(systemName: picking ? "face.smiling.inverse" : "face.smiling").font(.system(size: 20)).foregroundStyle(picking ? Theme.accent : Theme.dim).frame(width: 34, height: 44).contentShape(.rect) }.buttonStyle(.plain).accessibilityLabel("Discord emoji").accessibilityIdentifier("own-emoji") }
-                        Button { Task { await m.send(); if empty { marking = false } } } label: { Image(systemName: "arrow.up").font(.system(size: 16, weight: .bold)).foregroundStyle(empty ? Theme.dim : Color(hex: way?.p.t ?? "#ffffff")).frame(width: 34, height: 34).background(empty ? AnyShapeStyle(Theme.dim.opacity(0.18)) : AnyShapeStyle(LinearGradient(colors: [Color(hex: way?.p.c2 ?? "#4f46e5"), Color(hex: way?.p.c ?? "#4f46e5")], startPoint: .top, endPoint: .bottom)), in: .circle) }
-                            .buttonStyle(.plain).disabled(empty).padding(5).accessibilityLabel("Send by \(way?.l ?? "")").accessibilityIdentifier("send").animation(.snappy(duration: 0.18), value: empty)
+                        Button { Task { await m.send(); if empty { marking = false } } } label: { Image(systemName: "arrow.up").font(.system(size: 16, weight: .bold)).foregroundStyle(bare ? Theme.dim : Color(hex: way?.p.t ?? "#ffffff")).frame(width: 34, height: 34).background(bare ? AnyShapeStyle(Theme.dim.opacity(0.18)) : AnyShapeStyle(LinearGradient(colors: [Color(hex: way?.p.c2 ?? "#4f46e5"), Color(hex: way?.p.c ?? "#4f46e5")], startPoint: .top, endPoint: .bottom)), in: .circle) }
+                            .buttonStyle(.plain).disabled(bare).padding(5).accessibilityLabel("Send by \(way?.l ?? "")").accessibilityIdentifier("send").animation(.snappy(duration: 0.18), value: bare)
                     }
                     if on, marking, let w = way?.id, !Mark.of(w).isEmpty { MarkRow(way: w) { if let t = $0.put(), box[m.file].t != t { box[m.file].t = t } } }
                 }.glassEffect(.regular.interactive(), in: .rect(cornerRadius: 22, style: .continuous))

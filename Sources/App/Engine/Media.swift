@@ -25,7 +25,7 @@ actor Media {
         let h = SHA256.hash(data: Data(name.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined(), e = (Self.real(name) as NSString).pathExtension.lowercased()
         return h + (e.isEmpty ? "" : "." + e)
     }
-    nonisolated private func place(_ name: String) -> URL { dir.appendingPathComponent(self.name(name)) }
+    nonisolated private func place(_ name: String) -> URL { name.hasPrefix("out/") && name.dropFirst(4).firstIndex(of: "/") == nil ? Pics.at(name) : dir.appendingPathComponent(self.name(name)) }
 
     /* ------------------------------------------------------------ what's here */
     struct Here { var size: Int64, used: Date? }

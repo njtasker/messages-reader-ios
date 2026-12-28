@@ -84,7 +84,7 @@ const Core = (function () {
   function look() {
     const num = (v, d, lo, hi) => Math.max(lo, Math.min(hi, isFinite(+v) && v != null && v !== '' ? +v : d)), hex = (v) => (/^#[0-9a-f]{6}$/i.test(v || '') ? v : '');
     const theirs = ['transcript', 'aligned', 'classic'].includes(prefs.layout) ? prefs.layout : 'transcript';
-    return { layout: layout || theirs, theirs, gap: num(prefs.messageGap, 45, 0, 400), lines: prefs.msgLines === true, lineOpacity: num(prefs.msgLineOpacity, 5, 0, 100), dateLine: num(prefs.dateLineExtra, 7, 0, 100), names: ['two', 'each'].includes(prefs.nameColors) ? prefs.nameColors : 'plain', meName: hex(prefs.meNameColor), themName: hex(prefs.themNameColor), theme: prefs.theme || 'system', rate: num(prefs.voiceRate, 1, 0.5, 3), times: !!prefs.showTimes, links: prefs.linkPreviews !== false, even: prefs.voiceLevel !== false, tones: prefs.trDetail !== false, model: prefs.claudeModel === 'sonnet' ? 'sonnet' : 'opus', myName: myName() };
+    return { layout: layout || theirs, theirs, gap: num(prefs.messageGap, 45, 0, 400), lines: prefs.msgLines === true, lineOpacity: num(prefs.msgLineOpacity, 5, 0, 100), dateLine: num(prefs.dateLineExtra, 7, 0, 100), names: ['two', 'each'].includes(prefs.nameColors) ? prefs.nameColors : 'plain', meName: hex(prefs.meNameColor), themName: hex(prefs.themNameColor), theme: prefs.theme || 'system', rate: num(prefs.voiceRate, 1, 0.5, 3), times: !!prefs.showTimes, links: prefs.linkPreviews !== false, even: prefs.voiceLevel !== false, tones: prefs.trDetail !== false, model: ['sonnet', 'haiku'].includes(prefs.claudeModel) ? prefs.claudeModel : 'opus', effort: ['low', 'medium', 'high', 'xhigh', 'max'].includes(prefs.claudeEffort) ? prefs.claudeEffort : '', myName: myName() };
   }
   function load(file, text) {
     let r; try { r = F.parse(text, { myName: prefs.myName || '' }); } catch (_) { return false; }
@@ -120,11 +120,7 @@ const Core = (function () {
     return !!days && !F.onlineOnly(c.meta) && !!c.last && !!c.last.date && c.last.date < D.addDays(D.today(), -days);
   }
   /** 1: their birthday is today, 2: tomorrow. */
-  function birthday(c) {
-    const b = /^(?:\d{4}-|--)(\d\d-\d\d)$/.exec(String(c.meta.birthday || '').trim()); if (!b || D.isGroup(c)) return 0;
-    const is = (day) => day.slice(5) === b[1] || (b[1] === '02-29' && day.slice(5) === '02-28' && new Date(+day.slice(0, 4), 1, 29).getMonth() !== 1);
-    return is(D.today()) ? 1 : is(D.addDays(D.today(), 1)) ? 2 : 0;
-  }
+  const birthday = (c) => (D.isGroup(c) ? 0 : Bring.birthday(c.meta, D.today()));
   function unread(c) { const u = (prefs.unread || {})[c.file]; return !u || (u.n && !u.react && lastTalker(c) === 'Me') || read[c.file] === JSON.stringify(u) ? null : u; }
   function ring(c) {
     if (!isOnl(c)) return null;
@@ -408,24 +404,24 @@ const Core = (function () {
 
   /* ------------------------------------------------------------ before sending */
   function thereIs(f) { const c = named(f); return c ? there(c) : null; }
-  function review(f, texts, w, reacts, md) {
+  function review(f, texts, w, reacts, md, pics) {
     const c = get(f); if (!c) return null;
     const b = WAYS[w] ? texts.map((t) => pending(f, md ? t : spell(t, w), md, w).b) : [];      // as they'll see it
     if (md) texts = texts.map((t) => Markup.toPlain(t));
-    const rs = (reacts || []).map((r) => ({ emoji: r.emoji, m: c.messages[r.i] })).filter((r) => r.m), only = !texts.length, online = isOnl(c), cost = !only && !!(WAYS[w] || {}).cost && prefs.avoidSms !== false;
+    const rs = (reacts || []).map((r) => ({ emoji: r.emoji, m: c.messages[r.i] })).filter((r) => r.m), only = !texts.length && !pics, online = isOnl(c), cost = !only && !!(WAYS[w] || {}).cost && prefs.avoidSms !== false;
     const max = (WAYS[w] || {}).max, long = texts.some((t) => (max && t.length > max) || unescape(encodeURIComponent(t)).length > 12000);
     const flags = online ? (only ? [] : onlFlags(texts)).concat(onlRxFlags(rs.map((r) => ({ emoji: r.emoji, text: D.plain(c, r.m), theirs: r.m.sender !== 'Me' })), only, only && onlAsked(c))) : [], lead = only ? ONL_ASK_RX : ONL_ASK;
     return { online: online ? 1 : 0, cost: cost ? 1 : 0, long: long ? 'That’s longer than ' + WAYS[w].label + ' allows' : '', wait: Math.max(online ? onlWait(texts, c.meta) : 0, cost ? 10 : 0), lead: online ? lead[Math.floor(Math.random() * lead.length)] : '', flags, short: convShort(c), there: there(c), texts, b, reacts: rs.map((r) => Object.assign(reactionOf(r.emoji, c, D.platOf(c, r.m)), { who: D.who(c, r.m.sender), words: quote(c, r.m) })) };
   }
-  /** Which of these (sent from here) have arrived in the conversation. mine: [{ id, app, text, md, reply, n0, at, state, ended, lost }] → ids to take away */
+  /** Which of these (sent from here) have arrived in the conversation. mine: [{ id, app, text, md, reply, n0, at, state, ended, lost }] → those to take away, with the files that came: [{ id, f }] */
   function settle(f, mine) {
     const c = get(f); if (!c) return [];
     const norm = (t) => t.replace(/<a?:(\w+):\d+>/g, ':$1:').replace(/\s+/g, ' ').trim(), used = new Set(), gone = [];
     for (const x of mine) {
       if (x.state === 'failed' && !x.lost) continue;
       const t = norm(x.app === 'discord' && !x.md ? RichText.discordPlain(x.text) : x.md ? Markup.toPlain(x.text) : x.text), from = Math.max(0, Math.min(x.n0, c.messages.length - 60));
-      const i = c.messages.findIndex((m, k) => k >= from && !used.has(k) && m.sender === 'Me' && !m.deleted && !m.scheduled && wayOf(c, m) === x.app && (norm(D.plain(c, m)) === t || (x.reply && norm(D.plain(c, m)).endsWith(t))) && (k >= x.n0 || Date.parse(m.date + 'T' + (m.time || '00:00')) > x.at - 90000));
-      if (i >= 0) { used.add(i); gone.push(x.id); } else if (x.state === 'sent' && Date.now() - x.ended > 15 * 60000) gone.push(x.id);
+      const i = c.messages.findIndex((m, k) => k >= from && !used.has(k) && m.sender === 'Me' && !m.deleted && !m.scheduled && wayOf(c, m) === x.app && (!x.pics || m.attachments.length >= x.pics) && (norm(x.pics && !m.text ? '' : D.plain(c, m)) === t || (x.reply && norm(D.plain(c, m)).endsWith(t))) && (k >= x.n0 || Date.parse(m.date + 'T' + (m.time || '00:00')) > x.at - 90000));
+      if (i >= 0) { used.add(i); gone.push({ id: x.id, f: c.messages[i].attachments.map((a) => a.file || '').filter(Boolean) }); } else if (x.state === 'sent' && Date.now() - x.ended > 15 * 60000) gone.push({ id: x.id, f: [] });
     }
     return gone;
   }
@@ -738,19 +734,12 @@ const Core = (function () {
    * calls were about. All of it is your own archive's words, nothing made up.
    */
   function bring(f) {
-    const c = named(f); if (!c) return null; const ms = c.messages, asked = [], calls = [], notes = [];
-    for (let i = ms.length - 1; i >= 0 && asked.length < 40; i--) {
-      const m = ms[i]; if (m.sender === 'Me' && !m.scheduled) break; if (m.sender === 'System' || m.unsent || m.deleted || c._twinSkip.has(m.uid)) continue;
-      const q = (D.plain(c, m).replace(/https?:\/\/\S+/g, '').match(/[^.!?\n…]*[^.!?\n…\s][^.!?\n…]*[.!?…]*/g) || []).map((x) => x.trim()).filter((x) => /\?/.test(x) || /\b(tell me|let me know|lmk|send me|show me|remind me)\b/i.test(x)); if (q.length) asked.push({ i, key: m.key, who: D.who(c, m.sender), t: q.join(' '), d: [D.day(m.date), D.time(m.time, m.approx)].filter(Boolean).join(' ') });
-    }
-    for (let i = ms.length - 1; i >= 0 && calls.length < 2 && ms.length - i < 4000; i--) if (ms[i].summary && ms[i].summary.text) calls.push({ i, t: 'Call', d: D.day(ms[i].date), b: text(ms[i].summary.text), was: { group: '', date: ms[i].date || '', time: '', title: '', text: '' } });
-    const from = D.addDays(D.today(), -90);
-    for (const g of c.notes) for (const e of g.entries) if (e.date ? e.date >= from : /remember/i.test(g.name)) notes.push({ k: e.date || '', t: e.title || g.name, d: e.date ? D.day(e.date) : '', b: text(e.text), was: { group: g.name, date: e.date || '', time: e.time || '', title: e.title || '', text: e.text || '' } });
-    notes.sort((a, b) => (a.k < b.k ? 1 : a.k > b.k ? -1 : 0));
-    const b = birthday(c), up = b === 1 ? 'It’s their birthday today' : b === 2 ? 'It’s their birthday tomorrow' : '';
-    // what's been put aside to say later: the ideas beside the draft, those from earlier drafts last
-    const dd = drafts.get(stem(c.file)), ideas = ((dd && dd.ideas) || []).filter((y) => !y.archived && String(y.text || '').trim()).sort((x, y) => (x.earlier ? 1 : 0) - (y.earlier ? 1 : 0)).slice(0, 20).map((y) => ({ id: y.id, raw: y.text, t: isMd(dd) ? Markup.toPlain(y.text) : y.text, by: by(y.author), at: y.date ? D.day(y.date) : '' }));
-    return { up, ideas, asked: asked.reverse(), calls, notes: notes.slice(0, 10).map(({ k, ...x }) => x) };
+    const c = named(f); if (!c) return null; const ms = c.messages;
+    const asked = Bring.asked(ms, (m) => D.plain(c, m), (m) => c._twinSkip.has(m.uid)).map(({ i, t }) => { const m = ms[i]; return { i, key: m.key, who: D.who(c, m.sender), t, d: [D.day(m.date), D.time(m.time, m.approx)].filter(Boolean).join(' ') }; });
+    const calls = Bring.calls(ms).map((i) => ({ i, t: 'Call', d: D.day(ms[i].date), b: text(ms[i].summary.text), was: { group: '', date: ms[i].date || '', time: '', title: '', text: '' } }));
+    const notes = Bring.notes(c.notes, D.today()).map(({ g, e }) => ({ t: e.title || g, d: e.date ? D.day(e.date) : '', b: text(e.text), was: { group: g, date: e.date || '', time: e.time || '', title: e.title || '', text: e.text || '' } }));
+    const dd = drafts.get(stem(c.file)), ideas = Bring.ideas(dd).map((y) => ({ id: y.id, raw: y.text, t: isMd(dd) ? Markup.toPlain(y.text) : y.text, by: by(y.author), at: y.date ? D.day(y.date) : '' }));
+    return { up: Bring.birthdayWords(birthday(c)), ideas, asked, calls, notes };
   }
   /** Who you've talked with over the last so many days (0: ever), and how much. */
   function everyone(days) {

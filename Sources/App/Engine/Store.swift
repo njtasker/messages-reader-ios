@@ -270,11 +270,11 @@ struct Place: Hashable { var file: String, at: Int? = nil, q: String? = nil; var
         var v: [String: JSONValue] = [:]; let s = Store.shared
         if !layout.isEmpty { v["layout"] = .str(layout == "bubbles" ? "classic" : layout) }; if !theme.isEmpty { v["theme"] = .str(theme) }; if !names.isEmpty { v["nameColors"] = .str(names) }
         if !lines.isEmpty { v["msgLines"] = .bool(lines == "on") }; if lineOpacity >= 0 { v["msgLineOpacity"] = .num(lineOpacity) }; if gap >= 0 { v["messageGap"] = .num(gap) }
-        if let links1 { v["linkPreviews"] = .bool(links1) }; if let even1 { v["voiceLevel"] = .bool(even1) }; if let tones1 { v["trDetail"] = .bool(tones1) }; if let model1 { v["claudeModel"] = .str(model1) }
+        if let links1 { v["linkPreviews"] = .bool(links1) }; if let even1 { v["voiceLevel"] = .bool(even1) }; if let tones1 { v["trDetail"] = .bool(tones1) }; if let model1, model1 != "haiku" || Net.shared.can.contains("effort") { v["claudeModel"] = .str(model1) }; if let effort1, Net.shared.can.contains("effort") { v["claudeEffort"] = .str(effort1) }
         guard !v.isEmpty else { return }
         do { try await Net.shared.post("/api/set", ["what": .str("look"), "value": .obj(v)]) } catch { s.say("That didn’t reach your computer: " + error.localizedDescription); return }
         let want = over(s.theirs), l = layout.isEmpty ? s.theirs.theirs : layout == "bubbles" ? "classic" : layout, th = theme.isEmpty ? s.theirs.theme : theme
-        for _ in 0..<40 { let t = s.theirs; if t.theirs == l, t.theme == th, t.lines == want.lines, t.lineOpacity == want.lineOpacity, t.gap == want.gap, t.names == want.names { asThere(); links1 = nil; even1 = nil; tones1 = nil; model1 = nil; s.say("Your computers look the same now"); return }; try? await Task.sleep(for: .milliseconds(500)) }
+        for _ in 0..<40 { let t = s.theirs; if t.theirs == l, t.theme == th, t.lines == want.lines, t.lineOpacity == want.lineOpacity, t.gap == want.gap, t.names == want.names { asThere(); links1 = nil; even1 = nil; tones1 = nil; model1 = nil; effort1 = nil; s.say("Your computers look the same now"); return }; try? await Task.sleep(for: .milliseconds(500)) }
         s.say("Your computer has it. It shows there once Messages is open.")
     }
     func asThere() { layout = ""; theme = ""; lines = ""; lineOpacity = -1; gap = -1; names = "" }
@@ -288,7 +288,12 @@ struct Place: Hashable { var file: String, at: Int? = nil, q: String? = nil; var
     private var even1: Bool? { didSet { d.set(even1, forKey: "even") } }
     private var tones1: Bool? { didSet { d.set(tones1, forKey: "tones") } }
     private var model1: String? = UserDefaults.standard.string(forKey: "model") { didSet { d.set(model1, forKey: "model") } }
-    /// How Claude answers: "opus" (the best) or "sonnet" (quicker).
+    private var effort1: String? = UserDefaults.standard.string(forKey: "effort") { didSet { d.set(effort1, forKey: "effort") } }
+    /// How hard Claude thinks ("": as it sees fit), and which one answers.
+    var effort: String { get { effort1 ?? Store.shared.theirs.effort } set { effort1 = newValue == Store.shared.theirs.effort ? nil : newValue } }
+    static let models = [("opus", "Opus", "The best answers"), ("sonnet", "Sonnet", "Quicker"), ("haiku", "Haiku", "Quickest, uses the least")]
+    static let efforts = [("", "Automatic"), ("low", "Low"), ("medium", "Medium"), ("high", "High"), ("xhigh", "Extra high"), ("max", "Max")]
+    var how: String { (Self.models.first { $0.0 == model } ?? Self.models[0]).1 + (effort.isEmpty ? "" : " · " + ((Self.efforts.first { $0.0 == effort })?.1 ?? "") + " effort") }
     var model: String { get { model1 ?? Store.shared.theirs.model } set { model1 = newValue == Store.shared.theirs.model ? nil : newValue } }
     /// Links show their page's title and picture.
     var links: Bool { get { links1 ?? Store.shared.theirs.links } set { links1 = newValue == Store.shared.theirs.links ? nil : newValue; Store.shared.bump("*") } }

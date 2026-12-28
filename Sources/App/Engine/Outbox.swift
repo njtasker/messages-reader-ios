@@ -8,10 +8,12 @@ struct Out: Codable, Identifiable, Equatable {
     var state = "waiting", why = "", known = false, asked = false, lost = false
     /// The computer that was asked: only that one knows whether it has gone, so it isn't asked of another.
     var srv: String? = nil
+    /// Pictures that go with it (Pics), and whether that computer has them.
+    var pics: [String]? = nil, up: Bool? = nil
 }
 
 /// The message box's words for one conversation.
-struct Typed: Codable, Equatable { var t = "", re: ReplyTo? = nil, way: String? = nil }
+struct Typed: Codable, Equatable { var t = "", re: ReplyTo? = nil, way: String? = nil, pics: [String]? = nil }
 struct ReplyTo: Codable, Equatable { var to: Point, who: String, words: String, way: String, i: Int }
 
 /// Writing. The phone never sends anything itself: it asks Messages on the computer, with an id for each message. The computer
@@ -33,9 +35,10 @@ struct ReplyTo: Codable, Equatable { var to: Point, who: String, words: String, 
         let d = UserDefaults.standard
         if let x = d.data(forKey: "out"), let l = try? JSONDecoder().decode([Out].self, from: x) { out = l }
         if let x = d.data(forKey: "typed"), let l = try? JSONDecoder().decode([String: Typed].self, from: x) { typed = l }
+        Pics.tidy(Set(out.flatMap { $0.pics ?? [] } + typed.values.flatMap { $0.pics ?? [] }))
     }
     func start() { takeShared(); pump() }
-    func clear() { out = []; typed = [:] }
+    func clear() { out = []; typed = [:]; Pics.tidy([]) }
     private func save() { UserDefaults.standard.set(try? JSONEncoder().encode(out), forKey: "out") }
     subscript(_ f: String) -> Typed {
         get { typed[f] ?? Typed() }
@@ -46,10 +49,14 @@ struct ReplyTo: Codable, Equatable { var to: Point, who: String, words: String, 
     /// Things shared from other apps wait in the message box: they're never sent by themselves.
     func takeShared() {
         guard let l = Shared.read("inbox.json", as: [ShareItem].self), !l.isEmpty else { return }
-        Shared.remove("inbox.json"); for x in l where x.later != true { put(x.file, x.text) }; keepTyped()
+        Shared.remove("inbox.json"); for x in l where x.later != true && !x.text.isEmpty { put(x.file, x.text) }; keepTyped()
+        for x in l { if let p = x.pics { let u = Outgoing.take(p.compactMap { Shared.waiting($0) }); if !u.isEmpty { given[x.file] = (given[x.file] ?? []) + u } } }
         for x in l where x.later == true { Laters.shared.add(x.file, x.text) }
         if let f = l.last(where: { $0.later != true })?.file { Store.shared.open(f) } else { Store.shared.say("Kept for later") }
     }
+
+    /// Photos shared from another app, for the message box of whoever was chosen (Composer takes them).
+    var given: [String: [URL]] = [:]
 
     func mine(_ f: String) -> [Out] { out.filter { $0.file == f } }
     func failed(_ f: String) -> Bool { out.contains { $0.file == f && ($0.state == "failed" || $0.state == "unsure") } }
@@ -58,10 +65,11 @@ struct ReplyTo: Codable, Equatable { var to: Point, who: String, words: String, 
     /// Drafts sent from here, by conversation: out of sight while the computer puts them away, so one can't go twice.
     var draftGone: [String: (n: Int, at: Date)] = [:]
     func draftWent(_ f: String, _ n: Int) -> Bool { guard let g = draftGone[f], g.n == n else { return false }; return out.contains { $0.file == f } || Date().timeIntervalSince(g.at) < 120 }
-    func add(_ f: String, _ texts: [String], way: String, md: Bool, reply: ReplyTo?, refs: [String?], count: Int) {
+    func add(_ f: String, _ texts: [String], way: String, md: Bool, reply: ReplyTo?, refs: [String?], count: Int, pics: [String] = []) {
         let batch = Self.newID()
         for (i, t) in texts.enumerated() {
             var x = Out(); x.batch = batch; x.file = f; x.app = way; x.text = t; x.md = md; x.n0 = count
+            if i == 0, !pics.isEmpty { x.pics = pics }
             if i == 0, let r = reply { x.reply = r.to; x.replyWho = r.who; x.replyWords = r.words }
             x.ref = i < refs.count ? refs[i] : nil
             out.append(x)
@@ -92,11 +100,13 @@ struct ReplyTo: Codable, Equatable { var to: Point, who: String, words: String, 
                 if !mine {
                     // with two computers, see which of them answers right now: once one has been asked, only that one can be asked again
                     if !(await Net.shared.pick()) { if now - x.since > tryFor { end(x.id, "failed", "Can’t reach either computer. Is Tailscale on?") } else { try? await Task.sleep(for: .seconds(1)) }; continue }
-                    if x.srv != Net.shared.server?.id { change(x.id) { $0.srv = Net.shared.server?.id }; Store.shared.other() }
+                    if x.srv != Net.shared.server?.id { change(x.id) { $0.srv = Net.shared.server?.id; $0.up = nil }; Store.shared.other() }
                 }
                 guard let to = mine ? (x.srv.map { Net.shared.of($0) } ?? Net.shared.server) : Net.shared.server else { end(x.id, "unsure", "The computer that was asked isn’t connected any more."); continue }
                 do {
-                    let r = try await Asking.once(to: to, x.known ? ["id": .str(x.id), "known": .bool(true)] : ["id": .str(x.id), "kind": .str("send"), "file": .str(x.file), "app": .str(x.app), "text": .str(x.text), "md": .bool(x.md), "reply": x.reply.map { .of($0) } ?? .null, "ref": x.ref.map { .str($0) } ?? .null])
+                    // its pictures first: until they're all there, nothing has been asked
+                    if let l = x.pics, !x.known, out.first(where: { $0.id == x.id })?.up != true { for (n, p) in l.enumerated() { try await Net.shared.picture(Pics.at(p), x.id, n + 1, to: to) }; change(x.id) { $0.up = true } }
+                    let r = try await Asking.once(to: to, x.known ? ["id": .str(x.id), "known": .bool(true)] : ["id": .str(x.id), "kind": .str("send"), "file": .str(x.file), "app": .str(x.app), "text": .str(x.text), "md": .bool(x.md), "reply": x.reply.map { .of($0) } ?? .null, "ref": x.ref.map { .str($0) } ?? .null, "pics": .num(Double(x.pics?.count ?? 0))])
                     change(x.id) { $0.since = now }
                     if r.state == "going" { change(x.id) { $0.known = true; $0.state = "sending" }; continue }
                     if r.state == "sent", !r.why.isEmpty { Store.shared.say("Sent, but " + r.why) }
@@ -104,8 +114,10 @@ struct ReplyTo: Codable, Equatable { var to: Point, who: String, words: String, 
                 } catch {
                     // no answer: it may or may not have reached the computer. The same id again finds out, or sends it now
                     if case NetError.out = error { return }
+                    if case NetError.said(let why) = error { end(x.id, "failed", why); continue }
+                    let there = x.pics == nil || out.first { $0.id == x.id }?.up == true
                     if now - x.since > tryFor { change(x.id) { $0.lost = true }; end(x.id, x.known ? "unsure" : "failed", x.known ? "Your computer stopped answering." : "Can’t reach your computer. Is Tailscale on?"); continue }
-                    if case NetError.never = error, !x.asked, !x.known, Net.shared.servers.count > 1 {} else { change(x.id) { $0.asked = true } }
+                    if case NetError.never = error, !x.asked, !x.known, Net.shared.servers.count > 1 {} else if there { change(x.id) { $0.asked = true } }
                     try? await Task.sleep(for: .seconds(2.5))
                 }
             }
@@ -115,22 +127,27 @@ struct ReplyTo: Codable, Equatable { var to: Point, who: String, words: String, 
         guard let k = out.firstIndex(where: { $0.id == id }) else { return }
         let b = out[k].batch
         for i in k..<out.count where out[i].batch == b && out[i].state == "failed" {
-            if !out[i].lost { out[i].id = Self.newID(); out[i].known = false; out[i].asked = false }      // (one that got lost keeps its id: it may have arrived)
+            if !out[i].lost { out[i].id = Self.newID(); out[i].up = nil; out[i].known = false; out[i].asked = false }      // (one that got lost keeps its id: it may have arrived)
             out[i].lost = false; out[i].state = "waiting"; out[i].since = now; out[i].why = ""
         }
         save(); pump()
     }
     func sendAgain(_ id: String, count: Int) {
-        change(id) { let n = $0; var x = Out(); x.batch = n.batch; x.file = n.file; x.app = n.app; x.text = n.text; x.md = n.md; x.reply = n.reply; x.replyWho = n.replyWho; x.replyWords = n.replyWords; x.ref = n.ref; x.n0 = count; $0 = x }
+        change(id) { let n = $0; var x = Out(); x.batch = n.batch; x.file = n.file; x.app = n.app; x.text = n.text; x.md = n.md; x.reply = n.reply; x.replyWho = n.replyWho; x.replyWords = n.replyWords; x.ref = n.ref; x.pics = n.pics; x.n0 = count; $0 = x }
         pump()
     }
-    func drop(_ id: String) { out.removeAll { $0.id == id }; save() }
+    /// keep: its pictures go back in the message box.
+    func drop(_ id: String, keep: Bool = false) { if !keep { Pics.drop(out.first { $0.id == id }?.pics ?? []) }; out.removeAll { $0.id == id }; save() }
 
-    private struct Settle: Encodable { var id, app, text, state: String, md, reply, lost: Bool, n0: Int, at, ended: Double }
+    private struct Settle: Encodable { var id, app, text, state: String, md, reply, lost: Bool, n0: Int, at, ended: Double, pics: Int }
+    private struct Came: Decodable { var id: String, f: [String] }
     /// The real ones have arrived: ours go.
     func settle(_ f: String) async {
         let l = mine(f); if l.isEmpty { return }
-        let gone: [String] = await Core.shared.ask("settle", .str(f), .of(l.map { Settle(id: $0.id, app: $0.app, text: $0.text, state: $0.state, md: $0.md, reply: $0.reply != nil, lost: $0.lost, n0: $0.n0, at: $0.at, ended: $0.ended) })) ?? []
+        let came: [Came] = await Core.shared.ask("settle", .str(f), .of(l.map { Settle(id: $0.id, app: $0.app, text: $0.text, state: $0.state, md: $0.md, reply: $0.reply != nil, lost: $0.lost, n0: $0.n0, at: $0.at, ended: $0.ended, pics: $0.pics?.count ?? 0) })) ?? []
+        // the pictures are here already, just as they were sent: they needn't come back from the computer
+        for c in came { if let p = l.first(where: { $0.id == c.id })?.pics { if c.f.count == p.count { for (a, b) in zip(p, c.f) where Media.shared.kept(b) == nil && (a as NSString).pathExtension == (b as NSString).pathExtension.lowercased() { _ = Media.shared.put(Pics.at(a), b) } }; Pics.drop(p) } }
+        let gone = came.map(\.id)
         if !gone.isEmpty { out.removeAll { gone.contains($0.id) }; save() }
     }
 }

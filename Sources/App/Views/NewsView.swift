@@ -17,6 +17,8 @@ enum News {
         One(icon: "textformat.size", t: "Pinch a conversation", d: "The text gets bigger or smaller."),
     ]
     static let all: [(v: String, l: [One])] = [
+        ("1.5", [One(icon: "photo.on.rectangle.angled", t: "Photos by Discord", d: "Choose them with the + beside the message box, or share them from Photos. Your computer sends them with what you’ve written, and where they were taken is left out."),
+                One(icon: "dial.medium", t: "Which Claude answers", d: "Choose the model and how hard it thinks, under the box where you ask. It only ever uses your Claude plan, never anything paid extra.")]),
         ("1.4", [One(icon: "sparkles", t: "Ask Claude", d: "About anyone, or for help with a reply. It runs on your computer with your notes and what’s been said, and drafts are one tap from the message box."),
                  One(icon: "square.and.arrow.up", t: "Share something for later", d: "From Safari and other apps: choose For later, and it’s with the things to bring up. Siri can do it too."),
                  One(icon: "bell", t: "Reminders everywhere", d: "One set here is on your computers too, and the other way round. Writing to them, from anywhere, takes it away."),

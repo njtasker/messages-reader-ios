@@ -18,6 +18,10 @@ import UserNotifications
     /// Taken away here, and when that one was set: until the computers know, they still say it's there.
     @ObservationIgnored private var gone: [String: Double] = [:]
     @ObservationIgnored private var busy = false
+    @ObservationIgnored private var more = false
+    @ObservationIgnored private var lost = false
+    @ObservationIgnored private var tries = 0.0
+    @ObservationIgnored private var later: Task<Void, Never>? = nil
     @ObservationIgnored private let centre = UNUserNotificationCenter.current()
     private override init() {
         super.init(); let d = UserDefaults.standard
@@ -54,7 +58,13 @@ import UserNotifications
 
     /// This phone's and the computers' made the same: whenever news has come from them, and after a change here.
     func follow() async {
-        guard shared, !busy, let l: [There] = await Core.shared.ask("reminders") else { return }; busy = true; defer { busy = false }
+        guard shared else { return }; if busy { more = true; return }
+        busy = true; lost = false; repeat { more = false; await compare() } while more; busy = false
+        // (a moment without a connection, too short for the app to notice: it's told again until it has heard)
+        if lost { tries += 1; later?.cancel(); later = Task { try? await Task.sleep(for: .seconds(min(120, 5 * tries))); if !Task.isCancelled { later = nil; await follow() } } } else { tries = 0 }
+    }
+    private func compare() async {
+        guard let l: [There] = await Core.shared.ask("reminders") else { return }
         let there = Dictionary(l.map { ($0.f, $0) }, uniquingKeysWith: { a, _ in a }), may = await centre.notificationSettings().authorizationStatus == .authorized; var changed = false
         for (f, t) in gone { if let x = there[f], x.set <= t { await tell(f, nil) } else { gone[f] = nil; changed = true } }
         for x in l where x.set > (gone[x.f] ?? -1) {
@@ -73,7 +83,7 @@ import UserNotifications
     /// phone: the computers needn't notify this phone, as it rings by itself.
     @discardableResult private func tell(_ f: String, _ o: One?) async -> Bool {
         let v: JSONValue = o.map { .obj(["at": .num(($0.at * 1000).rounded()), "set": .num($0.set ?? 0), "ref": .str($0.ref ?? ""), "phone": .bool($0.here == true)]) } ?? .null
-        return (try? await Net.shared.post("/api/set", ["what": .str("remind"), "file": .str(f), "value": v])) != nil
+        do { try await Net.shared.post("/api/set", ["what": .str("remind"), "file": .str(f), "value": v]); return true } catch NetError.said { return false } catch { lost = true; return false }
     }
 
     static func when(_ d: Date) -> String {

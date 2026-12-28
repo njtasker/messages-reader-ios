@@ -36,6 +36,7 @@ struct ReviewView: View {
             if !x.r.lead.isEmpty { Text(x.r.lead).foregroundStyle(Theme.dim) }
             if x.r.online == 1 {
                 ScrollView { VStack(alignment: .leading, spacing: 7) {
+                    if !x.pics.isEmpty { ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 8) { ForEach(x.pics, id: \.self) { PicThumb(name: $0, side: 104) } } } }
                     ForEach(x.r.reacts, id: \.self) { r in HStack(spacing: 10) { EmojiView(e: r.e, img: r.img, size: 28); Text("\(Text(r.who).fontWeight(.semibold)) \(r.words)").font(.subheadline).foregroundStyle(Theme.dim).lineLimit(3) } }
                     ForEach(Array(x.r.texts.enumerated()), id: \.offset) { k, t in Group { if k < x.r.b.count { RichView(blocks: x.r.b[k], size: Prefs.shared.size, color: Theme.text, shown: $spoilers) } else { Text(t).font(.system(size: Prefs.shared.size)) } }.padding(.horizontal, 14).padding(.vertical, 9).background(Theme.them, in: .rect(cornerRadius: 18)) }
                 }.frame(maxWidth: .infinity, alignment: .leading) }.scrollBounceBehavior(.basedOnSize).frame(maxHeight: 300).fixedSize(horizontal: false, vertical: true)
