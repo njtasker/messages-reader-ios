@@ -44,7 +44,7 @@ function act(b) {
   else if (b.kind === 'comment' && b.words) change(b.file, (c) => { const m = pick(c, b.to), w = b.words; if (!m) return; if (w.what === 'summary') { m.summary = { source: 'Sam', edited: false, text: b.text }; return; } const a = m.attachments.find((x) => x.file === w.file); if (a) a[w.what] = Object.assign({ source: 'Sam' }, a[w.what], { edited: true, text: b.text }); });
   else if (b.kind === 'comment' && b.was) change(b.file, (c) => { const m = pick(c, b.to), i = m ? m.comments.findIndex((x) => x.by === b.was.by && x.at === b.was.at && x.text === b.was.text) : -1; if (i < 0) return; if (b.remove) m.comments.splice(i, 1); else m.comments[i].text = b.text; });
   else if (b.kind === 'comment') change(b.file, (c) => { const m = pick(c, b.to), d = new Date(); if (m) m.comments.push({ by: 'Sam', at: iso(d) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()), text: b.text }); });
-  else if (b.kind === 'note' && b.about) change(b.file, (c) => { for (const k of ['notes', 'birthday']) if (k in b.about) c.meta[k] = b.about[k]; });
+  else if (b.kind === 'note' && b.about) change(b.file, (c) => { for (const k of ['notes', 'birthday']) if (k in b.about) c.meta[k] = b.about[k]; if (b.about.online) { c.meta.online_only = b.about.online.on; if (b.about.online.on) c.meta.reply_within = b.about.online.within; } });
   else if (b.kind === 'note' && b.was) change(b.file, (c) => {
     const g = c.notes.find((x) => x.name === b.was.group), i = g ? g.entries.findIndex((e) => (e.date || '') === b.was.date && e.title === b.was.title && e.text === b.was.text) : -1; if (i < 0) return;
     if (b.remove) g.entries.splice(i, 1); else g.entries[i] = F.newNote({ date: b.date || null, time: b.time || null, title: b.title || '', text: b.text });

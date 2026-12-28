@@ -73,7 +73,7 @@ struct NoteWas: Codable, Hashable { var group = "", date = "", time = "", title 
 struct NoteEntry: Codable, Hashable, Identifiable { var id: String { was.group + was.date + was.time + was.title + String(was.text.count) }; var t = "", d = "", b: [Block] = [], was = NoteWas(), i: Int? = nil /* the message it belongs to, if it does */ }
 struct NoteGroup: Codable, Hashable { var n = "", d = "", e: [NoteEntry] = [] }
 struct Member: Codable, Hashable { var n = "", was = "", a = Avatar(), f = "" }
-struct Details: Codable, Hashable { var f = "", n = "", a = Avatar(), o: RingState? = nil, g = 0, kv: [KV] = [], about: [Block] = [], people: [Member] = [], log: [String] = [], photos: [String] = [], groups: [String] = [], notes: [NoteGroup] = [], aboutT = "", born = "", pics = 0, links = 0, files = 0 }
+struct Details: Codable, Hashable { var f = "", n = "", a = Avatar(), o: RingState? = nil, g = 0, kv: [KV] = [], about: [Block] = [], people: [Member] = [], log: [String] = [], photos: [String] = [], groups: [String] = [], notes: [NoteGroup] = [], aboutT = "", born = "", onl = 0, within = 24.0, pics = 0, links = 0, files = 0 }
 struct Pic: Codable, Hashable, Identifiable { var f = "", i = 0, v = 0, who = "", t = "", d = "", m: String? = nil /* its month */, c: String? = nil /* its conversation, when looking through all of them */; var id: String { "\(i)|\(f)" } }
 /// This day in an earlier year.
 struct Past: Codable, Hashable { var y = "", d = "", l: [Hit] = [], p: [Pic] = [] }

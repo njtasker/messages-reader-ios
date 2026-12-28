@@ -35,13 +35,16 @@ import UserNotifications
         if c.isDateInToday(d) { return t }; if c.isDateInTomorrow(d) { return "tomorrow, " + t }
         return d.formatted(.dateTime.weekday(.wide).day().month(.wide)) + ", " + t
     }
-    nonisolated func userNotificationCenter(_ c: UNUserNotificationCenter, willPresent n: UNNotification) async -> UNNotificationPresentationOptions { [.banner, .list, .sound] }
-    nonisolated func userNotificationCenter(_ c: UNUserNotificationCenter, didReceive r: UNNotificationResponse) async {
-        let u = r.notification.request.content.userInfo; guard let f = u["f"] as? String else { return }; let key = u["key"] as? String ?? ""
-        await MainActor.run {
-            if key.isEmpty { Store.shared.open(f); return }
-            Task { await Store.shared.start(); await Core.shared.all(); let i: Int = await Core.shared.ask("whereIs", .str(f), .str(key)) ?? -1; Store.shared.open(f, at: i >= 0 ? i : nil) }
-        }
+    // With completion handlers, not `async`: iOS insists that it's told on the main thread, and Swift's async kind doesn't (the app closed itself when a
+    // reminder was tapped).
+    nonisolated func userNotificationCenter(_ c: UNUserNotificationCenter, willPresent n: UNNotification, withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void) { done([.banner, .list, .sound]) }
+    nonisolated func userNotificationCenter(_ c: UNUserNotificationCenter, didReceive r: UNNotificationResponse, withCompletionHandler done: @escaping () -> Void) {
+        let u = r.notification.request.content.userInfo, f = u["f"] as? String, key = u["key"] as? String ?? ""
+        DispatchQueue.main.async { MainActor.assumeIsolated { if let f { Self.shared.go(f, key) } }; done() }
+    }
+    private func go(_ f: String, _ key: String) {
+        if key.isEmpty { Store.shared.open(f); return }
+        Task { await Store.shared.start(); await Core.shared.all(); let i: Int = await Core.shared.ask("whereIs", .str(f), .str(key)) ?? -1; Store.shared.open(f, at: i >= 0 ? i : nil) }
     }
 }
 

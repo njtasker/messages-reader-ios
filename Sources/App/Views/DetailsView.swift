@@ -43,7 +43,7 @@ struct DetailsPage: View {
         .fullScreenCover(item: $look) { v in ViewerView(pics: v.pics, at: v.at, go: nil) }
         .task(id: Store.shared.tick(file)) { d = await Core.shared.ask("details", .str(file)) ?? d }
         .sheet(item: $changing) { e in NoteView(file: file, groups: d?.groups ?? [], was: e.was) }
-        .sheet(isPresented: $about) { AboutView(file: file, name: d?.n ?? "", was: d?.aboutT ?? "", born: d?.born ?? "", group: d?.g == 1) }
+        .sheet(isPresented: $about) { AboutView(file: file, name: d?.n ?? "", was: d?.aboutT ?? "", born: d?.born ?? "", group: d?.g == 1, online: d?.onl == 1, within: d?.within ?? 24) }
         .sheet(isPresented: $noting) { NoteView(file: file, groups: d?.groups ?? []) }
     }
     /// Ways to reach them that are other apps' to do: a call, or their chat there.

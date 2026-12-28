@@ -353,6 +353,11 @@ final class AppTests: XCTestCase {
         start(more: ["TEST_HOLD": "1"]); open("Maya Lindqvist"); await rest(2); let l = app.collectionViews["thread"]; l.swipeDown(velocity: .fast); l.swipeDown(velocity: .fast); let h = app.descendants(matching: .any)["handle"].firstMatch; XCTAssertTrue(h.waitForExistence(timeout: 2)); shot("78-handle")
         let a = h.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5)); a.press(forDuration: 0.1, thenDragTo: a.withOffset(CGVector(dx: 0, dy: -260)), withVelocity: 400, thenHoldForDuration: 0.4); shot("78-dragged"); await rest(2.5); shot("78-there"); XCTAssertTrue(app.buttons["Latest messages"].exists)
     }
+    /// Somebody known mainly online is marked so from here.
+    @MainActor func test59Online() async throws {
+        start(); open("Aroha Ngata"); await rest(1.5); app.navigationBars.buttons.matching(NSPredicate(format: "label CONTAINS 'Aroha'")).firstMatch.tap(); await rest(1.5); app.buttons["edit-about"].firstMatch.tap(); await rest(1.2); let t = app.switches["online-only"].firstMatch; if !t.isHittable { app.swipeUp() }; XCTAssertTrue(t.waitForExistence(timeout: 5)); t.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap(); await rest(); shot("79-online")
+        app.buttons["save-about"].firstMatch.tap(); await rest(2); shot("79-saved"); let b = try await log().compactMap { ($0["b"] as? [String: Any])?["about"] as? [String: Any] }.compactMap { $0["online"] as? [String: Any] }.last; XCTAssertEqual(b?["on"] as? Bool, true); XCTAssertEqual(b?["within"] as? String, "24h")
+    }
     /// Searching also looks in your own notes about people.
     @MainActor func test28Notes() async throws {
         start(); XCTAssertTrue(chat("Dad").waitForExistence(timeout: 20)); let s = app.searchFields.firstMatch; s.tap(); s.typeText("calls run"); let h = app.buttons["note-hit"].firstMatch; XCTAssertTrue(h.waitForExistence(timeout: 10)); shot("46-notes"); h.tap()
