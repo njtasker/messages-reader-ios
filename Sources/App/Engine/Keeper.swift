@@ -21,6 +21,9 @@ import os
     private(set) var out = 0
     private(set) var outBytes: Int64 = 0
     private(set) var total = 0
+    /// Everything there is, and what this iPhone has free.
+    private(set) var whole: Int64 = 0
+    private(set) var room: Int64 = 0
 
     /// How big each file on the computer is, as it said last.
     nonisolated private static let sizes = OSAllocatedUnfairLock<[String: Int64]>(initialState: [:])
@@ -59,7 +62,7 @@ import os
         guard store.phase == .ready else { return }
         await store.ready(); await Core.shared.all()
         let net = await Wire.known(), free = net.free || anyway
-        if free, store.listing != listed || Self.sizes.withLock({ $0.isEmpty }) { await ask() }
+        if Self.sizes.withLock({ $0.isEmpty }) ? net.on : free && store.listing != listed { await ask() }      // (the first time also on mobile data: it's small, and nothing can be said without it)
         let have = await Media.shared.here(), known = Self.sizes.withLock { $0 }
         let refs: [Ref] = await Core.shared.ask("media") ?? []
         var all = refs.compactMap { r -> Item? in let n = Media.real(r.f); return known[n].map { Item(f: r.f, k: r.k, a: r.a, s: $0) } }
@@ -81,9 +84,10 @@ import os
             await Media.shared.remove(gone); Testing.note("made room: \(gone.count) files")
         }
         let still = await Media.shared.here(), miss = want.filter { x in let v = still[Media.shared.name(x.f)]; return (v == nil || v!.size != x.s) && !refused.contains(x.f) }
-        count(still, all); total = all.count; left = miss.count; leftBytes = miss.reduce(0) { $0 + $1.s }; out = no.count; outBytes = no.reduce(0) { $0 + $1.s }
+        count(still, all); self.room = room; whole = all.reduce(0) { $0 + $1.s }; total = all.count; left = miss.count; leftBytes = miss.reduce(0) { $0 + $1.s }; out = no.count; outBytes = no.reduce(0) { $0 + $1.s }
         queue = miss
         guard prefs.auto || anyway else { state = .off; await Fetcher.shared.stop(); return }
+        if known.isEmpty { state = net.on ? .looking : .away; return }
         if miss.isEmpty { state = .done; anyway = false; await Fetcher.shared.stop(); Testing.note("keeper: everything is here, \(want.count) files"); return }
         state = !net.on ? .away : free ? .going : .waiting
         // handed to iOS even on mobile data: it starts by itself on the next Wi-Fi, whether the app is open or not
@@ -122,6 +126,7 @@ import os
         case .looking: return "Looking…"
         case .off: return left == 0 && total > 0 ? "Everything’s here" : "Only what you’ve looked at"
         case .waiting: return "\(left.formatted()) more on Wi-Fi (\(b))"
+        case .away where left == 0: return "Not connected"
         case .away: return "\(left.formatted()) more when connected (\(b))"
         case .going: return "Downloading, \(left.formatted()) to go (\(b))"
         case .done: return out == 0 ? "Everything’s here" : "Everything there’s room for"

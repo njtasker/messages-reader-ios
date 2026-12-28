@@ -7,6 +7,13 @@ enum Theme {
     static let names: [Color] = [("#b42318", "#ff9a8f"), ("#0f766e", "#5fd4c8"), ("#9a4a00", "#ffb170"), ("#1d5fbf", "#8dbcff"), ("#8a2f9e", "#e29cf2"), ("#3f6b12", "#a8d86a"), ("#a3195b", "#ff9bc6"), ("#5b4bc4", "#b9b0ff")].map { Color(light: $0.0, dark: $0.1) }
 }
 
+extension Theme {
+    /// The lines between messages, p from 0 to 1. The same amount of white is much harder to see on black than on the computer's dark grey, so there it's stronger.
+    static func hair(_ p: Double) -> Color {
+        Color(UIColor { t in let dark = t.userInterfaceStyle == .dark, black = dark && t.userInterfaceLevel != .elevated; return UIColor(dark ? Color(hex: "#f2f2f5") : Color(hex: "#111114")).withAlphaComponent(min(1, p * (black ? 1.6 : 1))) })
+    }
+}
+
 /// The words of a message, with their formatting.
 struct RichView: View {
     let blocks: [Block], size: CGFloat, color: Color

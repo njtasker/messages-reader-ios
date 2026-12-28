@@ -47,26 +47,32 @@ struct LookView: View {
     @Bindable private var prefs = Prefs.shared
     private let store = Store.shared
     private var there: Look { store.theirs }
-    private func on(_ b: Bool) -> String { b ? "on" : "off" }
     var body: some View {
         List {
             Section { Sample().listRowInsets(EdgeInsets()).listRowBackground(Color.back) }
             Section("Text size") { HStack(spacing: 14) { Text("A").font(.footnote); Slider(value: $prefs.size, in: 14...26, step: 1).accessibilityLabel("Text size"); Text("A").font(.title2); Text("\(Int(prefs.size))").monospacedDigit().foregroundStyle(Theme.dim).frame(width: 26, alignment: .trailing) } }
             Section {
-                Picker("Layout", selection: $prefs.layout) { same(there.theirs == "transcript" ? "one column" : there.theirs == "aligned" ? "bubbles on the left" : "bubbles"); Text("Bubbles").tag("bubbles"); Text("Bubbles, all on the left").tag("aligned"); Text("One column with names").tag("transcript") }
-                Picker("Names", selection: $prefs.names) { same(there.names == "two" ? "two colours" : there.names == "each" ? "a colour each" : "plain"); Text("Plain").tag("plain"); Text("You and them in two colours").tag("two"); Text("A colour for each person").tag("each") }
-                Picker("Appearance", selection: $prefs.theme) { same(there.theme == "system" ? "as this phone" : there.theme); Text("As this phone").tag("system"); Text("Light").tag("light"); Text("Dark").tag("dark") }
+                choice("Layout", $prefs.layout, there.theirs == "transcript" ? "transcript" : there.theirs == "aligned" ? "aligned" : "bubbles", [("bubbles", "Bubbles"), ("aligned", "Bubbles on the left"), ("transcript", "One column")])
+                choice("Names", $prefs.names, ["two", "each"].contains(there.names) ? there.names : "plain", [("plain", "Plain"), ("two", "Two colours"), ("each", "A colour each")])
+                choice("Appearance", $prefs.theme, ["light", "dark"].contains(there.theme) ? there.theme : "system", [("system", "As this phone"), ("light", "Light"), ("dark", "Dark")])
                 Picker("In the dark", selection: $prefs.grey) { Text("Black").tag(false); Text("Dark grey").tag(true) }
             }
             Section {
-                Picker("Lines between messages", selection: $prefs.lines) { same(on(there.lines)); Text("On").tag("on"); Text("Off").tag("off") }
+                choice("Lines between messages", $prefs.lines, there.lines ? "on" : "off", [("on", "On"), ("off", "Off")])
                 if store.look.lines { amount("How strong", store.look.lineOpacity, 1...40, 1, prefs.lineOpacity >= 0, { "\(Int($0))%" }) { prefs.lineOpacity = $0 } back: { prefs.lineOpacity = -1 } }
                 amount("Space between messages", store.look.gap, 0...200, 5, prefs.gap >= 0, { "\(Int($0))%" }) { prefs.gap = $0 } back: { prefs.gap = -1 }
-            } footer: { Text("The date’s line is always stronger than the others.") }
+            } footer: { Text("What’s in grey is as on the computer, and changes with it.") }
             if prefs.own { Section { Button("Everything as on the computer") { withAnimation { prefs.asThere() } } } }
         }.navigationTitle("How conversations look").navigationBarTitleDisplayMode(.inline)
     }
-    private func same(_ t: String) -> some View { Text("As on the computer (\(t))").tag("") }
+    /// What it comes to is what's shown: grey while it follows the computer.
+    private func choice(_ t: String, _ v: Binding<String>, _ there: String, _ l: [(id: String, t: String)]) -> some View {
+        let own = !v.wrappedValue.isEmpty, name = l.first { $0.id == (own ? v.wrappedValue : there) }?.t ?? "", pc = l.first { $0.id == there }?.t ?? ""
+        return LabeledContent(t) {
+            Menu { Picker(t, selection: v) { Text("As on the computer").tag(""); ForEach(l, id: \.id) { Text($0.t).tag($0.id) } }.pickerStyle(.inline) } label: { HStack(spacing: 5) { Text(name); Image(systemName: "chevron.up.chevron.down").font(.footnote.weight(.medium)) }.foregroundStyle(own ? Theme.accent : Theme.dim).contentShape(.rect) }
+                .accessibilityLabel(t).accessibilityValue(own ? name : pc + ", as on the computer")
+        }
+    }
     private func amount(_ t: String, _ v: Double, _ r: ClosedRange<Double>, _ step: Double, _ own: Bool, _ say: (Double) -> String, _ set: @escaping (Double) -> Void, back: @escaping () -> Void) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack { Text(t); Spacer(); Text(say(v)).monospacedDigit().foregroundStyle(Theme.dim) }
@@ -101,7 +107,7 @@ struct StorageView: View {
     @State private var anyway = false
     private let keeper = Keeper.shared, wire = Wire.shared
     private static let limits: [Double] = [0.5, 1, 2, 5, 10, 20, 50]
-    private func size(_ n: Int64) -> String { n.formatted(.byteCount(style: .file)) }
+    private func size(_ n: Int64) -> String { n.formatted(.byteCount(style: .file, spellsOutZero: false)) }
     private var limit: Int64 { Int64(prefs.limit * 1_000_000_000) }
     var body: some View {
         List {
@@ -118,7 +124,7 @@ struct StorageView: View {
                 Picker("Use up to", selection: $prefs.limit) { ForEach(Self.limits, id: \.self) { Text(size(Int64($0 * 1_000_000_000))).tag($0) }; Text("As much as it needs").tag(0.0) }
                 Toggle("Videos too", isOn: $prefs.videos)
                 if keeper.left > 0, keeper.state != .going { Button("Download now") { if wire.state.mobile { anyway = true } else { keeper.now() } } }
-            } footer: { Text("The latest messages and people you only know online come first. It goes on when the app’s closed, and always leaves the iPhone 3 GB.") }
+            } footer: { Text((keeper.whole > 0 ? "Everything together is \(size(keeper.whole)), and this iPhone has \(size(keeper.room)) free. " : "") + "The latest messages and people you only know online come first. It goes on when the app’s closed, and always leaves 3 GB free.") }
             Section {
                 Picker("Photos on mobile data", selection: $prefs.mobile) { Text("Smaller copies").tag("small"); Text("Full size").tag("all"); Text("Only when I tap").tag("tap") }
                 let a = Meter.shared.month(0), b = Meter.shared.month(1)

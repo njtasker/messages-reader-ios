@@ -221,12 +221,14 @@ final class AppTests: XCTestCase {
         app.terminate(); start(layout: "bubbles", dark: false); open("Tramping Crew"); await rest(1.5); shot("60-bubbles")
     }
     /// How conversations look can be chosen here, over what the computer says, and be put back.
+    /// Back to the top of a sheet, slowly: a quick swipe there closes it.
+    @MainActor private func up() { for _ in 0..<3 { app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.4)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.72)), withVelocity: 500, thenHoldForDuration: 0.2) } }
     @MainActor func test41Look() async throws {
         start(layout: ""); XCTAssertTrue(chat("Dad").waitForExistence(timeout: 20)); app.buttons["settings"].tap(); await rest(); shot("61-settings"); app.descendants(matching: .any)["look"].firstMatch.tap(); await rest(1.5); shot("61-look"); app.swipeUp(); await rest(); shot("61-look-down")
         let s = app.sliders["Space between messages"].firstMatch; XCTAssertTrue(s.waitForExistence(timeout: 5)); s.adjust(toNormalizedSliderPosition: 0.9); await rest(); let b = app.buttons["Everything as on the computer"].firstMatch; for _ in 0..<4 where !(b.exists && b.isHittable) { app.swipeUp(); await rest(0.5) }; XCTAssertTrue(b.exists)
-        app.swipeDown(velocity: .fast); app.swipeDown(velocity: .fast); await rest(); shot("61-far-apart"); for _ in 0..<4 where !(b.exists && b.isHittable) { app.swipeUp(); await rest(0.5) }; b.tap(); await rest(); XCTAssertFalse(b.exists); shot("61-back")
-        app.swipeDown(velocity: .fast); app.swipeDown(velocity: .fast); await rest(); app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'In the dark'")).firstMatch.tap(); await rest(); app.buttons["Dark grey"].firstMatch.tap(); await rest(1.5); shot("61-grey")
-        app.navigationBars.buttons.element(boundBy: 0).tap(); await rest(); app.buttons["Close"].firstMatch.tap(); await rest(); shot("61-grey-list"); open("Maya Lindqvist"); await rest(2); shot("61-grey-thread")
+        up(); await rest(); shot("61-far-apart"); for _ in 0..<4 where !(b.exists && b.isHittable) { app.swipeUp(); await rest(0.5) }; b.tap(); await rest(); XCTAssertFalse(b.exists); shot("61-back")
+        up(); await rest(); app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'In the dark'")).firstMatch.tap(); await rest(); app.buttons["Dark grey"].firstMatch.tap(); await rest(1.5); shot("61-grey")
+        app.navigationBars["How conversations look"].buttons.firstMatch.tap(); await rest(); app.buttons["Close"].firstMatch.tap(); await rest(); shot("61-grey-list"); open("Maya Lindqvist"); await rest(2); shot("61-grey-thread")
     }
     /// On Wi-Fi everything there's room for is fetched ahead, also while the app is closed; then it all opens with no connection. Over the limit, what matters least goes.
     @MainActor func test42Keep() async throws {
@@ -234,7 +236,7 @@ final class AppTests: XCTestCase {
         let away = try await fetched(); print("AWAY", away.count); app.activate(); await rest(); app.buttons["settings"].tap(); await rest(); shot("62-settings"); app.descendants(matching: .any)["storage"].firstMatch.tap()
         XCTAssertTrue(has("Everything’s here", 90)); await rest(); shot("62-storage"); app.swipeUp(); await rest(); shot("62-storage-down")
         let all = try await fetched(); XCTAssertTrue(all.contains { $0.hasSuffix("clip.mp4") } && all.contains { $0.hasSuffix("walk-7.png") } && all.contains { $0.hasSuffix("voice.ogg") }, "not everything came"); XCTAssertEqual(all.count, Set(all).count, "something was fetched twice")
-        try await post("/test/set", ["down": true]); app.navigationBars.buttons.element(boundBy: 0).tap(); await rest(); app.buttons["Close"].firstMatch.tap(); await rest(); open("Aroha Ngata"); await rest(2.5); shot("62-offline-pictures"); try await post("/test/set", ["down": false])
+        try await post("/test/set", ["down": true]); app.navigationBars["Storage and mobile data"].buttons.firstMatch.tap(); await rest(); app.buttons["Close"].firstMatch.tap(); await rest(); open("Aroha Ngata"); await rest(2.5); shot("62-offline-pictures"); try await post("/test/set", ["down": false])
     }
     /// On mobile data pictures come smaller, the rest waits for a tap, and a long conversation that has grown by a message doesn't come whole again.
     @MainActor func test43Mobile() async throws {
@@ -243,7 +245,7 @@ final class AppTests: XCTestCase {
         let l = try await JSONSerialization.jsonObject(with: post("/test/got", [:])) as? [[String: Any]] ?? []; func f(_ x: [String: Any]) -> String { x["f"] as? String ?? "" }
         XCTAssertFalse(l.contains { f($0).hasSuffix(".mp4") }, "a video on mobile data"); XCTAssertFalse(l.contains { f($0).contains("harbour") && $0["small"] as? String == "" }, "a whole picture on mobile data"); XCTAssertTrue(l.contains { f($0).contains("harbour") && $0["small"] as? String == "1200" })
         XCTAssertEqual(l.last { f($0).hasSuffix("Maya Lindqvist.md") }?["have"] as? Int, 1, "the conversation came whole again")
-        app.navigationBars.buttons.element(boundBy: 0).tap(); await rest(); app.buttons["settings"].tap(); await rest(); app.descendants(matching: .any)["storage"].firstMatch.tap(); await rest(1.5); shot("63-storage"); XCTAssertTrue(has("on Wi-Fi")); app.swipeUp(); await rest(); shot("63-storage-down")
+        app.navigationBars.buttons.element(boundBy: 0).tap(); await rest(); app.buttons["settings"].tap(); await rest(); app.descendants(matching: .any)["storage"].firstMatch.tap(); await rest(1.5); shot("63-storage"); XCTAssertTrue(has("more on Wi-Fi")); app.swipeUp(); await rest(); shot("63-storage-down")
     }
     private func fetched() async throws -> [String] { let l = try await JSONSerialization.jsonObject(with: post("/test/got", [:])) as? [[String: Any]] ?? []; return l.compactMap { $0["f"] as? String }.filter { !$0.hasSuffix(".md") } }
     /// The empty search field offers everything to look through: all the pictures, this day in earlier years, comments.

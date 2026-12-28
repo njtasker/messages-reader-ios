@@ -15,7 +15,7 @@ struct RowStyle: Hashable {
     var gap: CGFloat { transcript ? size * look.gap / 100 : look.gap <= 45 ? base * look.gap / 45 : base + size * (look.gap - 45) / 100 }
     private var base: CGFloat { look.lines ? 8 : 2 }      // (bubbles start closer together, less so with a line to fit in)
     /// The lines between messages, and the date's, which is stronger.
-    var line: Color { Theme.text.opacity(look.lineOpacity / 100) }
+    var line: Color { Theme.hair(look.lineOpacity / 100) }
     var dateLine: Color { look.lines ? Theme.text.opacity(min(1, (look.lineOpacity + look.dateLine) / 100)) : Theme.line }
     func name(_ r: Row) -> Color {
         switch look.names {
