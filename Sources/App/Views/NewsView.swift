@@ -11,12 +11,14 @@ enum News {
         One(icon: "hand.tap", t: "Hold a message", d: "React, comment, copy, be reminded about it, or pick several to share."),
         One(icon: "eye", t: "Hold a conversation", d: "See its latest messages without marking them as read."),
         One(icon: "person.crop.circle", t: "Tap the name at the top", d: "Details, notes, photos and how you talk with each other."),
+        One(icon: "sparkles", t: "Ask Claude", d: "In a conversation’s menu, beside the message box, or by holding a message."),
         One(icon: "plus", t: "The + beside the message box", d: "Things to bring up, photos to send, and drafts."),
         One(icon: "magnifyingglass", t: "Tap the search box", d: "Every photo, this day in earlier years, your comments and more."),
         One(icon: "textformat.size", t: "Pinch a conversation", d: "The text gets bigger or smaller."),
     ]
     static let all: [(v: String, l: [One])] = [
-        ("1.4", [One(icon: "square.and.arrow.up", t: "Share something for later", d: "From Safari and other apps: choose For later, and it’s with the things to bring up. Siri can do it too.")]),
+        ("1.4", [One(icon: "sparkles", t: "Ask Claude", d: "About anyone, or for help with a reply. It runs on your computer with your notes and what’s been said, and drafts are one tap from the message box."),
+                 One(icon: "square.and.arrow.up", t: "Share something for later", d: "From Safari and other apps: choose For later, and it’s with the things to bring up. Siri can do it too.")]),
         ("1.3", [One(icon: "moon.stars", t: "Night for them?", d: "Before you send, you can choose to be reminded in their morning instead. What you wrote stays in the box.")]),
         ("1.2", [One(icon: "globe", t: "Their time beside their name", d: "For someone in another time zone. Choose where they are in their details, under About."),
                  One(icon: "textformat", t: "Bold, italic and spoilers", d: "The Aa in the message box, on Discord and Instagram."),

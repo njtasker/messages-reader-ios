@@ -35,6 +35,7 @@ struct DraftView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom) { if let d, edit == nil, !on { HStack(spacing: 10) { Button { base = d; edit = d.msgs.map(\.edit) } label: { Text("Edit").font(.headline).frame(maxWidth: .infinity, minHeight: 34) }.buttonStyle(.glass).disabled(d.msgs.isEmpty).accessibilityIdentifier("draft-edit"); BigButton(t: d.wayL.isEmpty ? "Can’t send now" : "Send by " + d.wayL) { Task { await m.sendDraft(d) } }.disabled((d.wayL.isEmpty && !d.msgs.isEmpty) || (d.msgs.isEmpty && !d.reacts.contains { $0.can == 1 && $0.done == 0 })).accessibilityIdentifier("draft-send") }.padding(.horizontal, 18).padding(.bottom, 8) } }
+        .toolbar { if edit == nil { ToolbarItem(placement: .topBarTrailing) { Button("Ask Claude", systemImage: "sparkles") { m.sheet = .claude }.accessibilityIdentifier("draft-ask") } } }
         .bar("Draft", written: changed || !say.blank)
         .task(id: Store.shared.tick(m.file)) { let x: Draft? = await Core.shared.ask("draft", .str(m.file), .str(m.info?.way ?? "")); if let x { d = x } else if d != nil { m.sheet = nil } }
         .confirmationDialog("Discard your changes?", isPresented: $dropping, titleVisibility: .visible) { Button("Discard", role: .destructive) { edit = nil } }

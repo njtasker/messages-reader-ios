@@ -84,7 +84,7 @@ const Core = (function () {
   function look() {
     const num = (v, d, lo, hi) => Math.max(lo, Math.min(hi, isFinite(+v) && v != null && v !== '' ? +v : d)), hex = (v) => (/^#[0-9a-f]{6}$/i.test(v || '') ? v : '');
     const theirs = ['transcript', 'aligned', 'classic'].includes(prefs.layout) ? prefs.layout : 'transcript';
-    return { layout: layout || theirs, theirs, gap: num(prefs.messageGap, 45, 0, 400), lines: prefs.msgLines === true, lineOpacity: num(prefs.msgLineOpacity, 5, 0, 100), dateLine: num(prefs.dateLineExtra, 7, 0, 100), names: ['two', 'each'].includes(prefs.nameColors) ? prefs.nameColors : 'plain', meName: hex(prefs.meNameColor), themName: hex(prefs.themNameColor), theme: prefs.theme || 'system', rate: num(prefs.voiceRate, 1, 0.5, 3), times: !!prefs.showTimes, links: prefs.linkPreviews !== false, even: prefs.voiceLevel !== false, tones: prefs.trDetail !== false, myName: myName() };
+    return { layout: layout || theirs, theirs, gap: num(prefs.messageGap, 45, 0, 400), lines: prefs.msgLines === true, lineOpacity: num(prefs.msgLineOpacity, 5, 0, 100), dateLine: num(prefs.dateLineExtra, 7, 0, 100), names: ['two', 'each'].includes(prefs.nameColors) ? prefs.nameColors : 'plain', meName: hex(prefs.meNameColor), themName: hex(prefs.themNameColor), theme: prefs.theme || 'system', rate: num(prefs.voiceRate, 1, 0.5, 3), times: !!prefs.showTimes, links: prefs.linkPreviews !== false, even: prefs.voiceLevel !== false, tones: prefs.trDetail !== false, model: prefs.claudeModel === 'sonnet' ? 'sonnet' : 'opus', myName: myName() };
   }
   function load(file, text) {
     let r; try { r = F.parse(text, { myName: prefs.myName || '' }); } catch (_) { return false; }
@@ -627,6 +627,40 @@ const Core = (function () {
     return head + '\n\n*Only the messages from ' + dateLong(at[k][1]) + ' on are here. The conversation goes back to ' + dateLong(at[0][1]) + '.*\n\n' + text.slice(at[k][0]);
   }
   const escapeMd = (t) => Markup.escape(t);
+
+  /* ------------------------------------------------------------ what was asked Claude, and the answers (Data/Claude, written by Messages Phone) */
+  const talks = new Map();
+  let nobody = null;
+  function loadTalk(f, text) { talks.set(f, String(text || '')); }
+  function dropTalk(f) { talks.delete(f); }
+  /** Claude's answer in parts, drawn: words, drafts (each message by itself) and notes. One that's still coming is shown as far as it goes. */
+  function answer(f, t, coming) {
+    const c = get(f), who = c || nobody || (nobody = F.emptyConversation('contact', {})), w = c && way(c), plat = w && WAYS[w] ? WAYS[w].plat : '', d = c && drafts.get(stem(c.file));
+    return Talk.split(t, coming).map((p) => {
+      if (p.k === 'text') return { k: 't', t: p.text, b: blocksOf(D.rich(who, p.text, 'Discord')), m: [], done: 0 };
+      if (p.k === 'note') return { k: 'note', t: p.text, b: [], m: [], done: c && Talk.noted(c.notes, p.text) ? 1 : 0 };
+      const m = p.messages.map((raw, i) => ({ raw, t: w === 'discord' ? Markup.toDiscord(raw) : Markup.toPlain(raw), b: D.withStyle(D.styleOf(who, plat), () => blocksOf(D.rich(who, Markup.toDiscord(raw), 'Discord'))), re: p.replies[i], reQ: ((p.replies[i] && Drafts.parseRef(p.replies[i])) || {}).quote || '' }));
+      return { k: 'draft', t: m.map((x) => x.t).join('\n\n'), b: [], m, done: d && Talk.drafted(d.versions, p.messages) ? 1 : 0 };
+    });
+  }
+  /** Everything that was said with Claude about a conversation. live: what's being asked now ({ q, about, a, state }). */
+  function talk(f, live) {
+    const l = Talk.parse(talks.get(f)).map((x, i) => ({ id: i, me: x.me ? 1 : 0, at: D.day(x.date) + ' ' + D.time(x.time), about: x.about, t: x.text, p: x.me ? [] : answer(f, x.text) }));
+    if (live && live.q) {
+      const a = l[l.length - 1], b = l[l.length - 2], kept = live.state === 'done' && a && b && !a.me && b.me && b.t.trim() === live.q.trim();
+      if (!kept) { l.push({ id: l.length, me: 1, at: '', about: live.about || '', t: live.q, p: [] }); if (live.a) l.push({ id: l.length, me: 0, at: '', about: '', t: live.a, p: answer(f, live.a, live.state === 'going') }); }
+    }
+    return { l, ideas: askIdeas(f) };
+  }
+  function askIdeas(f) {
+    const c = get(f); if (!c) return Talk.ideas(null);
+    const last = c.last, b = bring(c.file) || {};
+    return Talk.ideas({ name: convShort(c), group: D.isGroup(c), draft: !!draftOf(c), theirs: !!last && last.sender !== 'Me' && last.sender !== 'System', missed: unread(c) > 8, asked: (b.asked || []).length > 0, birthday: !!b.up });
+  }
+  /** For a question that isn't about one conversation: who said the last thing, when, in the ones used lately. */
+  function latest() {
+    return S.convs.filter((c) => c.last && c.last.date && !hidden(c)).sort(newest).slice(0, 40).map((c) => stem(c.file) + (isOnl(c) ? ' (online only)' : '') + ': ' + (c.last.sender === 'Me' ? 'me' : c.last.sender) + ', ' + c.last.date + (c.last.time ? ' ' + c.last.time : '') + ', “' + previewOf(c, 0).map((x) => x.t).join('').replace(/\s+/g, ' ').slice(0, 90) + '”').join('\n').slice(0, 7000);
+  }
   /** "Reply to:" for a draft, from a message. */
   const ref = (f, i) => { const c = get(f); return Drafts.refOf(c.messages, c.messages[i], plainRef(c)); };
 
@@ -705,7 +739,7 @@ const Core = (function () {
   }
   const people = () => S.convs.filter((c) => c.messages.length && !hidden(c)).sort(newest).map((c) => ({ f: c.file, n: D.nameOf(c), a: avatarOf(c), w: way(c) ? 1 : 0, k: [c.meta.nickname, c.meta.first_name, c.meta.surname].filter(Boolean).join(' ') }));
 
-  const api = { thereIs, setPrefs, setLayout, look, load, drop, loadDraft, dropDraft, ready, setSend, setRead, setEmoji, list, draftList, seen, tidyRead, replyMenu, mark, hide, open, newAt, rows, shown, onDate, dayAt, days, info, custom, spell, spellDraft, emojis, oneEmoji, review, settle, pending, search, find, filters, copy, details, pics, links, files, media, activity, draft, excerpt, escapeMd, ref, widget, people, past, comments, bring, everyone, browse, whereIs };
+  const api = { loadTalk, dropTalk, talk, latest, thereIs, setPrefs, setLayout, look, load, drop, loadDraft, dropDraft, ready, setSend, setRead, setEmoji, list, draftList, seen, tidyRead, replyMenu, mark, hide, open, newAt, rows, shown, onDate, dayAt, days, info, custom, spell, spellDraft, emojis, oneEmoji, review, settle, pending, search, find, filters, copy, details, pics, links, files, media, activity, draft, excerpt, escapeMd, ref, widget, people, past, comments, bring, everyone, browse, whereIs };
   /** The one way in for Swift: a name and its arguments as JSON. → JSON */
   function call(name, args) { const r = api[name].apply(null, args ? JSON.parse(args) : []); return r === undefined ? 'null' : JSON.stringify(r); }
   return Object.assign({ call, blocksOf }, api);

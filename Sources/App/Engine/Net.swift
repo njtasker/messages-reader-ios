@@ -77,8 +77,8 @@ final class Net: @unchecked Sendable {
         } catch let e as NetError { throw e } catch is CancellationError { throw CancellationError() } catch let e as URLError where e.code == .cancelled { throw CancellationError() }
         catch let e as URLError where [.cannotConnectToHost, .cannotFindHost, .dnsLookupFailed, .notConnectedToInternet, .dataNotAllowed].contains(e.code) { throw NetError.never } catch { throw NetError.lost }
     }
-    func get(_ path: String, timeout: TimeInterval = 30) async throws -> Data {
-        let (d, h) = try await go(request(path, timeout))
+    func get(_ path: String, timeout: TimeInterval = 30, to: Server? = nil) async throws -> Data {
+        let (d, h) = try await go(request(path, timeout, to: to))
         guard h.statusCode == 200 else { throw h.statusCode >= 500 ? NetError.lost : NetError.said(Self.why(d)) }
         return d
     }

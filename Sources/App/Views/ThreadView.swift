@@ -25,6 +25,7 @@ struct ThreadView: View {
             if !waiting.isEmpty { ToolbarItem(placement: .topBarLeading) { Button { Buzz.tap(); store.open(waiting[0].f) } label: { Text(waiting.count > 99 ? "99+" : "\(waiting.count)").font(.subheadline.weight(.bold)).monospacedDigit().foregroundStyle(Theme.accent).frame(minWidth: 20) }.accessibilityLabel("\(waiting.count) more with something new. Open the next").accessibilityIdentifier("next-new") } }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
+                    Button("Ask Claude", systemImage: "sparkles") { m.sheet = .claude }
                     Button("Search", systemImage: "magnifyingglass") { m.sheet = .find }
                     Button("Go to a date", systemImage: "calendar") { m.sheet = .date }
                     Button("Photos and videos", systemImage: "photo.on.rectangle") { Task { if let l: [Pic] = await Core.shared.ask("pics", .str(place.file)), !l.isEmpty { m.sheet = .photos } else { store.say("No photos yet") } } }
@@ -59,6 +60,7 @@ struct ThreadView: View {
             case .words(let t): WordsView(text: t)
             case .file(let u): ShareSheet(items: [u]).presentationDetents([.medium, .large])
             case .bring: BringView(file: place.file, name: m.info?.short ?? "", write: { t in m.sheet = nil; let was = Outbox.shared[place.file].t; Outbox.shared[place.file].t = was.blank ? t : was + "\n" + t; NotificationCenter.default.post(name: .write, object: place.file) }, jump: { m.sheet = nil; m.jump($0) }) { a in m.sheet = nil; Task { if let i: Info = await Core.shared.ask("info", .str(place.file), .num(Double(a.i))) { m.reply(i) } } }
+            case .claude: AskView(file: place.file, name: m.info?.short ?? "", way: m.info?.current, write: { t in m.sheet = nil; let was = Outbox.shared[place.file].t; Outbox.shared[place.file].t = was.blank ? t : was + "\n" + t; NotificationCenter.default.post(name: .write, object: place.file) }, draft: { m.sheet = .draft }, copy: { m.sheet = nil; m.shareCopy(30) })
             case .out(let u): ShareSheet(items: u).presentationDetents([.medium, .large])
             case .apple(let u): AppleWindow(to: m.info?.apple ?? [], files: u) { m.sheet = nil; if $0 { Buzz.good(); store.say("Sent by your iPhone. It shows here once your computer has it.") } }.ignoresSafeArea()
             case .share(let t): ShareSheet(items: [t]).presentationDetents([.medium, .large])
@@ -214,6 +216,7 @@ struct Composer: View {
                 Menu {
                     Picker("Send by", selection: Binding { m.info?.way ?? "" } set: { w in box[m.file].way = w; Task { await m.refresh() } }) { ForEach((m.info?.ways ?? []).filter { $0.ok == 1 }) { w in Text(w.cost == 1 ? w.l + " (may cost you)" : w.l).tag(w.id) } }
                     Divider()
+                    Button(empty ? "Ask Claude" : "Ask Claude about this", systemImage: "sparkles") { if !empty { Asker.shared.typed[m.file] = "What do you think of this?\n\n" + typed.t }; m.sheet = .claude }
                     Button("Things to bring up", systemImage: "lightbulb") { m.sheet = .bring }
                     Button("Send photos or videos", systemImage: "photo.on.rectangle.angled") { choosing = true }
                     if UIImagePickerController.isSourceTypeAvailable(.camera) { Button("Take a photo to send", systemImage: "camera") { taking = true } }
@@ -306,6 +309,7 @@ struct MessageMenu: View {
         if Foreign.is(x.text) { l.append(Item(t: "Translate", icon: "translate") { m.foreign = x.text }) }
         if x.comment == 1 { l.append(Item(t: "Comment", icon: "text.bubble") { m.sheet = .comment(x) }) }
         if !x.fix.isEmpty, Store.shared.sync.fixes { l.append(Item(t: x.fix.count == 1 ? x.fix[0].act : "Correct what’s written", icon: "pencil.line") { m.sheet = .fix(x) }) }
+        if held.row.k == "m", !x.words.isEmpty { l.append(Item(t: "Ask Claude", icon: "sparkles") { Asker.shared.about[m.file] = [x.who, x.when].filter { !$0.isEmpty }.joined(separator: ", ") + ": " + (x.text.blank ? x.words : x.text); m.sheet = .claude }) }
         if x.me == 0, held.row.k == "m" { l.append(Item(t: "Remind me", icon: "alarm") { m.sheet = .remind(x) }) }
         if let i = held.row.i, held.row.k == "m" { l.append(Item(t: "Select more", icon: "checkmark.circle") { withAnimation(.snappy) { m.picked = [i] } }) }
         l.append(Item(t: "Info", icon: "info.circle") { m.sheet = .info(x) })

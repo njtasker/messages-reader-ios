@@ -21,6 +21,8 @@ import WidgetKit
     var toast: Toast? = nil
     var path: [Place] = []                  // what's open
     var ways: [String: Bool]? = nil
+    /// Claude on the computer: "ok", "none" (it isn’t there), "out" (not signed in) or "" (not known).
+    var claude = ""
 
     struct SyncInfo: Equatable { var at: Date?, running = true, laptop = false, ui = ""
         /// Messages there can change a note, or who they are (2.45).
@@ -108,7 +110,7 @@ import WidgetKit
 
     private struct Entry: Decodable { var p: String, s: Int64, t: Int64; var tag: String { "\(s)-\(t)" } }
     private struct Sync: Decodable { var at: Double?, ui: String?, laptop: Bool?, running: Bool?, send: [String: Bool]? }
-    private struct Listing: Decodable { var rev: String, files: [Entry]?, sync: Sync?, can: [String]? }
+    private struct Listing: Decodable { var rev: String, files: [Entry]?, sync: Sync?, can: [String]?, claude: String? }
 
     private func run() async {
         var hold = 0, tries = 0, refused = 0, quick = 0, missed = 0
@@ -150,6 +152,7 @@ import WidgetKit
             if s.send != ways { ways = s.send; await Core.shared.setSend((try? JSONEncoder().encode(s.send)).flatMap { String(data: $0, encoding: .utf8) } ?? "null"); bumpAll() }
         }
         if Set(j.can ?? []) != Net.shared.can { Net.shared.can = Set(j.can ?? []); UserDefaults.standard.set(j.can ?? [], forKey: "can") }
+        if claude != j.claude ?? "" { claude = j.claude ?? "" }
         var ok = true
         if let l = j.files { ok = try await update(l); Keeper.shared.look() }
         if Task.isCancelled { throw CancellationError() }
@@ -195,7 +198,7 @@ import WidgetKit
         await Core.shared.load(files, gone: lost)
         let prefs = files.contains { $0.name == "data/prefs.json" }
         if prefs, let r: ReadState = await Core.shared.ask("tidyRead") { save(r) }
-        for n in files.map(\.name) + lost { if let c = Names.conv(n) { bump(c) } else if let d = Names.draft(n) { bump(d + ".md") } }
+        for n in files.map(\.name) + lost { if let c = Names.conv(n) { bump(c) } else if let d = Names.draft(n) { bump(d + ".md") } else if let k = Names.talk(n) { bump("claude/" + k) } }
         if prefs { bumpAll() }
         await redraw(all: prefs)
     }
@@ -236,7 +239,7 @@ import WidgetKit
         try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil).forEach { try? FileManager.default.removeItem(at: $0) }
         tags = [:]; rev = ""; handed = false; list = ListData(); path = []; changed = [:]; last = nil; ways = nil; link = .checking
         for k in ["read", "last", "typed", "out", "sizes", "spots", "can"] { UserDefaults.standard.removeObject(forKey: k) }
-        Outbox.shared.clear(); Laters.shared.clear(); await Keeper.shared.forget(); await Media.shared.empty(); Meter.shared.forget(); Reminders.shared.forget(); Handout.shared.clear(); Shots.clear(); Net.shared.set(nil)
+        Outbox.shared.clear(); Laters.shared.clear(); Asker.shared.clear(); claude = ""; await Keeper.shared.forget(); await Media.shared.empty(); Meter.shared.forget(); Reminders.shared.forget(); Handout.shared.clear(); Shots.clear(); Net.shared.set(nil)
         self.again = again; phase = .connect
     }
     func disconnect() async { _ = try? await Net.shared.post("/api/unpair", [:], timeout: 8); await forget(again: false) }
@@ -271,6 +274,9 @@ struct Place: Hashable { var file: String, at: Int? = nil, q: String? = nil; var
     private var links1: Bool? { didSet { d.set(links1, forKey: "links") } }
     private var even1: Bool? { didSet { d.set(even1, forKey: "even") } }
     private var tones1: Bool? { didSet { d.set(tones1, forKey: "tones") } }
+    private var model1: String? = UserDefaults.standard.string(forKey: "model") { didSet { d.set(model1, forKey: "model") } }
+    /// How Claude answers: "opus" (the best) or "sonnet" (quicker).
+    var model: String { get { model1 ?? Store.shared.theirs.model } set { model1 = newValue == Store.shared.theirs.model ? nil : newValue } }
     /// Links show their page's title and picture.
     var links: Bool { get { links1 ?? Store.shared.theirs.links } set { links1 = newValue == Store.shared.theirs.links ? nil : newValue; Store.shared.bump("*") } }
     /// Quiet voice messages louder, loud ones quieter.

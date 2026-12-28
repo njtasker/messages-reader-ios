@@ -2,7 +2,7 @@
 /* node core/test-core.js : the core on made-up conversations, loaded the way the app does it. (A folder as its argument: only reads it, and prints only counts.) */
 const fs = require('fs'), path = require('path'), vm = require('vm'), os = require('os');
 const here = __dirname, ctx = vm.createContext({ console });
-for (const f of ['shim.js', 'lib/format.js', 'lib/richtext.js', 'lib/markup.js', 'lib/drafts.js', 'lib/draw.js', 'shim2.js', 'lib/online.js', 'core.js']) vm.runInContext(fs.readFileSync(path.join(here, f), 'utf8'), ctx, { filename: f });
+for (const f of ['shim.js', 'lib/format.js', 'lib/richtext.js', 'lib/markup.js', 'lib/drafts.js', 'lib/talk.js', 'lib/draw.js', 'shim2.js', 'lib/online.js', 'core.js']) vm.runInContext(fs.readFileSync(path.join(here, f), 'utf8'), ctx, { filename: f });
 vm.runInContext('this.Core = Core', ctx);
 const call = (n, ...a) => JSON.parse(ctx.Core.call(n, JSON.stringify(a)));
 let root = process.argv[2]; const real = !!root;
@@ -60,6 +60,20 @@ if (!real) {
   ok('everywhere too', call('search', 'next taupo').hits.length === 1 && call('search', 'fischer lena').people.length === 1);
   const raw = fs.readFileSync(path.join(data, 'Conversations', 'Maya Lindqvist.md'), 'utf8'), ex = call('excerpt', raw, 14), all = (t) => (t.match(/^\*\*[^*\n]+\*\*/gm) || []).length;
   ok('a copy of the last days', ex.startsWith('---') && ex.includes('## Notes: My thoughts') && ex.includes('Only the messages from') && all(ex) >= 60 && all(ex) < 200 && raw.endsWith(ex.slice(-400).replace(/\r/g, '')) && call('excerpt', raw, 0).length > ex.length * 3 && call('excerpt', fs.readFileSync(path.join(data, 'Conversations', 'Dad.md'), 'utf8'), 14).startsWith('---'));
+  { // what was asked Claude, and the answers
+    const f = 'Maya Lindqvist.md', T = (t) => (ctx.Core.loadTalk(f, t), call('talk', f, null)), head = '---\nformat: messages-claude/1\nconversation: Maya Lindqvist\n---\n\n# Asked Claude about Maya Lindqvist\n\n*None of it was sent.*\n\n';
+    let x = T(head + '## Sam · 2026-12-01 19:12\n> Maya, 2026-12-01 18:00: are you\n> coming?\n\nHow do I say yes?\n\n## Claude · 2026-12-01 19:13\nKeeping it **easy**:\n\n```draft\n> hey!! *yes*\n>\n> i’m in\n\nReply to: 2026-12-01 18:00 · Maya · "are you…"\n> what time?\n```\nCheck the day.\n\n```note\nShe works Saturdays.\n```\n').l;
+    ok('a question and what it was about', x.length === 2 && x[0].me === 1 && x[0].t === 'How do I say yes?' && x[0].about === 'Maya, 2026-12-01 18:00: are you\ncoming?' && /12|pm/.test(x[0].at));
+    ok('an answer in parts', x[1].p.map((y) => y.k).join() === 't,draft,t,note' && x[1].p[0].b[0].r.some((r) => r.t === 'easy' && r.b) && x[1].p[2].t === 'Check the day.' && x[1].p[3].t === 'She works Saturdays.' && x[1].p[3].done === 0);
+    const d = x[1].p[1]; ok('a draft, message by message', d.m.length === 2 && d.m[0].raw === 'hey!! *yes*\n\ni’m in' && d.m[1].raw === 'what time?' && d.m[1].reQ === 'are you…' && /^2026/.test(d.m[1].re) && d.done === 0 && d.m[0].b.length > 0);
+    x = T(head + '## Sam · 2026-12-01 19:12\n\\# one\n\\## Claude · 2026-01-01 10:00\n\n## Claude · 2026-12-01 19:13\n\\\\# fine\n').l; ok('lines that only look like headings', x.length === 2 && x[0].t === '# one\n## Claude · 2026-01-01 10:00' && x[1].t === '\\# fine');
+    const live = (a, state) => call('talk', f, { q: 'And now?', about: '', a, state }).l.slice(2);
+    ok('one that’s still coming', live('', 'going').length === 1 && live('Sure:\n\n``', 'going')[1].p.map((y) => y.t).join() === 'Sure:' && live('Sure:\n```draft\n> hey the', 'going')[1].p[1].m[0].raw === 'hey the' && live('Sure:\n```draft\n', 'going')[1].p.length === 1);
+    ok('kept once', T(head + '## Sam · 2026-12-01 19:12\nAnd now?\n\n## Claude · 2026-12-01 19:13\nYes.\n').l.length === 2 && live('Yes.', 'done').length === 0 && live('Yes.', 'failed').length === 2);
+    const dr = call('draft', 'Jonas Weber.md') || call('draft', f); const has = files.find((g) => call('draft', g)); if (has) { const v = call('draft', has); ctx.Core.loadTalk(has, head + '## Sam · 2026-12-01 19:12\nx\n\n## Claude · 2026-12-01 19:13\n```draft\n' + v.msgs.map((m) => m.raw.split('\n').map((l) => '> ' + l).join('\n')).join('\n\n') + '\n```\n'); ok('one that’s in the draft already', call('talk', has, null).l[1].p[0].done === 1); ctx.Core.dropTalk(has); } else ok('there’s a draft to try', dr);
+    ok('without a person', call('talk', 'Everyone.md', { q: 'who?', about: '', a: '**Jane** is waiting', state: 'going' }).l[1].p[0].b[0].r[0].b === 1 && call('talk', 'Everyone.md', null).ideas.length === 3 && call('talk', f, null).ideas.length >= 2 && call('talk', f, null).ideas.every((i) => i.t.length < 45 && !/undefined/.test(i.q)));
+    const la = call('latest').split('\n'); ok('the latest of everyone', la.length > 4 && la.every((l) => /: .+, \d{4}-\d\d-\d\d.*, “/.test(l)) && !/undefined/.test(la.join())); ctx.Core.dropTalk(f); ok('gone', call('talk', f, null).l.length === 0);
+  }
   const A = call('activity', 'Maya Lindqvist.md'); ok('activity', A.facts.length >= 6 && A.facts.every((x) => x.v && !/NaN|undefined/.test(x.v)) && A.back.length > 0 && A.back.every((b) => b.n > 0)); console.log('  ' + A.facts.map((x) => x.k + ': ' + x.v).join(' | '), A.back.map((b) => b.t + ': ' + b.n).join(', '));
   ok('pictures by month', call('pics', 'Maya Lindqvist.md').every((p) => /^[A-Z][a-z]+ 20\d\d$/.test(p.m)) && call('pics', 'Maya Lindqvist.md').length > 0);
   ok('files', call('files', 'Maya Lindqvist.md').length === 1 && call('details', 'Maya Lindqvist.md').files === 1);

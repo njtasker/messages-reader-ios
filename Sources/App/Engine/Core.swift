@@ -19,7 +19,7 @@ final class Core: @unchecked Sendable {
         queue.async { [self] in
             ctx = JSContext()
             ctx.exceptionHandler = { [weak self] _, e in self?.problem = e.map { "\($0) line \($0.objectForKeyedSubscript("line") ?? .init())" } ?? "?"; print("core.js:", self?.problem ?? ""); Trouble.shared.note("core.js: " + String((self?.problem ?? "").prefix(200))) }
-            for f in ["shim", "lib/format", "lib/richtext", "lib/markup", "lib/drafts", "lib/draw", "shim2", "lib/online", "core"] {
+            for f in ["shim", "lib/format", "lib/richtext", "lib/markup", "lib/drafts", "lib/talk", "lib/draw", "shim2", "lib/online", "core"] {
                 let u = Bundle.main.bundleURL.appendingPathComponent("core/\(f).js")
                 guard let s = try? String(contentsOf: u, encoding: .utf8) else { problem = "\(f).js is missing"; continue }
                 ctx.evaluateScript(s, withSourceURL: u)
@@ -67,8 +67,8 @@ final class Core: @unchecked Sendable {
         await on { [self] in
             if !kept { for n in files.map(\.name) + gone { newer.insert(n); if let c = Names.conv(n) { waiting[c] = nil } } }
             for f in files where f.name == "data/prefs.json" { core.invokeMethod("setPrefs", withArguments: [f.text]) }
-            for f in files { if let c = Names.conv(f.name) { core.invokeMethod("load", withArguments: [c, f.text]) } else if let d = Names.draft(f.name) { core.invokeMethod("loadDraft", withArguments: [d, f.text]) } }
-            for n in gone { if let c = Names.conv(n) { core.invokeMethod("drop", withArguments: [c]) } else if let d = Names.draft(n) { core.invokeMethod("dropDraft", withArguments: [d]) } }
+            for f in files { if let c = Names.conv(f.name) { core.invokeMethod("load", withArguments: [c, f.text]) } else if let d = Names.draft(f.name) { core.invokeMethod("loadDraft", withArguments: [d, f.text]) } else if let k = Names.talk(f.name) { core.invokeMethod("loadTalk", withArguments: [k, f.text]) } }
+            for n in gone { if let c = Names.conv(n) { core.invokeMethod("drop", withArguments: [c]) } else if let d = Names.draft(n) { core.invokeMethod("dropDraft", withArguments: [d]) } else if let k = Names.talk(n) { core.invokeMethod("dropTalk", withArguments: [k]) } }
             core.invokeMethod("ready", withArguments: [])
         }
     }
@@ -80,5 +80,6 @@ final class Core: @unchecked Sendable {
 enum Names {
     static func conv(_ n: String) -> String? { n.hasPrefix("data/Conversations/") && n.hasSuffix(".md") ? String(n.dropFirst(19)) : nil }
     static func draft(_ n: String) -> String? { n.hasPrefix("data/Drafts/") && n.hasSuffix(".md") ? String(n.dropFirst(12).dropLast(3)) : nil }
+    static func talk(_ n: String) -> String? { n.hasPrefix("data/Claude/") && n.hasSuffix(".md") ? String(n.dropFirst(12)) : nil }
     static func stem(_ f: String) -> String { f.hasSuffix(".md") ? String(f.dropLast(3)) : f }
 }

@@ -6,6 +6,7 @@ struct ListScreen: View {
     @State private var found = Found()
     @State private var asked: [String] = []
     @State private var settings = false
+    @State private var asking = false
     @State private var hiddenOpen = false
     @State private var details: ConvRow? = nil
     @State private var remind: ConvRow? = nil
@@ -27,6 +28,7 @@ struct ListScreen: View {
                 .overlay { empty }
                 .navigationTitle("Messages")
                 .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) { Button { asking = true } label: { Image(systemName: "sparkles") }.accessibilityLabel("Ask Claude").accessibilityIdentifier("ask") }
                     ToolbarItem(placement: .topBarTrailing) { Button { settings = true } label: { Image(systemName: "gearshape") }.accessibilityLabel("Settings").accessibilityIdentifier("settings") }
                     ToolbarItem(placement: .topBarLeading) { status }.sharedBackgroundVisibility(.hidden)
                     DefaultToolbarItem(kind: .search, placement: .bottomBar)
@@ -38,8 +40,9 @@ struct ListScreen: View {
                 .navigationDestination(for: Place.self) { ThreadView(place: $0).id($0.id) }
         }
         .sheet(isPresented: $settings) { SettingsView() }
+        .sheet(isPresented: $asking) { AskView(file: Asker.everyone) }
         .sheet(item: $news, onDismiss: { withAnimation(.snappy) { Prefs.shared.news = News.now } }) { n in NewsView(only: n.l).bar(n.l.isEmpty ? "What it can do" : "What’s new").presentationDetents(n.l.isEmpty ? [.large] : [.medium, .large]) }
-        .onChange(of: store.path) { if !store.path.isEmpty { Self.keysAway(); details = nil; settings = false; browse = nil } }
+        .onChange(of: store.path) { if !store.path.isEmpty { Self.keysAway(); details = nil; settings = false; asking = false; browse = nil } }
         .sheet(item: $remind) { r in RemindView(file: r.f, name: r.n) }
         .sheet(item: $browse) { b in NavigationStack { b.view }.presentationDragIndicator(.visible) }
         .sheet(item: $details) { r in DetailsView(file: r.f) { i in details = nil; store.open(r.f, at: i) } }

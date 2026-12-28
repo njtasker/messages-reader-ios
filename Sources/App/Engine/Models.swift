@@ -104,7 +104,7 @@ struct Changed: Codable, Hashable { var o = "=", t = "" }
 struct Draft: Codable, Hashable { var ch: [[Changed]] = [], n = 0, by = "", at = "", note = "", plat = "", way = "", wayL = "", md = 0, msgs: [DraftMsg] = [], reacts: [DraftReact] = [], older: [DraftVersion] = [], ideas: [DraftNote] = [], threads: [DraftThread] = [] }
 
 /// How conversations look, as set in Messages on the computer.
-struct Look: Codable, Hashable { var layout = "transcript", theirs = "transcript", gap = 45.0, lines = false, lineOpacity = 5.0, dateLine = 7.0, names = "plain", meName = "", themName = "", theme = "system", rate = 1.0, times = false, links = true, even = true, tones = true, myName = "" }
+struct Look: Codable, Hashable { var layout = "transcript", theirs = "transcript", gap = 45.0, lines = false, lineOpacity = 5.0, dateLine = 7.0, names = "plain", meName = "", themName = "", theme = "system", rate = 1.0, times = false, links = true, even = true, tones = true, model = "opus", myName = "" }
 
 /// JSON as it comes, for the few things passed straight on to the computer.
 enum JSONValue: Codable, Hashable {
