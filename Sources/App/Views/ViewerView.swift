@@ -53,9 +53,14 @@ struct ViewerView: View {
         guard !getting else { return }; getting = true
         Task { defer { getting = false }; do { try await work() } catch { Store.shared.say(error.localizedDescription) } }
     }
+    /// (Not on the main thread: Photos calls back from its own.)
+    nonisolated private static func add(_ u: URL, video: Bool) async throws {
+        let may = await PHPhotoLibrary.requestAuthorization(for: .addOnly); guard may == .authorized || may == .limited else { throw NSError(domain: PHPhotosErrorDomain, code: 3311) }
+        try await PHPhotoLibrary.shared().performChanges { PHAssetCreationRequest.forAsset().addResource(with: video ? .video : .photo, fileURL: u, options: nil) }
+    }
     private func save() {
         let p = p
-        get { do { let u = try await Media.shared.file(p.f); try await PHPhotoLibrary.shared().performChanges { let r = PHAssetCreationRequest.forAsset(); r.addResource(with: p.v == 1 ? .video : .photo, fileURL: u, options: nil) }; Buzz.good(); Store.shared.say("Saved to Photos") } catch { Store.shared.say("Not saved. " + ((error as NSError).domain == PHPhotosErrorDomain ? "Messages isn’t allowed to add photos: that’s in the iPhone’s Settings." : error.localizedDescription)) } }
+        get { do { let u = try await Media.shared.file(p.f); try await Self.add(u, video: p.v == 1); Buzz.good(); Store.shared.say("Saved to Photos") } catch { Store.shared.say("Not saved. " + ((error as NSError).domain == PHPhotosErrorDomain ? "Messages isn’t allowed to add photos: that’s in the iPhone’s Settings." : error.localizedDescription)) } }
     }
 }
 extension URL: @retroactive Identifiable { public var id: String { absoluteString } }

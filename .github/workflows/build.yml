@@ -55,7 +55,7 @@ jobs:
             1) T="test01Connect test02Read test12Search test16Find test03Bubbles test04Big test13Details test14Settings test15Voice test22Video test23Back test24Links test18Widgets" ;;
             2) T="test05Send test06Review test07Fail test08Offline test10Swipe test09Menu test17Pick test11Draft test20SendDraft test19Share" ;;
             3) T="test25Lock test26Copy test27Once test28Notes test29Reading test30Trouble test32Notice test34Grid test35Waves test36Overlap test40Light test31Bigger test99Large" ;;
-            4) T="test41Look test42Keep test43Mobile test44Browse test45Remind test46Two test47Notes test48Photos test49Filters test50Picture test51Peek test52Shots test53ShareShot test54Bring test55Fix test56Own test57Signed test58Handle test59Online" ;;
+            4) T="test41Look test42Keep test43Mobile test44Browse test45Remind test46Two test47Notes test48Photos test49Filters test50Picture test51Peek test52Shots test53ShareShot test54Bring test55Fix test56Own test57Signed test58Handle test59Online test60Save" ;;
           esac
           [ -z "$TESTS" ] || T=$TESTS
           only=""; for t in $T; do only="$only -only-testing:MessagesUITests/AppTests/$t"; done

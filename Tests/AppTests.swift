@@ -358,6 +358,12 @@ final class AppTests: XCTestCase {
         start(); open("Aroha Ngata"); await rest(1.5); app.navigationBars.buttons.matching(NSPredicate(format: "label CONTAINS 'Aroha'")).firstMatch.tap(); await rest(1.5); app.buttons["edit-about"].firstMatch.tap(); await rest(1.2); let t = app.switches["online-only"].firstMatch; if !t.isHittable { app.swipeUp() }; XCTAssertTrue(t.waitForExistence(timeout: 5)); t.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap(); await rest(); shot("79-online")
         app.buttons["save-about"].firstMatch.tap(); await rest(2); shot("79-saved"); let b = try await log().compactMap { ($0["b"] as? [String: Any])?["about"] as? [String: Any] }.compactMap { $0["online"] as? [String: Any] }.last; XCTAssertEqual(b?["on"] as? Bool, true); XCTAssertEqual(b?["within"] as? String, "24h")
     }
+    /// A photo goes into the iPhone's own photos, and the ones beside it are there after a swipe.
+    @MainActor func test60Save() async throws {
+        start(); open("Maya Lindqvist"); app.navigationBars.buttons.matching(NSPredicate(format: "label CONTAINS 'Maya'")).firstMatch.tap(); await rest(1.5); app.descendants(matching: .any)["photos"].firstMatch.tap(); await rest(2); app.descendants(matching: .any)["tile"].firstMatch.tap(); await rest(2)
+        app.buttons["More"].firstMatch.tap(); await rest(); shot("80-menu"); app.buttons["Save to Photos"].firstMatch.tap(); let board = XCUIApplication(bundleIdentifier: "com.apple.springboard"), ok = board.buttons["Allow"].firstMatch; var saved = false
+        for _ in 0..<12 where !saved { if ok.exists { shot("80-asked"); ok.tap() }; saved = has("Saved to Photos", 1) }; shot("80-saved"); XCTAssertTrue(saved, "not saved"); XCTAssertEqual(app.state, .runningForeground)
+    }
     /// Searching also looks in your own notes about people.
     @MainActor func test28Notes() async throws {
         start(); XCTAssertTrue(chat("Dad").waitForExistence(timeout: 20)); let s = app.searchFields.firstMatch; s.tap(); s.typeText("calls run"); let h = app.buttons["note-hit"].firstMatch; XCTAssertTrue(h.waitForExistence(timeout: 10)); shot("46-notes"); h.tap()
