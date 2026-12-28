@@ -229,10 +229,13 @@ final class AppTests: XCTestCase {
     /// How conversations look can be chosen here, over what the computer says, and be put back.
     /// Back to the top of a sheet, slowly: a quick swipe there closes it.
     @MainActor private func up() { for _ in 0..<3 { app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.4)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.72)), withVelocity: 500, thenHoldForDuration: 0.2) } }
+    /// On screen with room to spare. (isHittable fails the whole test when something is just sliding in.)
+    @MainActor private func inView(_ e: XCUIElement) -> Bool { guard e.exists else { return false }; let f = e.frame; return f.height > 0 && f.minY > 120 && f.maxY < app.frame.height - 70 }
     @MainActor func test41Look() async throws {
         start(layout: ""); XCTAssertTrue(chat("Dad").waitForExistence(timeout: 20)); app.buttons["settings"].tap(); await rest(); shot("61-settings"); app.descendants(matching: .any)["look"].firstMatch.tap(); await rest(1.5); shot("61-look"); app.swipeUp(); await rest(); shot("61-look-down")
-        let s = app.sliders["Space between messages"].firstMatch; XCTAssertTrue(s.waitForExistence(timeout: 5)); s.adjust(toNormalizedSliderPosition: 0.9); await rest(); let b = app.buttons["Everything as on the computer"].firstMatch; for _ in 0..<4 where !(b.exists && b.isHittable) { app.swipeUp(); await rest(0.5) }; XCTAssertTrue(b.exists)
-        up(); await rest(); shot("61-far-apart"); for _ in 0..<4 where !(b.exists && b.isHittable) { app.swipeUp(); await rest(0.5) }; b.tap(); await rest(); XCTAssertFalse(b.exists); shot("61-back")
+        let s = app.sliders["Space between messages"].firstMatch; XCTAssertTrue(s.waitForExistence(timeout: 5)); s.adjust(toNormalizedSliderPosition: 0.9); await rest(); let b = app.buttons["Everything as on the computer"].firstMatch; for _ in 0..<4 where !inView(b) { app.swipeUp(); await rest(0.5) }; XCTAssertTrue(b.exists)
+        up(); await rest(); shot("61-far-apart"); for _ in 0..<4 where !inView(b) { app.swipeUp(); await rest(0.5) }; shot("61-both"); let every = app.buttons["everywhere"].firstMatch; XCTAssertTrue(every.exists); every.tap(); XCTAssertTrue(has("Your computers look the same now", 12)); await rest(); XCTAssertFalse(b.exists); shot("61-everywhere")
+        up(); await rest(); for _ in 0..<4 where !inView(s) { app.swipeUp(velocity: .slow); await rest(0.5) }; s.adjust(toNormalizedSliderPosition: 0.2); await rest(); for _ in 0..<4 where !inView(b) { app.swipeUp(); await rest(0.5) }; b.tap(); await rest(); XCTAssertFalse(b.exists); shot("61-back")
         up(); await rest(); app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'In the dark'")).firstMatch.tap(); await rest(); app.buttons["Dark grey"].firstMatch.tap(); await rest(1.5); shot("61-grey")
         app.navigationBars["How conversations look"].buttons.firstMatch.tap(); await rest(); app.buttons["Close"].firstMatch.tap(); await rest(); shot("61-grey-list"); open("Maya Lindqvist"); await rest(2); shot("61-grey-thread")
     }
@@ -363,6 +366,31 @@ final class AppTests: XCTestCase {
         app.buttons["Close"].firstMatch.tap(); await rest(); app.navigationBars.buttons.element(boundBy: 0).tap(); await rest(); el("ask").tap(); await rest(1.5); shot("86-everyone"); app.buttons.matching(NSPredicate(format: "label CONTAINS 'waiting for a reply'")).firstMatch.tap(); XCTAssertTrue(has("has waited longest", 15)); await rest(1.5); shot("86-waiting")
         let more = try await asked().last?["more"] as? String ?? ""; XCTAssertTrue(more.contains("Jonas Weber"), "it wasn’t told who said what last"); app.buttons["Close"].firstMatch.tap()
         try await post("/test/set", ["claude": "out"]); await rest(3); open("Priya Raman"); await rest(1.5); app.buttons["More"].firstMatch.tap(); await rest(); app.buttons["Ask Claude"].firstMatch.tap(); XCTAssertTrue(has("Sign in to Claude on your computer", 6)); await rest(); shot("86-out"); try await post("/test/set", ["claude": "ok"])
+    }
+    /// A conversation as a PDF or a page: what's in it can be seen before it goes anywhere.
+    @MainActor func test67Page() async throws {
+        start(); open("Lena Fischer"); await rest(2); app.buttons["More"].firstMatch.tap(); await rest(); app.buttons["Save as a PDF or page"].firstMatch.tap(); await rest(1.5); shot("87-page"); let all = app.buttons["The whole conversation"].firstMatch; if all.exists { all.tap(); await rest() }
+        let go = app.descendants(matching: .any)["page-make"].firstMatch; XCTAssertTrue(go.waitForExistence(timeout: 5)); XCTAssertTrue(go.label.contains("message")); shot("87-all"); go.tap()
+        let done = app.buttons.matching(NSPredicate(format: "label == 'Done' OR identifier == 'QLOverlayDoneButtonAccessibilityIdentifier'")).firstMatch; if !done.waitForExistence(timeout: 25) { shot("87-not"); print("BUTTONS", app.buttons.allElementsBoundByIndex.map { $0.label + "/" + $0.identifier }); XCTFail("it isn’t shown"); return }; await rest(3); shot("87-pdf"); app.swipeUp(); await rest(1.5); shot("87-pdf-2"); done.tap(); await rest(1.5)
+        app.buttons["Web page"].firstMatch.tap(); await rest(0.6); go.tap(); XCTAssertTrue(done.waitForExistence(timeout: 40), "the page isn’t shown"); await rest(3); shot("87-web"); done.tap(); await rest(); shot("87-after"); app.buttons["Close"].firstMatch.tap()
+    }
+    /// Reminders are the same everywhere: one set here goes to the computers, one set there rings here, and gone is gone.
+    @MainActor func test68Everywhere() async throws {
+        func there() async throws -> [String: [String: Any]] { ((try JSONSerialization.jsonObject(with: await URLSession.shared.data(from: URL(string: server + "/test/prefs")!).0) as? [String: Any])?["reminders"] as? [String: [String: Any]]) ?? [:] }
+        func until(_ s: Double = 14, _ f: () async throws -> Bool) async throws -> Bool { let t = Date(); while Date().timeIntervalSince(t) < s { if try await f() { return true }; await rest(0.4) }; return false }
+        func bell(_ n: String, _ t: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "chat-\(n).md", t)).firstMatch }
+        let ms = { (Date().timeIntervalSince1970 * 1000).rounded() }; try await post("/test/prefs", ["reminders": [:]]); start(); open("Aroha Ngata"); await rest(1.5)
+        app.buttons["More"].firstMatch.tap(); await rest(); app.buttons["Remind me…"].firstMatch.tap(); await rest(1.2); app.buttons.matching(NSPredicate(format: "label CONTAINS 'Tomorrow morning'")).firstMatch.tap(); let ok = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"].firstMatch; var set = false; for _ in 0..<10 where !set { if ok.exists { ok.tap() }; set = has("Reminder set", 1) }; XCTAssertTrue(set); await rest(1); app.navigationBars.buttons.element(boundBy: 0).tap()
+        let one = try await until { let x = try await there()["Aroha Ngata.md"]; return x?["phone"] as? Bool == true && (x?["at"] as? Double ?? 0) > ms() }; XCTAssertTrue(one, "the computer wasn’t told"); XCTAssertTrue(bell("Aroha Ngata", "Reminder").waitForExistence(timeout: 5))
+        // one from the computer: it's here, and it rings here
+        try await post("/test/prefs", ["reminders": ["Aroha Ngata.md": try await there()["Aroha Ngata.md"] ?? [:], "Dad.md": ["at": ms() + 7_200_000, "set": ms(), "ref": "", "phone": false]]]); XCTAssertTrue(bell("Dad", "Reminder").waitForExistence(timeout: 12), "it didn’t come"); let rings = try await until { try await there()["Dad.md"]?["phone"] as? Bool == true }; XCTAssertTrue(rings, "it doesn’t ring here"); shot("88-both")
+        // done on the computer, and one whose time has come
+        try await post("/test/prefs", ["reminders": ["Dad.md": ["at": ms() - 2000, "set": ms(), "ref": "", "phone": true]]]); XCTAssertTrue(bell("Dad", "get back to this").waitForExistence(timeout: 12)); XCTAssertFalse(bell("Aroha Ngata", "Reminder").exists, "it’s still there"); shot("88-due")
+        open("Dad"); await rest(2); app.navigationBars.buttons.element(boundBy: 0).tap(); let over = try await until { try await there().isEmpty }; XCTAssertTrue(over, "it isn’t done"); await rest(); XCTAssertFalse(bell("Dad", "get back to this").exists); shot("88-done")
+        // taken away here with no connection: it stays away, and the computer hears of it later
+        try await post("/test/prefs", ["reminders": ["Dad.md": ["at": ms() + 7_200_000, "set": ms(), "ref": "", "phone": false]]]); XCTAssertTrue(bell("Dad", "Reminder").waitForExistence(timeout: 12)); await rest(1.5); try await post("/test/set", ["down": true]); open("Dad"); await rest(1.5); app.buttons["More"].firstMatch.tap(); await rest(); app.buttons["Remind me…"].firstMatch.tap(); await rest(1.2)
+        let r = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Remove the reminder'")).firstMatch; for _ in 0..<3 where !inView(r) { app.swipeUp(velocity: .slow); await rest(0.5) }; shot("88-remove"); r.tap(); await rest(1.5); app.navigationBars.buttons.element(boundBy: 0).tap(); await rest(); XCTAssertFalse(bell("Dad", "Reminder").exists)
+        try await post("/test/set", ["down": false]); let gone = try await until(60) { try await there().isEmpty }; XCTAssertTrue(gone, "the computer still has it"); XCTAssertFalse(bell("Dad", "Reminder").exists, "it came back")
     }
     /// A transcript, what a picture shows and what a call was about can be put right here.
     @MainActor func test55Fix() async throws {

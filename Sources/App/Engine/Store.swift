@@ -158,7 +158,7 @@ import WidgetKit
         if Task.isCancelled { throw CancellationError() }
         rev = ok ? j.rev : ""
         last = Date(); UserDefaults.standard.set(last!.timeIntervalSince1970, forKey: "last")
-        if link != .ok { link = .ok; Net.shared.works(); Task { await emojiMap() }; Outbox.shared.pump(); Carrier.shared.pump(); Laters.shared.pump(); Keeper.shared.look(); for f in seenLate { sayRead(f) } }
+        if link != .ok { link = .ok; Net.shared.works(); Task { await emojiMap() }; Outbox.shared.pump(); Carrier.shared.pump(); Laters.shared.pump(); Keeper.shared.look(); Task { await Reminders.shared.follow() }; for f in seenLate { sayRead(f) } }
         return ok
     }
     private func update(_ l: [Entry]) async throws -> Bool {
@@ -201,6 +201,7 @@ import WidgetKit
         for n in files.map(\.name) + lost { if let c = Names.conv(n) { bump(c) } else if let d = Names.draft(n) { bump(d + ".md") } else if let k = Names.talk(n) { bump("claude/" + k) } }
         if prefs { bumpAll() }
         await redraw(all: prefs)
+        if prefs { Task { await Reminders.shared.follow() } }
     }
     func bump(_ f: String) { changed[f, default: 0] += 1 }
     private func bumpAll() { bump("*") }
@@ -264,6 +265,18 @@ struct Place: Hashable { var file: String, at: Int? = nil, q: String? = nil; var
     var grey: Bool { didSet { d.set(grey, forKey: "grey") } }
     func over(_ l: Look) -> Look { var l = l; if !lines.isEmpty { l.lines = lines == "on" }; if lineOpacity >= 0 { l.lineOpacity = lineOpacity }; if gap >= 0 { l.gap = gap }; if !names.isEmpty { l.names = names }; return l }
     var own: Bool { !layout.isEmpty || !theme.isEmpty || !lines.isEmpty || lineOpacity >= 0 || gap >= 0 || !names.isEmpty }
+    /// The other way round: the computers look as this phone does. It follows them again once they do, so nothing jumps.
+    func everywhere() async {
+        var v: [String: JSONValue] = [:]; let s = Store.shared
+        if !layout.isEmpty { v["layout"] = .str(layout == "bubbles" ? "classic" : layout) }; if !theme.isEmpty { v["theme"] = .str(theme) }; if !names.isEmpty { v["nameColors"] = .str(names) }
+        if !lines.isEmpty { v["msgLines"] = .bool(lines == "on") }; if lineOpacity >= 0 { v["msgLineOpacity"] = .num(lineOpacity) }; if gap >= 0 { v["messageGap"] = .num(gap) }
+        if let links1 { v["linkPreviews"] = .bool(links1) }; if let even1 { v["voiceLevel"] = .bool(even1) }; if let tones1 { v["trDetail"] = .bool(tones1) }; if let model1 { v["claudeModel"] = .str(model1) }
+        guard !v.isEmpty else { return }
+        do { try await Net.shared.post("/api/set", ["what": .str("look"), "value": .obj(v)]) } catch { s.say("That didn’t reach your computer: " + error.localizedDescription); return }
+        let want = over(s.theirs), l = layout.isEmpty ? s.theirs.theirs : layout == "bubbles" ? "classic" : layout, th = theme.isEmpty ? s.theirs.theme : theme
+        for _ in 0..<40 { let t = s.theirs; if t.theirs == l, t.theme == th, t.lines == want.lines, t.lineOpacity == want.lineOpacity, t.gap == want.gap, t.names == want.names { asThere(); links1 = nil; even1 = nil; tones1 = nil; model1 = nil; s.say("Your computers look the same now"); return }; try? await Task.sleep(for: .milliseconds(500)) }
+        s.say("Your computer has it. It shows there once Messages is open.")
+    }
     func asThere() { layout = ""; theme = ""; lines = ""; lineOpacity = -1; gap = -1; names = "" }
 
     var lock: Bool { didSet { d.set(lock, forKey: "lock"); Task { await Handout.shared.write() } } }

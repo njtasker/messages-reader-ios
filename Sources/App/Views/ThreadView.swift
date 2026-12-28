@@ -33,13 +33,14 @@ struct ThreadView: View {
                     Button("Remind me…", systemImage: "alarm") { m.sheet = .remind(nil) }
                     if Carrier.can { Button("Screenshots for Claude to add", systemImage: "text.viewfinder") { shooting = true } }
                     Button("Reading mode", systemImage: "book") { m.read(true) }
+                    Button("Save as a PDF or page", systemImage: "doc.richtext") { m.sheet = .page }
                     Menu("Share a copy, with notes", systemImage: "square.and.arrow.up") { Button("The last 30 days") { m.shareCopy(30) }; Button("The last 6 months") { m.shareCopy(182) }; Button("Everything") { m.shareCopy(0) } }
                 } label: { Image(systemName: "ellipsis") }.accessibilityLabel("More")
             }
         }
         .photosPicker(isPresented: $shooting, selection: $shots, maxSelectionCount: 30, matching: .any(of: [.screenshots, .images]))
         .onChange(of: shots) { _, l in guard !l.isEmpty else { return }; shots = []; Task { await Carrier.shared.add(await Outgoing.files(l), place.file) } }
-        .task { await m.start(at: place.at, place.q) }
+        .task { Reminders.shared.opened(place.file); await m.start(at: place.at, place.q) }
         .onChange(of: store.tick(place.file)) { Task { await m.refresh(); if m.atEnd, scene == .active { await store.seen(place.file) } } }
         .onChange(of: Outbox.shared.mine(place.file)) { Task { await m.draw() } }
         .onChange(of: store.list) { Task { await m.refresh() } }
@@ -51,6 +52,7 @@ struct ThreadView: View {
             case .photos: GalleryView(file: place.file) { m.sheet = nil; m.jump($0) }.bar("Photos and videos")
             case .draft: DraftView(m: m)
             case .find: FindView(file: place.file) { m.sheet = nil; m.find($0) }
+            case .page: PageView(file: place.file, first: m.info?.first ?? "")
             case .date: DateView(file: place.file, first: m.info?.first ?? "") { m.sheet = nil; m.toDate($0) }
             case .info(let i): InfoView(i: i)
             case .comment(let i): CommentView(file: place.file, i: i)

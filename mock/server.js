@@ -9,7 +9,7 @@ const F = require('../core/lib/format.js'), { make, iso, pad } = require('./data
 const PORT = +(process.argv[2] || 8799), ROOT = process.argv[3] || fs.mkdtempSync(path.join(os.tmpdir(), 'messages-mock-'));
 make(ROOT);
 const KEY = 'test-key', asks = new Map(), log = [];
-let can = ['small', 'end', 'shots', 'claude']; const got = [];
+let can = ['small', 'end', 'shots', 'claude', 'look', 'remind']; const got = [];
 let send = { imessage: true, sms: true, discord: true, instagram: true }, waiters = [], answer = 'sent', replies = true, off = false;
 const TYPES = { '.md': 'text/markdown; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.gif': 'image/gif', '.mp4': 'video/mp4', '.caf': 'audio/x-caf', '.ogg': 'audio/ogg', '.json': 'application/json' };
 
@@ -106,6 +106,7 @@ const talk = (first) => (q, r) => {
   let body = ''; q.on('data', (d) => { body += d; }); q.on('end', async () => {
     let b = {}; try { b = JSON.parse(body || '{}'); } catch (_) { /* not JSON */ }
     if (p === '/test/set') { if (b.answer) answer = b.answer; if ('replies' in b) replies = b.replies; if (b.can) can = b.can; if ('claude' in b) { claude = b.claude; changed(); } if (b.send) { send = b.send; changed(); } if ('down' in b) { off = b.down; changed(); } return json({ ok: true }); }
+    if (p === '/test/prefs') { if (q.method === 'POST') savePrefs(Object.assign(prefs(), b)); return json(prefs()); }
     if (p === '/test/incoming') { incoming(b.file, b.text); return json({ ok: true }); }
     if (p === '/test/big') { require('./big.js')(ROOT); changed(); return json({ ok: true }); }
     if (p === '/test/page') { r.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return r.end('<title>A page to share</title><h1>A page to share</h1>'); }
@@ -139,6 +140,8 @@ const talk = (first) => (q, r) => {
     }
     if (p === '/api/claude') return json(q.method === 'POST' ? claudeAsk(b) : await claudeHow(u.searchParams, r), b.id && b.id.length < 16 ? 400 : 200);
     if (p === '/api/seen') { const x = prefs(); delete x.unread[b.file]; savePrefs(x); return json({ ok: true }); }
+    if (p === '/api/set' && b.what === 'remind') { const x = prefs(); x.reminders = x.reminders || {}; if (b.value) x.reminders[b.file] = b.value; else delete x.reminders[b.file]; savePrefs(x); return json({ ok: true }); }
+    if (p === '/api/set' && b.what === 'look') { savePrefs(Object.assign(prefs(), b.value)); return json({ ok: true }); }
     if (p === '/api/set') { const x = prefs(), k = b.what === 'reply' ? 'replyMarks' : 'hiddenConvs'; if (b.value) x[k][b.file] = b.value; else delete x[k][b.file]; savePrefs(x); return json({ ok: true }); }
     if (p === '/api/front') return json({ ok: true });
     if (p === '/api/ask') {

@@ -356,6 +356,11 @@ const Core = (function () {
   const draftOf = (c) => { const d = drafts.get(stem(c.file)); return d && d.versions.length ? { d, v: d.versions[d.versions.length - 1] } : null; };
   const held = (c) => { const x = draftOf(c); return x ? (x.v.reacts || []).map((r) => ({ emoji: F.canonEmoji(r.emoji), ref: r.ref, m: Drafts.findRef(c.messages, r.ref, plainRef(c), true) })) : []; };
   /** Where a message is now, by what it's called. */
+  /** Reminders set on any device (remind.js on the PC), for conversations that are here. → [{ f, at, set, ref, phone, n }] */
+  const reminders = () => Object.entries(prefs.reminders || {}).filter(([f, r]) => r && convs.has(f) && +r.at > 0).map(([f, r]) => ({ f, at: +r.at, set: +r.set || 0, ref: String(r.ref || ''), phone: r.phone ? 1 : 0, n: D.nameOf(get(f)) }));
+  /** What a reminder calls the message it's about, and back again. */
+  const refOf = (f, key) => { const i = key ? whereIs(f, key) : -1; return i < 0 ? '' : ref(f, i); };
+  function atRef(f, t) { const c = get(f), m = c && t ? Drafts.findRef(c.messages, t, plainRef(c)) : null; return m ? c.messages.indexOf(m) : -1; }
   const whereIs = (f, key) => { const c = named(f); return c ? c.messages.findIndex((m) => m.key === key) : -1; };
   /** What's written about it that can be put right: what's said in a recording, what a picture shows, what a call was about. */
   function fixes(m) {
@@ -460,6 +465,47 @@ const Core = (function () {
       const who = m.sender === 'System' ? '' : D.who(c, m.sender); out.push((who && who !== s ? who + (m.time ? ' (' + D.time(m.time, m.approx) + ')' : '') + ': ' : '') + t); s = who;
     }
     return is.length === 1 ? D.plain(c, c.messages[is[0]]) : out.join('\n');
+  }
+  /* ------------------------------------------------------------ a conversation as a page of its own, to keep, print or give someone */
+  /** It may be given to someone, so only these go in: names, times, words, pictures, reactions, replies, calls. Never comments, notes,
+   *  summaries, transcripts, descriptions or what an edited message said before; deleted and unsent ones only when asked (gone). */
+  function pageList(f, o) {
+    const c = named(f); if (!c) return [];
+    return c.messages.filter((m) => m.date && !m.scheduled && (!o.from || m.date >= o.from) && (!o.to || m.date <= o.to) && (o.gone || !(m.deleted || m.unsent)) && !c._twinSkip.has(m.uid) && !c._callSkip.has(m.uid));
+  }
+  const pageCount = (f, o) => pageList(f, o).length;
+  /** → { html, n, range, pics: [files], emos: [files] }: a picture is src="pic:N", an emoji of Discord's own the class eN, whose picture goes where the CSS says EMOJI. */
+  function page(f, o) {
+    const c = named(f), list = pageList(f, o), pics = [], emos = [], E = D.esc, day = (d) => new Date(d + 'T12:00').toLocaleDateString('en-NZ', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    const nameOf = (s) => (s === 'Me' ? myName() || 'Me' : D.label(c, s));
+    const run = (r) => {
+      let t = E(r.t);
+      if (r.e && !/^emoji\//.test(r.e)) { let n = emos.indexOf(r.e); if (n < 0) n = emos.push(r.e) - 1; t = '<img class="e e' + n + '" alt="' + E(r.t) + '">'; }
+      if (r.c) t = '<span class="md-code">' + t + '</span>'; if (r.b) t = '<b>' + t + '</b>'; if (r.i) t = '<i>' + t + '</i>'; if (r.u) t = '<u>' + t + '</u>'; if (r.s) t = '<s>' + t + '</s>'; if (r.sp) t = '<span class="md-spoiler">' + t + '</span>'; if (r.m) t = '<span class="mention">' + t + '</span>';
+      return r.a && /^(https?:|mailto:)/i.test(r.a) ? '<a rel="noreferrer" href="' + E(r.a) + '">' + t + '</a>' : t;
+    };
+    const runs = (l) => (l || []).map(run).join(''), blocks = (l) => l.map((b) => (b.k === 'q' ? '<div class="md-quote">' + blocks(b.b) + '</div>' : b.k === 'li' ? '<div style="margin-left:' + (b.d || 0) * 1.3 + 'em">' + E(b.n) + ' ' + runs(b.r) + '</div>' : '<div' + (b.k === 'p' ? '' : ' class="md-' + (b.k === 'code' ? 'pre' : b.k) + '"') + '>' + runs(b.r) + '</div>')).join('');
+    let body = '', d = '', who = null, last = null; const close = () => { if (who !== null) body += '</div>'; who = null; };
+    for (const m of list) {
+      if (m.date !== d) { close(); d = m.date; body += '<h2>' + E(day(d)) + '</h2>'; }
+      const at = m.time ? '<span class="t">' + E(D.time(m.time, m.approx)) + '</span>' : '';
+      if (m.sender === 'System') { close(); const x = D.call(m), s = system(c, m); body += '<div class="call">' + (x ? '📞 ' + E(s.t) + (x.by && !x.missed ? ' · ' + E(nameOf(x.by)) : '') : E(m.text)) + ' ' + at + '</div>'; continue; }
+      if (who !== m.sender || (last && gap(last, m) > 20)) { close(); who = m.sender; body += '<div class="g' + (who === 'Me' ? ' me' : '') + '"><div class="who">' + E(nameOf(who)) + at + '</div>'; }
+      last = m; body += '<div class="m' + (m.deleted || m.unsent ? ' gone' : '') + '">';
+      const to = m.replyTo != null ? c.byUid.get(m.replyTo) : null; if (to && (o.gone || !(to.deleted || to.unsent))) body += '<div class="re">' + E(nameOf(to.sender)) + ': ' + runs(line(D.emoji(E(quote(c, to))))) + '</div>';
+      for (const a of m.attachments) {
+        const k = D.kindOf(a); if (a.kind === 'link') continue;
+        if (o.pics && a.file && k === 'image') { body += '<img class="p" alt="" src="pic:' + (pics.push(a.file) - 1) + '">'; continue; }
+        const len = /\b\d+:\d\d\b/.exec(a.desc || ''); body += '<div class="a">[' + E(a.kind || 'attachment') + (len && /voice|audio/.test(a.kind) ? ', ' + len[0] : '') + ']</div>';
+      }
+      if (m.text) body += '<div class="x' + (jumbo(m.text) ? ' big' : '') + '">' + blocks(blocksOf(D.rich(c, m.text, D.platOf(c, m)))) + '</div>';
+      if (m.reactions.length) body += '<div class="r">' + m.reactions.map((r) => runs(line(D.emoji(E(r.emoji)))) + ' ' + E(nameOf(r.by))).join(' · ') + '</div>';
+      const s = [m.unsent ? 'Unsent' : m.deleted ? 'Deleted' : '', m.edited ? 'Edited' : '', m.failed ? 'Not delivered' : ''].filter(Boolean).join(' · '); if (s) body += '<div class="s">' + s + '</div>';
+      body += '</div>';
+    }
+    close();
+    const a = list[0], z = list[list.length - 1], range = a ? dateLong(a.date) + (a.date === z.date ? '' : ' to ' + dateLong(z.date)) : '', name = D.nameOf(c), now = new Date();
+    return { n: list.length, range, name, pics, emos, html: '<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; style-src \'unsafe-inline\'"><title>' + E(name) + '</title><style>' + PAGE_CSS + '/*EMOJI*/</style></head><body><main><h1>' + E(name) + '</h1><p class="range">' + E(range) + ' · ' + list.length.toLocaleString('en-NZ') + ' message' + (list.length === 1 ? '' : 's') + '</p>' + body + '<footer>Saved from Messages on ' + E(dateLong(now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0'))) + '</footer></main></body></html>\n' };
   }
   /** Your own notes about people. */
   function inNotes(w, cs) {
@@ -739,7 +785,7 @@ const Core = (function () {
   }
   const people = () => S.convs.filter((c) => c.messages.length && !hidden(c)).sort(newest).map((c) => ({ f: c.file, n: D.nameOf(c), a: avatarOf(c), w: way(c) ? 1 : 0, k: [c.meta.nickname, c.meta.first_name, c.meta.surname].filter(Boolean).join(' ') }));
 
-  const api = { loadTalk, dropTalk, talk, latest, thereIs, setPrefs, setLayout, look, load, drop, loadDraft, dropDraft, ready, setSend, setRead, setEmoji, list, draftList, seen, tidyRead, replyMenu, mark, hide, open, newAt, rows, shown, onDate, dayAt, days, info, custom, spell, spellDraft, emojis, oneEmoji, review, settle, pending, search, find, filters, copy, details, pics, links, files, media, activity, draft, excerpt, escapeMd, ref, widget, people, past, comments, bring, everyone, browse, whereIs };
+  const api = { reminders, refOf, atRef, page, pageCount, loadTalk, dropTalk, talk, latest, thereIs, setPrefs, setLayout, look, load, drop, loadDraft, dropDraft, ready, setSend, setRead, setEmoji, list, draftList, seen, tidyRead, replyMenu, mark, hide, open, newAt, rows, shown, onDate, dayAt, days, info, custom, spell, spellDraft, emojis, oneEmoji, review, settle, pending, search, find, filters, copy, details, pics, links, files, media, activity, draft, excerpt, escapeMd, ref, widget, people, past, comments, bring, everyone, browse, whereIs };
   /** The one way in for Swift: a name and its arguments as JSON. → JSON */
   function call(name, args) { const r = api[name].apply(null, args ? JSON.parse(args) : []); return r === undefined ? 'null' : JSON.stringify(r); }
   return Object.assign({ call, blocksOf }, api);

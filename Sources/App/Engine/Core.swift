@@ -19,7 +19,7 @@ final class Core: @unchecked Sendable {
         queue.async { [self] in
             ctx = JSContext()
             ctx.exceptionHandler = { [weak self] _, e in self?.problem = e.map { "\($0) line \($0.objectForKeyedSubscript("line") ?? .init())" } ?? "?"; print("core.js:", self?.problem ?? ""); Trouble.shared.note("core.js: " + String((self?.problem ?? "").prefix(200))) }
-            for f in ["shim", "lib/format", "lib/richtext", "lib/markup", "lib/drafts", "lib/talk", "lib/draw", "shim2", "lib/online", "core"] {
+            for f in ["shim", "lib/format", "lib/richtext", "lib/markup", "lib/drafts", "lib/talk", "lib/savepage", "lib/draw", "shim2", "lib/online", "core"] {
                 let u = Bundle.main.bundleURL.appendingPathComponent("core/\(f).js")
                 guard let s = try? String(contentsOf: u, encoding: .utf8) else { problem = "\(f).js is missing"; continue }
                 ctx.evaluateScript(s, withSourceURL: u)

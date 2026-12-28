@@ -44,6 +44,7 @@ struct SettingsView: View {
 /// How conversations look: as on the computer, unless something else is chosen here. What it comes to is at the top.
 struct LookView: View {
     @Bindable private var prefs = Prefs.shared
+    @State private var sharing = false
     private let store = Store.shared
     private var there: Look { store.theirs }
     var body: some View {
@@ -61,7 +62,7 @@ struct LookView: View {
                 if store.look.lines { amount("How strong", store.look.lineOpacity, 1...40, 1, prefs.lineOpacity >= 0, { "\(Int($0))%" }) { prefs.lineOpacity = $0 } back: { prefs.lineOpacity = -1 } }
                 amount("Space between messages", store.look.gap, 0...200, 5, prefs.gap >= 0, { "\(Int($0))%" }) { prefs.gap = $0 } back: { prefs.gap = -1 }
             } footer: { Text("What’s in grey is as on the computer, and changes with it.") }
-            if prefs.own { Section { Button("Everything as on the computer") { withAnimation { prefs.asThere() } } } }
+            if prefs.own { Section { Button("Everything as on the computer") { withAnimation { prefs.asThere() } }; if Net.shared.can.contains("look") { Button("Use this on my computers too") { Task { sharing = true; await prefs.everywhere(); sharing = false } }.disabled(sharing).accessibilityIdentifier("everywhere") } } }
         }.contentMargins(.top, 6, for: .scrollContent).navigationTitle("How conversations look").navigationBarTitleDisplayMode(.inline)
     }
     /// What it comes to is what's shown: grey while it follows the computer.

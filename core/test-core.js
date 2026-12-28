@@ -2,7 +2,7 @@
 /* node core/test-core.js : the core on made-up conversations, loaded the way the app does it. (A folder as its argument: only reads it, and prints only counts.) */
 const fs = require('fs'), path = require('path'), vm = require('vm'), os = require('os');
 const here = __dirname, ctx = vm.createContext({ console });
-for (const f of ['shim.js', 'lib/format.js', 'lib/richtext.js', 'lib/markup.js', 'lib/drafts.js', 'lib/talk.js', 'lib/draw.js', 'shim2.js', 'lib/online.js', 'core.js']) vm.runInContext(fs.readFileSync(path.join(here, f), 'utf8'), ctx, { filename: f });
+for (const f of ['shim.js', 'lib/format.js', 'lib/richtext.js', 'lib/markup.js', 'lib/drafts.js', 'lib/talk.js', 'lib/savepage.js', 'lib/draw.js', 'shim2.js', 'lib/online.js', 'core.js']) vm.runInContext(fs.readFileSync(path.join(here, f), 'utf8'), ctx, { filename: f });
 vm.runInContext('this.Core = Core', ctx);
 const call = (n, ...a) => JSON.parse(ctx.Core.call(n, JSON.stringify(a)));
 let root = process.argv[2]; const real = !!root;
@@ -60,6 +60,20 @@ if (!real) {
   ok('everywhere too', call('search', 'next taupo').hits.length === 1 && call('search', 'fischer lena').people.length === 1);
   const raw = fs.readFileSync(path.join(data, 'Conversations', 'Maya Lindqvist.md'), 'utf8'), ex = call('excerpt', raw, 14), all = (t) => (t.match(/^\*\*[^*\n]+\*\*/gm) || []).length;
   ok('a copy of the last days', ex.startsWith('---') && ex.includes('## Notes: My thoughts') && ex.includes('Only the messages from') && all(ex) >= 60 && all(ex) < 200 && raw.endsWith(ex.slice(-400).replace(/\r/g, '')) && call('excerpt', raw, 0).length > ex.length * 3 && call('excerpt', fs.readFileSync(path.join(data, 'Conversations', 'Dad.md'), 'utf8'), 14).startsWith('---'));
+  { // a page to keep or give someone: everything that's said, and nothing that was only for you
+    let bytes = 0, most = 0; const F = vm.runInContext('F', ctx), unent = (t) => t.replace(/&(amp|lt|gt|quot|#39);/g, (_, e) => ({ amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" })[e]);
+    for (const f of files) {
+      const c = F.parse(fs.readFileSync(path.join(data, 'Conversations', f), 'utf8'), f), t0 = Date.now(), p = call('page', f, { from: '', to: '', gone: false, pics: true }), all = call('page', f, { from: '', to: '', gone: true, pics: false }); most = Math.max(most, Date.now() - t0); bytes += p.html.length;
+      const words = (h) => unent(h.replace(/<style>[\s\S]*?<\/style>/, '').replace(/<[^>]+>/g, '')).replace(/\s+/g, ' '), W = words(p.html), mine = [];
+      for (const m of c.messages) { for (const k of m.comments || []) mine.push(k.text); if (m.note) mine.push(m.note); if (m.summary) mine.push(m.summary.text); for (const a of m.attachments) for (const k of ['transcript', 'description']) if (a[k] && a[k].text) mine.push(a[k].text); for (const h of m.history || []) mine.push(h.text); }
+      for (const n of c.notes || []) for (const e of n.entries) mine.push(e.text);
+      const said = ' ' + c.messages.map((m) => m.text || '').join(' ').replace(/\s+/g, ' '), leaks = mine.map((t) => String(t || '').replace(/\s+/g, ' ').trim()).filter((t) => t.length > 11 && !said.includes(t) && W.includes(t.slice(0, 60)));
+      ok('page of ' + f + ': nothing that’s only yours', !leaks.length && !/undefined|\[object|NaN/.test(W)); ok('its tags match', ['div', 'span', 'b', 'i', 'a', 'main'].every((k) => (p.html.match(new RegExp('<' + k + '[ >]', 'g')) || []).length === (p.html.match(new RegExp('</' + k + '>', 'g')) || []).length) && !/<(script|button|iframe)/.test(p.html));
+      ok('as many as it says', p.n === call('pageCount', f, { from: '', to: '', gone: false }) && all.n >= p.n && (p.html.match(/src="pic:/g) || []).length === p.pics.length && !all.pics.length && p.emos.length === new Set(p.emos).size);
+    }
+    const f = 'Maya Lindqvist.md', c = F.parse(fs.readFileSync(path.join(data, 'Conversations', f), 'utf8'), f), d = c.messages[c.messages.length - 1].date, one = call('page', f, { from: d, to: d, gone: false, pics: true }); ok('one day', one.n > 0 && one.n < 60 && (one.html.match(/<h2>/g) || []).length === 1 && !/ to /.test(one.range)); ok('no days', call('page', f, { from: '2030-01-01', to: '', gone: false }).n === 0);
+    console.log('  pages: ' + Math.round(bytes / 1024) + ' KB, the slowest ' + most + ' ms');
+  }
   { // what was asked Claude, and the answers
     const f = 'Maya Lindqvist.md', T = (t) => (ctx.Core.loadTalk(f, t), call('talk', f, null)), head = '---\nformat: messages-claude/1\nconversation: Maya Lindqvist\n---\n\n# Asked Claude about Maya Lindqvist\n\n*None of it was sent.*\n\n';
     let x = T(head + '## Sam · 2026-12-01 19:12\n> Maya, 2026-12-01 18:00: are you\n> coming?\n\nHow do I say yes?\n\n## Claude · 2026-12-01 19:13\nKeeping it **easy**:\n\n```draft\n> hey!! *yes*\n>\n> i’m in\n\nReply to: 2026-12-01 18:00 · Maya · "are you…"\n> what time?\n```\nCheck the day.\n\n```note\nShe works Saturdays.\n```\n').l;

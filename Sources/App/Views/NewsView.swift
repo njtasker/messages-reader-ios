@@ -18,7 +18,10 @@ enum News {
     ]
     static let all: [(v: String, l: [One])] = [
         ("1.4", [One(icon: "sparkles", t: "Ask Claude", d: "About anyone, or for help with a reply. It runs on your computer with your notes and what’s been said, and drafts are one tap from the message box."),
-                 One(icon: "square.and.arrow.up", t: "Share something for later", d: "From Safari and other apps: choose For later, and it’s with the things to bring up. Siri can do it too.")]),
+                 One(icon: "square.and.arrow.up", t: "Share something for later", d: "From Safari and other apps: choose For later, and it’s with the things to bring up. Siri can do it too."),
+                 One(icon: "bell", t: "Reminders everywhere", d: "One set here is on your computers too, and the other way round. Writing to them, from anywhere, takes it away."),
+                 One(icon: "doc.richtext", t: "Save as a PDF or page", d: "Any days of a conversation, with its pictures, to keep or print. Your own notes and comments are never in it."),
+                 One(icon: "laptopcomputer.and.iphone", t: "One look everywhere", d: "How conversations look here can now go to your computers too: in Settings, under How conversations look.")]),
         ("1.3", [One(icon: "moon.stars", t: "Night for them?", d: "Before you send, you can choose to be reminded in their morning instead. What you wrote stays in the box.")]),
         ("1.2", [One(icon: "globe", t: "Their time beside their name", d: "For someone in another time zone. Choose where they are in their details, under About."),
                  One(icon: "textformat", t: "Bold, italic and spoilers", d: "The Aa in the message box, on Discord and Instagram."),
