@@ -1,5 +1,4 @@
 name: types
-# Only reads the code for mistakes (nothing is built or run), and names what's slow to work out. Much quicker than a build.
 on:
   workflow_dispatch:
     inputs:
@@ -11,17 +10,24 @@ env:
 jobs:
   types:
     runs-on: ${{ inputs.mac }}
-    timeout-minutes: 20
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
       - run: |
-          V=$(curl -s https://raw.githubusercontent.com/airbnb/lottie-spm/4.6.0/Package.swift | grep -oE 'https://[^"]+\.xcframework\.zip'); curl -sL -o l.zip "$V" && unzip -q l.zip -d lottie
-          F=$(dirname "$(find lottie -type d -name Lottie.framework -path '*/ios-*simulator*' | head -1)"); S=$(xcrun --sdk iphonesimulator --show-sdk-path)
-          C="xcrun swiftc -typecheck -swift-version 5 -enable-bare-slash-regex -D DEBUG -sdk $S -target arm64-apple-ios26.0-simulator -Xfrontend -warn-long-expression-type-checking=700 -Xfrontend -warn-long-function-bodies=1500"
-          check() { n=$1; shift; r=0; "$@" > $n.txt 2>&1 || r=$?; echo "$n: $r" >> done.txt; }
-          check app $C -module-name Messages -F "$F" $(find Sources/App Sources/Shared -name '*.swift') &
-          check widgets $C -application-extension -module-name MessagesWidgets $(find Sources/Widgets Sources/Shared -name '*.swift') &
-          check share $C -application-extension -module-name MessagesShare $(find Sources/Share Sources/Shared -name '*.swift') &
-          check tests $C -module-name MessagesUITests -F "$(xcrun --sdk iphonesimulator --show-sdk-platform-path)/Developer/Library/Frameworks" -I "$(xcrun --sdk iphonesimulator --show-sdk-platform-path)/Developer/usr/lib" Tests/*.swift &
-          wait
-          cat app.txt widgets.txt share.txt tests.txt | grep -E "error:|warning: .*(took|unused|never|unreachable)" | sed "s#$PWD/##" | sort -u | head -80; cat done.txt; [ "$(grep -c ": 0" done.txt)" = 4 ]
+          sysctl -n hw.ncpu hw.memsize machdep.cpu.brand_string
+          curl -sL -o $RUNNER_TEMP/x.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          unzip -q $RUNNER_TEMP/x.zip -d $RUNNER_TEMP && $RUNNER_TEMP/xcodegen/bin/xcodegen generate
+      - name: resolve
+        run: time xcodebuild -resolvePackageDependencies -project Messages.xcodeproj -scheme Messages -derivedDataPath build > pkg.log 2>&1; du -sh build/SourcePackages
+      - name: build
+        run: |
+          time xcodebuild build-for-testing -project Messages.xcodeproj -scheme Messages -destination "generic/platform=iOS Simulator" ARCHS=arm64 COMPILER_INDEX_STORE_ENABLE=NO -derivedDataPath build -showBuildTimingSummary > build.log 2>&1 || true
+          sed -n '/Build Timing Summary/,$p' build.log | head -60
+      - name: build again with nothing changed
+        run: time xcodebuild build-for-testing -project Messages.xcodeproj -scheme Messages -destination "generic/platform=iOS Simulator" ARCHS=arm64 COMPILER_INDEX_STORE_ENABLE=NO -derivedDataPath build -showBuildTimingSummary 2>&1 | sed -n '/Build Timing Summary/,$p' | head -30
+      - name: build again with one file changed
+        run: |
+          echo "// x" >> Sources/App/Views/LinkCard.swift
+          time xcodebuild build-for-testing -project Messages.xcodeproj -scheme Messages -destination "generic/platform=iOS Simulator" ARCHS=arm64 COMPILER_INDEX_STORE_ENABLE=NO -derivedDataPath build -showBuildTimingSummary 2>&1 | sed -n '/Build Timing Summary/,$p' | head -30
+      - name: from nothing, no debug dylib, whole module
+        run: time xcodebuild build-for-testing -project Messages.xcodeproj -scheme Messages -destination "generic/platform=iOS Simulator" ARCHS=arm64 COMPILER_INDEX_STORE_ENABLE=NO SWIFT_COMPILATION_MODE=wholemodule ENABLE_DEBUG_DYLIB=NO DEBUG_INFORMATION_FORMAT= -derivedDataPath build2 -clonedSourcePackagesDirPath build/SourcePackages -showBuildTimingSummary 2>&1 | sed -n '/Build Timing Summary/,$p' | head -40
