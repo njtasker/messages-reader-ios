@@ -7,14 +7,18 @@ import SwiftUI
     /// t: its words as they're read, raw: as they were written. st: why it wasn't sent ("held", "missed", "failed", "unsure"; "" while it waits). th: the time there.
     struct One: Codable, Hashable, Identifiable {
         var id = "", f = "", app = "", l = "", t = "", raw = "", md = 0, at = 0.0, hold = 0, st = "", why = "", th = "", ref = "", reply: Point? = nil
+        /// A draft: which version, how much of it has gone of how much, how many messages are left, and all of it as the computer has it.
+        var draft = 0, gone = 0, of = 0, n = 1, steps: JSONValue? = nil
+        var late: Bool { st.isEmpty && Date() > date }
         var date: Date { Date(timeIntervalSince1970: at / 1000) }
         /// What's said about it.
         @MainActor var said: String {
+            let some = gone > 0 && !st.isEmpty ? "\(gone) of \(of) went. " : ""
             switch st {
             case "held": return "Not sent: they wrote first"
-            case "unsure": return "It may have gone: check first"
+            case "unsure": return some + (some.isEmpty ? "It" : "The next") + " may have gone: check first"
             case "": return Date() > date.addingTimeInterval(90) ? "Trying to send it…" : Date() > date ? "Being sent…" : Reminders.when(date).capitalizedFirst + (th.isEmpty ? "" : " (\(th) there)") + " by \(l)"
-            default: return "Not sent. " + why
+            default: return some + "Not sent. " + why
             }
         }
     }
@@ -38,6 +42,7 @@ import SwiftUI
     func set(_ x: One, instead: String = "") async -> Bool {
         let key = [x.f, x.app, x.raw, instead].joined(separator: "\n"), id = tried[key] ?? Outbox.newID(); tried[key] = id
         var body: [String: JSONValue] = ["what": .str("later"), "id": .str(id), "value": .obj(["file": .str(x.f), "app": .str(x.app), "text": .str(x.raw), "md": .bool(x.md == 1), "at": .num(x.at.rounded()), "hold": .bool(x.hold == 1), "ref": .str(x.ref), "reply": x.reply.map { .of($0) } ?? .null])]
+        if let s = x.steps, case .obj(var v)? = body["value"] { v["steps"] = s; v["draft"] = .num(Double(x.draft)); v["gone"] = .num(Double(x.gone)); body["value"] = .obj(v) }
         if !instead.isEmpty { body["instead"] = .str(instead) }
         guard await tell(body) else { return false }
         tried[key] = nil; if !instead.isEmpty { mine[instead] = nil; gone[instead] = Date() }
@@ -61,8 +66,8 @@ extension String { var capitalizedFirst: String { prefix(1).uppercased() + dropF
 struct GoodTime: Identifiable {
     var t: String, i: String, d: Date, soon = 0.0, short = ""
     var id: String { t }; var when: Date { soon > 0 ? Date().addingTimeInterval(soon) : d }; var said: String { short + d.formatted(date: .omitted, time: .shortened) }
-    /// morning: nine o'clock where they are, if that's somewhere else.
-    static func all(morning: Date?) -> [GoodTime] {
+    /// morning: nine o'clock where they are, if that's somewhere else. around: when they usually write.
+    static func all(morning: Date?, around: Date? = nil) -> [GoodTime] {
         let c = Calendar.current, now = Date(), hour = c.component(.hour, from: now), day = c.component(.weekday, from: now)
         func at(_ days: Int, _ h: Int) -> Date { c.date(bySettingHour: h, minute: 0, second: 0, of: c.date(byAdding: .day, value: days, to: now) ?? now) ?? now }
         var l = [GoodTime(t: "In an hour", i: "clock", d: now.addingTimeInterval(3600), soon: 3600)]
@@ -70,6 +75,7 @@ struct GoodTime: Identifiable {
         if hour < 18 { l.append(GoodTime(t: "This evening", i: "moon", d: at(0, 19))) }
         l.append(GoodTime(t: "Tomorrow morning", i: "sunrise", d: at(1, 9))); l.append(GoodTime(t: "Tomorrow evening", i: "moon.stars", d: at(1, 19)))
         if let morning { l.append(GoodTime(t: "In their morning", i: "globe", d: morning, short: c.isDateInToday(morning) ? "" : "Tomorrow, ")) }
+        if let around { l.append(GoodTime(t: "When they usually write", i: "bubble.left", d: around, short: c.isDateInToday(around) ? "" : "Tomorrow, ")) }
         if day != 6, day != 7 { let s = at(7 - day, 10); l.append(GoodTime(t: "On Saturday", i: "calendar", d: s, short: s.formatted(.dateTime.day().month(.abbreviated)) + ", ")) }
         return l
     }
@@ -82,30 +88,36 @@ struct WhenView: View {
     let done: (Date, Bool) -> Void
     @State private var d = Date().addingTimeInterval(3 * 3600)
     @State private var morning: Date? = nil
+    @State private var around: Date? = nil
     @AppStorage("timedHold") private var hold = true
     var body: some View {
         List {
             if let moving { Section { Text(moving.t).lineLimit(3).foregroundStyle(Theme.dim) } }
-            Section { ForEach(GoodTime.all(morning: morning)) { x in Button { done(x.when, hold && !group) } label: { HStack(spacing: 14) { Image(systemName: x.i).foregroundStyle(Theme.accent).frame(width: 26); Text(x.t).foregroundStyle(Theme.text); Spacer(); Text(x.said).font(.subheadline).foregroundStyle(Theme.dim) }.contentShape(.rect) } } }
+            Section { ForEach(GoodTime.all(morning: morning, around: around)) { x in Button { done(x.when, hold && !group) } label: { HStack(spacing: 14) { Image(systemName: x.i).foregroundStyle(Theme.accent).frame(width: 26); Text(x.t).foregroundStyle(Theme.text); Spacer(); Text(x.said).font(.subheadline).foregroundStyle(Theme.dim) }.contentShape(.rect) } } }
             Section { DatePicker("Another time", selection: $d, in: Date()...); Button("Send it then") { done(d, hold && !group) }.accessibilityIdentifier("when-then") }
             if !group { Section { Toggle("Not if \(name) writes first", isOn: $hold).tint(Theme.toggle) } footer: { Text("Then it waits here, and you decide.") } }
-        }.bar("Send it later").presentationDetents([.large]).task { let t: There? = await Core.shared.ask("thereIs", .str(file)); morning = t?.morning; if let moving, moving.date > Date() { d = moving.date } }
+        }.bar("Send it later").presentationDetents([.large]).task { let t: There? = await Core.shared.ask("thereIs", .str(file)); morning = t?.morning; if let a: Double = await Core.shared.ask("around", .str(file)), a > 0 { around = Date(timeIntervalSince1970: a / 1000) }; if let moving, moving.date > Date() { d = moving.date } }
     }
 }
 
 /// One that waits, above the message box.
 struct TimedRow: View {
-    let x: Timed.One, act: (String) -> Void
+    let x: Timed.One
+    /// (in the draft's own screen: which version it is, if it isn't the one shown)
+    var title = "", inDraft = false
+    let act: (String) -> Void
     var body: some View {
         Menu {
-            Button(x.st == "unsure" ? "Send again" : "Send now", systemImage: "paperplane") { act("now") }
-            Button("Another time", systemImage: "clock") { act("when") }
-            Button("Edit", systemImage: "pencil") { act("edit") }
+            if !x.late {
+                Button(x.st == "unsure" ? "Send again" : "Send now", systemImage: "paperplane") { act("now") }
+                Button("Another time", systemImage: "clock") { act("when") }
+                if !inDraft { Button(x.steps == nil ? "Edit" : "Open the draft", systemImage: x.steps == nil ? "pencil" : "square.and.pencil") { act("edit") } }
+            }
             Button(x.st.isEmpty ? "Call it off" : "Remove", systemImage: "xmark", role: .destructive) { act("off") }
         } label: {
             HStack(spacing: 10) {
                 Image(systemName: x.st.isEmpty ? "clock" : x.st == "held" ? "hand.raised" : "exclamationmark.circle.fill").foregroundStyle(x.st.isEmpty || x.st == "held" ? Theme.accent : Theme.red)
-                VStack(alignment: .leading, spacing: 1) { Text(x.t).font(.subheadline).foregroundStyle(Theme.text).lineLimit(1); TimelineView(.periodic(from: .now, by: 20)) { _ in Text(x.said).font(.caption).foregroundStyle(x.st.isEmpty || x.st == "held" ? Theme.dim : Theme.red).lineLimit(2).multilineTextAlignment(.leading) } }
+                VStack(alignment: .leading, spacing: 1) { Text(!title.isEmpty ? title : x.n > 1 ? "\(x.n) messages: \(x.t)" : x.t).font(.subheadline).foregroundStyle(Theme.text).lineLimit(1); TimelineView(.periodic(from: .now, by: 20)) { _ in Text(x.said).font(.caption).foregroundStyle(x.st.isEmpty || x.st == "held" ? Theme.dim : Theme.red).lineLimit(2).multilineTextAlignment(.leading) } }
                 Spacer(minLength: 0); Image(systemName: "ellipsis").foregroundStyle(Theme.dim)
             }.padding(.horizontal, 15).padding(.vertical, 9).frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
         }.menuOrder(.fixed).buttonStyle(.plain).glassEffect(.regular.interactive(), in: .rect(cornerRadius: 20, style: .continuous)).accessibilityIdentifier("timed")

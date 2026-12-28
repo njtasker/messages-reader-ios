@@ -60,6 +60,7 @@ struct ThreadView: View {
             case .emoji(let i): EmojiSheet(file: place.file, i: i) { e in m.sheet = nil; Task { await m.react(i, e) } }
             case .remind(let i): RemindView(file: place.file, name: m.info?.n ?? "", key: i?.key ?? "", words: i?.words ?? "")
             case .when(let x): WhenView(file: place.file, name: m.info?.short ?? "", group: m.info?.g == 1, moving: x) { d, h in if let x { m.moved(x, d, h) } else { m.sheet = nil; Task { await m.send(at: d, hold: h) } } }
+            case .whenDraft(let x): WhenView(file: place.file, name: m.info?.short ?? "", group: m.info?.g == 1) { d, h in Task { await m.sendDraft(x, at: d, hold: h) } }
             case .words(let t): WordsView(text: t)
             case .file(let u): ShareSheet(items: [u]).presentationDetents([.medium, .large])
             case .bring: BringView(file: place.file, name: m.info?.short ?? "", write: { t in m.sheet = nil; let was = Outbox.shared[place.file].t; Outbox.shared[place.file].t = was.blank ? t : was + "\n" + t; NotificationCenter.default.post(name: .write, object: place.file) }, jump: { m.sheet = nil; m.jump($0) }) { a in m.sheet = nil; Task { if let i: Info = await Core.shared.ask("info", .str(place.file), .num(Double(a.i))) { m.reply(i) } } }
@@ -183,7 +184,7 @@ struct Composer: View {
     var body: some View {
         VStack(spacing: 8) {
             ForEach(Timed.shared.of(m.file).suffix(3)) { x in TimedRow(x: x) { m.timed(x, $0) } }
-            if let d = m.info?.draft, !box.draftWent(m.file, d.n) { Button { m.sheet = .draft } label: { HStack(spacing: 7) { Image(systemName: "square.and.pencil").foregroundStyle(Theme.accent); Line(runs: d.t, size: 15, lead: Text("Draft").fontWeight(.semibold).foregroundStyle(Theme.accent)).lineLimit(1); Spacer(minLength: 0) }.padding(.horizontal, 15).padding(.vertical, 10).contentShape(.capsule) }.buttonStyle(.plain).glassEffect(.regular.interactive(), in: .capsule).accessibilityIdentifier("draft") }
+            if let d = m.info?.draft, !box.draftWent(m.file, d.n), !Timed.shared.of(m.file).contains(where: { $0.draft == d.n && $0.st.isEmpty }) { Button { m.sheet = .draft } label: { HStack(spacing: 7) { Image(systemName: "square.and.pencil").foregroundStyle(Theme.accent); Line(runs: d.t, size: 15, lead: Text("Draft").fontWeight(.semibold).foregroundStyle(Theme.accent)).lineLimit(1); Spacer(minLength: 0) }.padding(.horizontal, 15).padding(.vertical, 10).contentShape(.capsule) }.buttonStyle(.plain).glassEffect(.regular.interactive(), in: .capsule).accessibilityIdentifier("draft") }
             if let i = m.info {
                 if i.way.isEmpty, !i.apple.isEmpty, AppleWindow.can { Button { m.sheet = .apple([]) } label: { Label("Write in Apple’s message window", systemImage: "message").font(.subheadline.weight(.semibold)).padding(.vertical, 13).frame(maxWidth: .infinity) }.buttonStyle(.plain).foregroundStyle(Theme.accent).glassEffect(.regular.interactive(), in: .capsule).accessibilityIdentifier("apple") } else if i.way.isEmpty { Text(i.no).font(.footnote).foregroundStyle(Theme.dim).multilineTextAlignment(.center).padding(12).frame(maxWidth: .infinity).glassEffect(.regular, in: .rect(cornerRadius: 20)) } else { writer }
             }

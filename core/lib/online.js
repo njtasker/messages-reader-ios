@@ -208,11 +208,11 @@ function inQuiet(d) {
 /** Every minute, and every 15 from the host in the tray: the rings, and a Windows notification when someone's (nearly) overdue. */
 function onlineTick() {
   if (S.loading) return;
-  if (typeof remindTick === 'function') remindTick();   // remind.js
+  if (typeof remindTick === 'function') { remindTick(); laterTick(); }   // remind.js, later.js
   if (!document.hidden) renderTheirTime();
   const list = S.convs.filter(isOnlineOnly);
   const sig = list.map((c) => { const s = replyState(c); return c.file + s.kind + Math.round(Math.min(1.02, s.ratio) * 60) + onlDur(Math.abs(s.limit * 3600000 * (1 - s.ratio))) + replySnoozed(c); }).join('|');
-  if (sig !== ONL.sig && !document.hidden && !S.sbQuery.trim()) renderSidebar();
+  if (sig !== ONL.sig && !document.hidden && !S.sbQuery.trim() && !sbFiltered()) renderSidebar();
   ONL.sig = sig;
   if (S.settings.nudges === false || inQuiet(new Date()) || (document.hasFocus() && (!askPhones().any || linkHere())) || linkPeerFront()) return;
   const tell = (title, text, c) => { H.notify(title, text, c.file); askNews(c, title, text, 'remind'); };   // your phone too (ask.js)
@@ -310,7 +310,7 @@ function onlinePause(conv, texts, apps, reacts, o) {
   if (!isOnlineOnly(conv) || (!texts.length && !reacts.length && !pics.length)) return Promise.resolve(true);
   const sig = conv.file + '\n' + reacts.map((r) => r.emoji + r.m.uid + '\n').join('') + texts.join('\n\n') + pics.map((p) => '\n' + p.path).join('');
   if (!o.quick && ONL.okd && ONL.okd.sig === sig && Date.now() - ONL.okd.at < 10 * 60000) return Promise.resolve(true);   // read already (it failed, and you're trying again)
-  const n = convShort(conv), only = !texts.length && !pics.length, go = only ? 'React' : 'Send';
+  const n = convShort(conv), only = !texts.length && !pics.length, go = o.go || (only ? 'React' : 'Send');
   const flags = (texts.length ? onlFlags(texts) : []).concat(onlRxFlags(reacts.map((r) => ({ emoji: r.emoji, text: plainTextOf(conv, r.m), theirs: r.m.sender !== 'Me' })), only, only && onlAsked(conv)));
   let left = onlWait(texts, conv.meta);
   const prevEmo = Emoji.use(Emoji.styleForAll(apps || [F.defaultService(conv.meta)], conv));   // as they'll see it

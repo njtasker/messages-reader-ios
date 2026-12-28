@@ -403,6 +403,8 @@ const Core = (function () {
   function oneEmoji(t) { let l; try { l = [...new Intl.Segmenter().segment(t)].map((x) => x.segment); } catch (_) { l = Array.from(t); } const g = l.find((x) => /\p{Extended_Pictographic}|\p{RI}\p{RI}|\u20e3/u.test(x)); return g ? F.canonEmoji(g) : ''; }
 
   /* ------------------------------------------------------------ before sending */
+  /** When to send something later: when they usually write, the next time it's that (ms), or 0. */
+  function around(f) { const c = named(f), h = c && !D.isGroup(c) ? LookBack.usual(c.messages, D.today(), (m) => copied(c, m)) : null; return h == null ? 0 : LookBack.nextHour(h, Date.now()); }
   function thereIs(f) { const c = named(f); return c ? there(c) : null; }
   function review(f, texts, w, reacts, md, pics) {
     const c = get(f); if (!c) return null;
@@ -709,25 +711,14 @@ const Core = (function () {
   /* ------------------------------------------------------------ looking back, over every conversation */
   /** This day in earlier years: who you talked to, the most that was said in one message, and the pictures. */
   function past() {
-    const day = D.today(), years = new Map(), y0 = +day.slice(0, 4);
-    for (const c of S.convs) {
-      if ((prefs.hiddenConvs || {})[c.file] && prefs.hiddenConvs[c.file].mode === 'manual') continue;
-      const days = new Map();
-      c.messages.forEach((m, i) => { if (m.date && m.date.slice(4) === day.slice(4) && m.date < day && !c._twinSkip.has(m.uid) && m.sender !== 'System') { const l = days.get(m.date); if (l) l.push(i); else days.set(m.date, [i]); } });
-      for (const [d, l] of days) {
-        let best = l[0], most = -1; for (const i of l) { const m = c.messages[i], n = m.unsent || m.deleted ? 0 : Math.min(160, (m.text || '').replace(/https?:\S+/g, '').length); if (n > most) { most = n; best = i; } }
-        const y = years.get(d) || { y: d, n: 0, l: [], p: [] }; years.set(d, y); y.n += l.length;
-        y.l.push({ k: l.length, h: hit({ c, i: best, at: 0, n: 0, t: D.plain(c, c.messages[best]).replace(/\s+/g, ' ') || 'Attachment' }, true) }); y.l[y.l.length - 1].h.t = l.length === 1 ? '1 message' : l.length + ' messages';
-      }
-    }
-    if (years.size) for (const x of pics('')) { const c = get(x.c), y = years.get(c.messages[x.i].date); if (y && y.p.length < 24 && y.l.some((z) => z.h.f === x.c)) y.p.push(x); }
-    return [...years.values()].sort((a, b) => (a.y < b.y ? 1 : -1)).map((y) => { const n = y0 - +y.y.slice(0, 4); return { y: n === 1 ? 'A year ago' : n + ' years ago', d: dateLong(y.y), l: y.l.sort((a, b) => b.k - a.k).map((z) => z.h), p: y.p.reverse() }; });
+    const l = LookBack.past(S.convs, D.today(), { skip: copied, out: (c) => ((prefs.hiddenConvs || {})[c.file] || {}).mode === 'manual' }), at = new Map(l.map((y) => [y.date, { y, p: [] }]));
+    if (l.length) for (const x of pics('')) { const c = get(x.c), y = at.get(c.messages[x.i].date); if (y && y.p.length < 24 && y.y.l.some((z) => z.c.file === x.c)) y.p.push(x); }
+    return l.map((y) => ({ y: LookBack.ago(y.years), d: dateLong(y.date), l: y.l.map((z) => Object.assign(hit({ c: z.c, i: z.i, at: 0, n: 0, t: D.plain(z.c, z.c.messages[z.i]).replace(/\s+/g, ' ') || 'Attachment' }, true), { t: z.n === 1 ? '1 message' : z.n + ' messages' })), p: at.get(y.date).p.reverse() }));
   }
+  const copied = (c, m) => c._twinSkip.has(m.uid);
   /** Every comment on a message, yours and Claude's, the newest first. */
   function comments() {
-    const out = [];
-    for (const c of S.convs) c.messages.forEach((m, i) => { for (const x of c._twinSkip.has(m.uid) ? [] : m.comments || []) out.push([x.at || '', { f: c.file, i, n: D.nameOf(c), a: avatarOf(c), t: x.at ? D.day(x.at.slice(0, 10)) : '', who: x.by, b: x.text, h: '', z: ((m.sender === 'System' ? '' : D.who(c, m.sender) + ': ') + (D.plain(c, m) || 'Attachment')).replace(/\s+/g, ' ').slice(0, 160) }]); });
-    return out.sort((a, b) => (a[0] < b[0] ? 1 : a[0] > b[0] ? -1 : 0)).map((x) => x[1]);
+    return LookBack.comments(S.convs, { skip: copied }).map(({ c, i, x }) => { const m = c.messages[i]; return { f: c.file, i, n: D.nameOf(c), a: avatarOf(c), t: x.at ? D.day(x.at.slice(0, 10)) : '', who: x.by, b: x.text, h: '', z: ((m.sender === 'System' ? '' : D.who(c, m.sender) + ': ') + (D.plain(c, m) || 'Attachment')).replace(/\s+/g, ' ').slice(0, 160) }; });
   }
   /**
    * Things to bring up with somebody: what they've asked since you last wrote, what you've noted to remember lately, and what the last
@@ -743,22 +734,11 @@ const Core = (function () {
   }
   /** Who you've talked with over the last so many days (0: ever), and how much. */
   function everyone(days) {
-    const from = days ? D.addDays(D.today(), -days + 1) : '', people = [], mo = new Map(), dy = new Map(), hr = new Array(24).fill(0); let me = 0, them = 0, calls = 0, mins = 0;
-    for (const c of S.convs) {
-      let a = 0, b = 0;
-      for (let i = c.messages.length - 1; i >= 0; i--) {
-        const m = c.messages[i]; if (!m.date || m.scheduled || c._twinSkip.has(m.uid)) continue; if (m.date < from) break;
-        if (m.sender === 'System') { const x = D.call(m); if (x && !c._callSkip.has(m.uid)) { calls++; mins += x.mins || c._callLen.get(m.uid) || 0; } continue; }
-        const mine = m.sender === 'Me', k = days && days <= 92 ? m.date : m.date.slice(0, 7), o = mo.get(k) || [0, 0]; o[mine ? 0 : 1]++; mo.set(k, o); if (mine) a++; else b++;
-        dy.set(m.date, (dy.get(m.date) || 0) + 1); if (m.time) hr[+m.time.slice(0, 2)]++;
-      }
-      me += a; them += b; if (a + b) people.push({ f: c.file, n: D.nameOf(c), a: avatarOf(c), me: a, them: b });
-    }
-    people.sort((x, y) => y.me + y.them - x.me - x.them);
-    const facts = [], fact = (k, v) => facts.push({ k, v, u: '' }), top = [...dy].sort((a, b) => b[1] - a[1])[0], span = days || (dy.size ? Math.round((Date.parse(D.today()) - Date.parse([...dy.keys()].sort()[0])) / DAYMS) + 1 : 1);
-    fact('People and groups', people.length.toLocaleString('en-NZ')); if (me + them) { fact('Messages a day', ((me + them) / span).toFixed(me + them < span * 10 ? 1 : 0)); fact('Busiest day', dateLong(top[0]) + ' · ' + top[1].toLocaleString('en-NZ')); }
-    if (calls) fact('Calls', calls.toLocaleString('en-NZ') + (mins ? ' · ' + dur(mins) : ''));
-    return { me, them, months: [...mo].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([k, v]) => ({ m: k, me: v[0], them: v[1] })), hours: hr, facts, people: people.slice(0, 30) };
+    const a = LookBack.everyone(S.convs, D.today(), days, { skip: copied, call: (c, m) => { const x = D.call(m); return x && !c._callSkip.has(m.uid) ? x.mins || c._callLen.get(m.uid) || 0 : null; } }), n = a.me + a.them;
+    const facts = [], fact = (k, v) => facts.push({ k, v, u: '' }), num = (x) => x.toLocaleString('en-NZ');
+    fact('People and groups', num(a.people.length)); if (n) { fact('Messages a day', (n / a.span).toFixed(n < a.span * 10 ? 1 : 0)); fact('Busiest day', dateLong(a.top[0]) + ' · ' + num(a.top[1])); }
+    if (a.calls) fact('Calls', num(a.calls) + (a.mins ? ' · ' + dur(a.mins) : ''));
+    return { me: a.me, them: a.them, months: a.over.map(([m, me, them]) => ({ m, me, them })), hours: a.hours, facts, people: a.people.slice(0, 30).map((p) => ({ f: p.c.file, n: D.nameOf(p.c), a: avatarOf(p.c), me: p.me, them: p.them })) };
   }
   /** Everyone there's a draft for, the one changed last first. */
   function draftList() {
@@ -776,10 +756,11 @@ const Core = (function () {
 
   /** Messages for later (later.js on the computers): what's written, and when it goes. */
   const timed = () => Object.entries(prefs.later || {}).filter(([, x]) => x && convs.has(x.file) && +x.at > 0 && WAYS[x.app]).map(([id, x]) => {
-    const c = get(x.file), raw = String(x.text || ''), t = c.meta.type === 'group' ? null : F.theirTime(c.meta, new Date(+x.at));
-    return { id, f: x.file, app: x.app, l: WAYS[x.app].label, t: Markup.toPlain(x.md || x.app === 'discord' ? raw : Markup.escape(raw)).replace(/\s+/g, ' ').trim(), raw, md: x.md ? 1 : 0, at: +x.at, hold: x.hold ? 1 : 0, st: String(x.state || ''), why: String(x.why || ''), th: t ? D.time(t.hm) : '', ref: String(x.ref || ''), reply: x.reply || null };
+    const steps = Array.isArray(x.steps) ? x.steps : null, left = steps && steps.slice(+x.gone || 0).filter((s) => s && s.kind === 'send');      // (a draft: its reactions and messages)
+    const c = get(x.file), raw = String((left && left[0] ? left[0].text : x.text) || ''), t = c.meta.type === 'group' ? null : F.theirTime(c.meta, new Date(+x.at));
+    return { id, f: x.file, app: x.app, l: WAYS[x.app].label, t: Markup.toPlain(x.md || x.app === 'discord' ? raw : Markup.escape(raw)).replace(/\s+/g, ' ').trim(), raw, md: x.md ? 1 : 0, at: +x.at, hold: x.hold ? 1 : 0, st: String(x.state || ''), why: String(x.why || ''), th: t ? D.time(t.hm) : '', ref: String(x.ref || ''), reply: x.reply || null, draft: +x.draft || 0, gone: +x.gone || 0, of: steps ? steps.length : 0, n: left ? left.length : 1, steps };
   }).sort((a, b) => a.at - b.at);
-  const api = { timed, reminders, refOf, atRef, page, pageCount, loadTalk, dropTalk, talk, latest, thereIs, setPrefs, setLayout, look, load, drop, loadDraft, dropDraft, ready, setSend, setRead, setEmoji, list, draftList, seen, tidyRead, replyMenu, mark, hide, open, newAt, rows, shown, onDate, dayAt, days, info, custom, spell, spellDraft, emojis, oneEmoji, review, settle, pending, search, find, filters, copy, details, pics, links, files, media, activity, draft, excerpt, escapeMd, ref, widget, people, past, comments, bring, everyone, browse, whereIs };
+  const api = { timed, around, reminders, refOf, atRef, page, pageCount, loadTalk, dropTalk, talk, latest, thereIs, setPrefs, setLayout, look, load, drop, loadDraft, dropDraft, ready, setSend, setRead, setEmoji, list, draftList, seen, tidyRead, replyMenu, mark, hide, open, newAt, rows, shown, onDate, dayAt, days, info, custom, spell, spellDraft, emojis, oneEmoji, review, settle, pending, search, find, filters, copy, details, pics, links, files, media, activity, draft, excerpt, escapeMd, ref, widget, people, past, comments, bring, everyone, browse, whereIs };
   /** The one way in for Swift: a name and its arguments as JSON. → JSON */
   function call(name, args) { const r = api[name].apply(null, args ? JSON.parse(args) : []); return r === undefined ? 'null' : JSON.stringify(r); }
   return Object.assign({ call, blocksOf }, api);

@@ -150,7 +150,7 @@ const talk = (first) => (q, r) => {
     if (p === '/api/set' && b.what === 'remind') { const x = prefs(); x.reminders = x.reminders || {}; if (b.value) x.reminders[b.file] = b.value; else delete x.reminders[b.file]; savePrefs(x); return json({ ok: true }); }
     if (p === '/api/set' && b.what === 'later') {      // (sent at its time by this pretend computer too)
       const x = prefs(), on = (id) => (prefs().later || {})[id]; x.later = x.later || {}; if (b.instead) delete x.later[b.instead]; if (!b.value) delete x.later[b.id]; else x.later[b.id] = Object.assign({ set: Date.now(), by: 'laptop' }, b.value); savePrefs(x); changed();
-      if (b.value) { const at = b.value.at, wait = () => { const y = on(b.id); if (!y || y.at !== at || y.state) return; if (Date.now() < at) return setTimeout(wait, 300); const z = prefs(); delete z.later[b.id]; savePrefs(z); log.push({ p: '/test/went', b: y }); act(Object.assign({ kind: 'send', id: b.id }, y)); changed(); }; setTimeout(wait, 100); }
+      if (b.value) { const at = b.value.at, wait = () => { const y = on(b.id); if (!y || y.at !== at || y.state) return; if (Date.now() < at) return setTimeout(wait, 300); const z = prefs(); delete z.later[b.id]; savePrefs(z); log.push({ p: '/test/went', b: y }); (async () => { for (const s of y.steps ? y.steps.slice(y.gone || 0) : [y]) { act(Object.assign({ kind: 'send', id: b.id, on: true }, s, { file: y.file })); changed(); await new Promise((f) => setTimeout(f, 700)); } })(); }; setTimeout(wait, 100); }
       return json({ ok: true });
     }
     if (p === '/api/set' && b.what === 'look') { savePrefs(Object.assign(prefs(), b.value)); return json({ ok: true }); }

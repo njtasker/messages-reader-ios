@@ -34,11 +34,25 @@ struct DraftView: View {
             }
         }
         .scrollDismissesKeyboard(.interactively)
-        .safeAreaInset(edge: .bottom) { if let d, edit == nil, !on { HStack(spacing: 10) { Button { base = d; edit = d.msgs.map(\.edit) } label: { Text("Edit").font(.headline).frame(maxWidth: .infinity, minHeight: 34) }.buttonStyle(.glass).disabled(d.msgs.isEmpty).accessibilityIdentifier("draft-edit"); BigButton(t: d.wayL.isEmpty ? "Can’t send now" : "Send by " + d.wayL) { Task { await m.sendDraft(d) } }.disabled((d.wayL.isEmpty && !d.msgs.isEmpty) || (d.msgs.isEmpty && !d.reacts.contains { $0.can == 1 && $0.done == 0 })).accessibilityIdentifier("draft-send") }.padding(.horizontal, 18).padding(.bottom, 8) } }
+        .safeAreaBar(edge: .bottom) { if let d, edit == nil, !on { foot(d) } }
         .toolbar { if edit == nil { ToolbarItem(placement: .topBarTrailing) { Button("Ask Claude", systemImage: "sparkles") { m.sheet = .claude }.accessibilityIdentifier("draft-ask") } } }
         .bar("Draft", written: changed || !say.blank)
         .task(id: Store.shared.tick(m.file)) { let x: Draft? = await Core.shared.ask("draft", .str(m.file), .str(m.info?.way ?? "")); if let x { d = x } else if d != nil { m.sheet = nil } }
         .confirmationDialog("Discard your changes?", isPresented: $dropping, titleVisibility: .visible) { Button("Discard", role: .destructive) { edit = nil } }
+    }
+    /// A version of it that waits to be sent, or how to send it.
+    private func foot(_ d: Draft) -> some View {
+        let waits = Timed.shared.of(m.file).filter { $0.steps != nil }, this = waits.contains { $0.draft == d.n && $0.st.isEmpty }
+        return VStack(spacing: 10) {
+            ForEach(waits) { x in TimedRow(x: x, title: x.draft == d.n ? "This draft" : "Version \(x.draft), not this one", inDraft: true) { m.timed(x, $0) } }
+            HStack(spacing: 10) {
+                Button { base = d; edit = d.msgs.map(\.edit) } label: { Text("Edit").font(.headline).frame(minWidth: 52, maxWidth: this ? .infinity : nil, minHeight: 34) }.buttonStyle(.glass).disabled(d.msgs.isEmpty).accessibilityIdentifier("draft-edit")
+                if !this {
+                    BigButton(t: d.wayL.isEmpty ? "Can’t send now" : "Send by " + d.wayL) { Task { await m.sendDraft(d) } }.disabled((d.wayL.isEmpty && !d.msgs.isEmpty) || (d.msgs.isEmpty && !d.reacts.contains { $0.can == 1 && $0.done == 0 })).accessibilityIdentifier("draft-send")
+                    if Timed.shared.can, !d.wayL.isEmpty, !d.msgs.isEmpty { Button { m.sheet = .whenDraft(d) } label: { Image(systemName: "clock").font(.headline).frame(width: 22, height: 34) }.buttonStyle(.glass).buttonBorderShape(.circle).accessibilityLabel("Send later").accessibilityIdentifier("draft-later") }
+                }
+            }
+        }.padding(.horizontal, 18).padding(.bottom, 8)
     }
     private func about(_ d: Draft) -> some View {
         VStack(alignment: .leading, spacing: 3) {

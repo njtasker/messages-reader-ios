@@ -46,7 +46,7 @@ import SwiftUI
     private var spots: [String: Spot] { get { UserDefaults.standard.data(forKey: "spots").flatMap { try? JSONDecoder().decode([String: Spot].self, from: $0) } ?? [:] } set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: "spots") } }
     struct Finding: Equatable { var q: String, name = "", hits: [Hit], at: Int }
     struct Held: Equatable { var row: Row, frame: CGRect, info: Info? }
-    enum Sheet: Identifiable { case details, photos, draft, find, date, info(Info), comment(Info), fix(Info), emoji(Info), remind(Info?), words(String), share(String), file(URL), out([URL]), apple([URL]), bring, claude, page, when(Timed.One?); var id: String { switch self { case .page: "page"; case .when: "when"; case .details: "details"; case .photos: "photos"; case .draft: "draft"; case .find: "find"; case .date: "date"; case .info(let i): "i" + i.id; case .comment(let i): "c" + i.id; case .fix(let i): "f" + i.id; case .emoji(let i): "e" + i.id; case .remind: "remind"; case .words: "words"; case .share: "share"; case .file: "file"; case .out: "out"; case .bring: "bring"; case .claude: "claude"; case .apple: "apple" } } }
+    enum Sheet: Identifiable { case details, photos, draft, find, date, info(Info), comment(Info), fix(Info), emoji(Info), remind(Info?), words(String), share(String), file(URL), out([URL]), apple([URL]), bring, claude, page, when(Timed.One?), whenDraft(Draft); var id: String { switch self { case .page: "page"; case .when: "when"; case .whenDraft: "whenDraft"; case .details: "details"; case .photos: "photos"; case .draft: "draft"; case .find: "find"; case .date: "date"; case .info(let i): "i" + i.id; case .comment(let i): "c" + i.id; case .fix(let i): "f" + i.id; case .emoji(let i): "e" + i.id; case .remind: "remind"; case .words: "words"; case .share: "share"; case .file: "file"; case .out: "out"; case .bring: "bring"; case .claude: "claude"; case .apple: "apple" } } }
     struct Reviewing: Identifiable { let id = UUID(); var r: Review, pics: [String] = [], only: Bool, way: String, quick: Bool, hasDraft: Bool, go = "", later = false, done: (Answer) -> Void }
     /// (wait: not now, but in their morning: a reminder, or later: it's sent then)
     enum Answer { case send, draft, no, wait, later }
@@ -211,7 +211,7 @@ import SwiftUI
         if !r.long.isEmpty { store.say(r.long); return .no }
         if r.online == 0 && r.cost == 0 { return .send }
         await closed()
-        return await withCheckedContinuation { c in var told = false; review = Reviewing(r: r, pics: pics, only: texts.isEmpty && pics.isEmpty, way: way, quick: quick, hasDraft: info?.draft != nil, go: go, later: !md && !quick && pics.isEmpty && !texts.isEmpty) { [weak self, file] a in if a == .later { self?.dawn = r.there?.morning }; if !told { told = true; if a == .wait, let t = r.there { Task { _ = await Reminders.shared.set(file, r.short, key: "", at: t.morning) } }; c.resume(returning: a == .wait ? .no : a) } } }
+        return await withCheckedContinuation { c in var told = false; review = Reviewing(r: r, pics: pics, only: texts.isEmpty && pics.isEmpty, way: way, quick: quick, hasDraft: info?.draft != nil, go: go, later: !quick && pics.isEmpty && !texts.isEmpty) { [weak self, file] a in if a == .later { self?.dawn = r.there?.morning }; if !told { told = true; if a == .wait, let t = r.there { Task { _ = await Reminders.shared.set(file, r.short, key: "", at: t.morning) } }; c.resume(returning: a == .wait ? .no : a) } } }
     }
     /// One at a time: a second tap while the first is still being looked over mustn't send it again.
     @ObservationIgnored private var sending = false
@@ -237,6 +237,8 @@ import SwiftUI
     /// One that waits: now after all, another time, back in the box, or not.
     func timed(_ x: Timed.One, _ a: String) {
         if a == "when" { sheet = .when(x); return }
+        if a == "edit", x.steps != nil, info?.draft != nil { sheet = .draft; return }      // (it still goes as it is, unless it's changed there)
+        if a == "now", x.steps != nil { moved(x, Date(), false); return }      // a draft goes the same way as it would have then
         Task {
             guard await Timed.shared.off(x) else { Buzz.bad(); return }
             switch a {
@@ -248,11 +250,21 @@ import SwiftUI
         }
     }
     func moved(_ x: Timed.One, _ at: Date, _ hold: Bool) { sheet = nil; var y = x; y.at = at.timeIntervalSince1970 * 1000; y.hold = hold ? 1 : 0; y.th = ""; Task { if await Timed.shared.set(y, instead: x.id) { Buzz.good() } else { Buzz.bad() } } }
-    func sendDraft(_ d: Draft) async {
-        guard !sending else { return }; sending = true; defer { sending = false }
+    func sendDraft(_ d: Draft, at: Date? = nil, hold: Bool = true) async {
+        guard !sending else { return }; sending = true; defer { sending = false }; var at = at, hold = hold
         await closed()
         let rx = d.reacts.filter { $0.can == 1 && $0.done == 0 && $0.i >= 0 }
-        guard !d.way.isEmpty || d.msgs.isEmpty, await ask(d.msgs.map(\.raw), way: d.way, md: d.md == 1, reacts: rx.map { ($0.id, $0.i) }, quick: false) == .send else { return }
+        guard !d.way.isEmpty || d.msgs.isEmpty, case let a = await ask(d.msgs.map(\.raw), way: d.way, md: d.md == 1, reacts: rx.map { ($0.id, $0.i) }, quick: false, go: at == nil ? "" : "Send it then") else { return }
+        switch a { case .send: break; case .later: at = dawn; hold = info?.g != 1; default: return }
+        let waits = Timed.shared.of(file).filter { $0.steps != nil }
+        if let at {
+            let l: [JSONValue] = rx.map { .obj(["kind": .str("react"), "app": .str($0.app), "emoji": .str($0.id), "to": $0.to.map { .of($0) } ?? .null]) } + d.msgs.map { .obj(["kind": .str("send"), "app": .str(d.way), "text": .str($0.raw), "md": .bool(d.md == 1), "ref": .str($0.re)]) }
+            let one = Timed.One(f: file, app: d.way, l: d.wayL, t: d.msgs.first?.t ?? "", raw: d.msgs.first?.raw ?? "", md: d.md, at: at.timeIntervalSince1970 * 1000, hold: hold ? 1 : 0, draft: d.n, of: l.count, n: d.msgs.count, steps: .arr(l))
+            for x in waits.dropFirst() { guard await Timed.shared.off(x) else { return } }
+            if await Timed.shared.set(one, instead: waits.first?.id ?? "") { Buzz.good() } else { Buzz.bad() }
+            return
+        }
+        for x in waits { guard await Timed.shared.off(x) else { Buzz.bad(); return } }      // now, instead of then
         box.draftGone[file] = (d.n, Date())
         for r in rx {      // its reactions go first
             let a = await Asking.sure("react", file, ["app": .str(r.app), "to": r.to.map { .of($0) } ?? .null, "emoji": .str(r.id), "on": .bool(true), "inDraft": .bool(true)])
