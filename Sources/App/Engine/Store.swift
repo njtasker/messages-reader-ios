@@ -201,7 +201,7 @@ import WidgetKit
         for n in files.map(\.name) + lost { if let c = Names.conv(n) { bump(c) } else if let d = Names.draft(n) { bump(d + ".md") } else if let k = Names.talk(n) { bump("claude/" + k) } }
         if prefs { bumpAll() }
         await redraw(all: prefs)
-        if prefs { Task { await Reminders.shared.follow() } }
+        if prefs { Task { await Reminders.shared.follow() }; Task { await Timed.shared.follow() } }
     }
     func bump(_ f: String) { changed[f, default: 0] += 1 }
     private func bumpAll() { bump("*") }
@@ -240,7 +240,7 @@ import WidgetKit
         try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil).forEach { try? FileManager.default.removeItem(at: $0) }
         tags = [:]; rev = ""; handed = false; list = ListData(); path = []; changed = [:]; last = nil; ways = nil; link = .checking
         for k in ["read", "last", "typed", "out", "sizes", "spots", "can"] { UserDefaults.standard.removeObject(forKey: k) }
-        Outbox.shared.clear(); Laters.shared.clear(); Asker.shared.clear(); claude = ""; await Keeper.shared.forget(); await Media.shared.empty(); Meter.shared.forget(); Reminders.shared.forget(); Handout.shared.clear(); Shots.clear(); Net.shared.set(nil)
+        Outbox.shared.clear(); Laters.shared.clear(); Timed.shared.forget(); Asker.shared.clear(); claude = ""; await Keeper.shared.forget(); await Media.shared.empty(); Meter.shared.forget(); Reminders.shared.forget(); Handout.shared.clear(); Shots.clear(); Net.shared.set(nil)
         self.again = again; phase = .connect
     }
     func disconnect() async { _ = try? await Net.shared.post("/api/unpair", [:], timeout: 8); await forget(again: false) }

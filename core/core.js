@@ -774,7 +774,12 @@ const Core = (function () {
   }
   const people = () => S.convs.filter((c) => c.messages.length && !hidden(c)).sort(newest).map((c) => ({ f: c.file, n: D.nameOf(c), a: avatarOf(c), w: way(c) ? 1 : 0, k: [c.meta.nickname, c.meta.first_name, c.meta.surname].filter(Boolean).join(' ') }));
 
-  const api = { reminders, refOf, atRef, page, pageCount, loadTalk, dropTalk, talk, latest, thereIs, setPrefs, setLayout, look, load, drop, loadDraft, dropDraft, ready, setSend, setRead, setEmoji, list, draftList, seen, tidyRead, replyMenu, mark, hide, open, newAt, rows, shown, onDate, dayAt, days, info, custom, spell, spellDraft, emojis, oneEmoji, review, settle, pending, search, find, filters, copy, details, pics, links, files, media, activity, draft, excerpt, escapeMd, ref, widget, people, past, comments, bring, everyone, browse, whereIs };
+  /** Messages for later (later.js on the computers): what's written, and when it goes. */
+  const timed = () => Object.entries(prefs.later || {}).filter(([, x]) => x && convs.has(x.file) && +x.at > 0 && WAYS[x.app]).map(([id, x]) => {
+    const c = get(x.file), raw = String(x.text || ''), t = c.meta.type === 'group' ? null : F.theirTime(c.meta, new Date(+x.at));
+    return { id, f: x.file, app: x.app, l: WAYS[x.app].label, t: Markup.toPlain(x.md || x.app === 'discord' ? raw : Markup.escape(raw)).replace(/\s+/g, ' ').trim(), raw, md: x.md ? 1 : 0, at: +x.at, hold: x.hold ? 1 : 0, st: String(x.state || ''), why: String(x.why || ''), th: t ? D.time(t.hm) : '', ref: String(x.ref || ''), reply: x.reply || null };
+  }).sort((a, b) => a.at - b.at);
+  const api = { timed, reminders, refOf, atRef, page, pageCount, loadTalk, dropTalk, talk, latest, thereIs, setPrefs, setLayout, look, load, drop, loadDraft, dropDraft, ready, setSend, setRead, setEmoji, list, draftList, seen, tidyRead, replyMenu, mark, hide, open, newAt, rows, shown, onDate, dayAt, days, info, custom, spell, spellDraft, emojis, oneEmoji, review, settle, pending, search, find, filters, copy, details, pics, links, files, media, activity, draft, excerpt, escapeMd, ref, widget, people, past, comments, bring, everyone, browse, whereIs };
   /** The one way in for Swift: a name and its arguments as JSON. → JSON */
   function call(name, args) { const r = api[name].apply(null, args ? JSON.parse(args) : []); return r === undefined ? 'null' : JSON.stringify(r); }
   return Object.assign({ call, blocksOf }, api);

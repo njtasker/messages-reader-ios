@@ -59,6 +59,7 @@ struct ThreadView: View {
             case .fix(let i): FixView(file: place.file, i: i)
             case .emoji(let i): EmojiSheet(file: place.file, i: i) { e in m.sheet = nil; Task { await m.react(i, e) } }
             case .remind(let i): RemindView(file: place.file, name: m.info?.n ?? "", key: i?.key ?? "", words: i?.words ?? "")
+            case .when(let x): WhenView(file: place.file, name: m.info?.short ?? "", group: m.info?.g == 1, moving: x) { d, h in if let x { m.moved(x, d, h) } else { m.sheet = nil; Task { await m.send(at: d, hold: h) } } }
             case .words(let t): WordsView(text: t)
             case .file(let u): ShareSheet(items: [u]).presentationDetents([.medium, .large])
             case .bring: BringView(file: place.file, name: m.info?.short ?? "", write: { t in m.sheet = nil; let was = Outbox.shared[place.file].t; Outbox.shared[place.file].t = was.blank ? t : was + "\n" + t; NotificationCenter.default.post(name: .write, object: place.file) }, jump: { m.sheet = nil; m.jump($0) }) { a in m.sheet = nil; Task { if let i: Info = await Core.shared.ask("info", .str(place.file), .num(Double(a.i))) { m.reply(i) } } }
@@ -181,6 +182,7 @@ struct Composer: View {
 
     var body: some View {
         VStack(spacing: 8) {
+            ForEach(Timed.shared.of(m.file).suffix(3)) { x in TimedRow(x: x) { m.timed(x, $0) } }
             if let d = m.info?.draft, !box.draftWent(m.file, d.n) { Button { m.sheet = .draft } label: { HStack(spacing: 7) { Image(systemName: "square.and.pencil").foregroundStyle(Theme.accent); Line(runs: d.t, size: 15, lead: Text("Draft").fontWeight(.semibold).foregroundStyle(Theme.accent)).lineLimit(1); Spacer(minLength: 0) }.padding(.horizontal, 15).padding(.vertical, 10).contentShape(.capsule) }.buttonStyle(.plain).glassEffect(.regular.interactive(), in: .capsule).accessibilityIdentifier("draft") }
             if let i = m.info {
                 if i.way.isEmpty, !i.apple.isEmpty, AppleWindow.can { Button { m.sheet = .apple([]) } label: { Label("Write in Apple’s message window", systemImage: "message").font(.subheadline.weight(.semibold)).padding(.vertical, 13).frame(maxWidth: .infinity) }.buttonStyle(.plain).foregroundStyle(Theme.accent).glassEffect(.regular.interactive(), in: .capsule).accessibilityIdentifier("apple") } else if i.way.isEmpty { Text(i.no).font(.footnote).foregroundStyle(Theme.dim).multilineTextAlignment(.center).padding(12).frame(maxWidth: .infinity).glassEffect(.regular, in: .rect(cornerRadius: 20)) } else { writer }
@@ -238,6 +240,7 @@ struct Composer: View {
                     if UIImagePickerController.isSourceTypeAvailable(.camera) { Button("Take a photo to send", systemImage: "camera") { taking = true } }
                     if UIPasteboard.general.hasImages { Button("Paste the picture", systemImage: "doc.on.clipboard") { if let i = UIPasteboard.general.image, let u = Outgoing.png(i) { give([u]) } else { Store.shared.say("There’s no picture to paste") } } }
                     Divider()
+                    if Timed.shared.can { Button("Send later…", systemImage: "clock") { m.sheet = .when(nil) }.disabled(empty || !pics.isEmpty) }
                     Button("Save as a draft", systemImage: "tray.and.arrow.down") { Task { await m.keepDraft() } }.disabled(empty)
                     if m.info?.draft != nil { Button("See the draft", systemImage: "square.and.pencil") { m.sheet = .draft } }
                 } label: { Image(systemName: "plus").font(.system(size: 19, weight: .medium)).foregroundStyle(Theme.text).frame(width: 44, height: 44) }.glassEffect(.regular.interactive(), in: .circle).accessibilityLabel("More ways to send").accessibilityIdentifier("ways")
@@ -256,7 +259,7 @@ struct Composer: View {
                         TextField(way?.l ?? "Message", text: Binding { typed.t } set: { box[m.file].t = $0 }, axis: .vertical).lineLimit(1...8).font(.system(size: max(16, prefs.size))).focused($on).padding(.leading, 16).padding(.vertical, 11).accessibilityIdentifier("box")
                         if on, let w = way?.id, !Mark.of(w).isEmpty { Button { Buzz.tick(); withAnimation(.snappy(duration: 0.2)) { marking.toggle() } } label: { Image(systemName: "textformat").font(.system(size: 17)).foregroundStyle(marking ? Theme.accent : Theme.dim).frame(width: 34, height: 44).contentShape(.rect) }.buttonStyle(.plain).accessibilityLabel("Bold, italic and more").accessibilityIdentifier("marks") }
                         if way?.id == "discord", !own.isEmpty { Button { Buzz.tick(); withAnimation(.snappy(duration: 0.2)) { picking.toggle() } } label: { Image(systemName: picking ? "face.smiling.inverse" : "face.smiling").font(.system(size: 20)).foregroundStyle(picking ? Theme.accent : Theme.dim).frame(width: 34, height: 44).contentShape(.rect) }.buttonStyle(.plain).accessibilityLabel("Discord emoji").accessibilityIdentifier("own-emoji") }
-                        Button { Task { await m.send(); if empty { marking = false } } } label: { Image(systemName: "arrow.up").font(.system(size: 16, weight: .bold)).foregroundStyle(bare ? Theme.dim : Color(hex: way?.p.t ?? "#ffffff")).frame(width: 34, height: 34).background(bare ? AnyShapeStyle(Theme.dim.opacity(0.18)) : AnyShapeStyle(LinearGradient(colors: [Color(hex: way?.p.c2 ?? "#4f46e5"), Color(hex: way?.p.c ?? "#4f46e5")], startPoint: .top, endPoint: .bottom)), in: .circle) }
+                        SendButton(later: Timed.shared.can && pics.isEmpty && !bare ? { m.sheet = .when(nil) } : nil) { Task { await m.send(); if empty { marking = false } } } label: { Image(systemName: "arrow.up").font(.system(size: 16, weight: .bold)).foregroundStyle(bare ? Theme.dim : Color(hex: way?.p.t ?? "#ffffff")).frame(width: 34, height: 34).background(bare ? AnyShapeStyle(Theme.dim.opacity(0.18)) : AnyShapeStyle(LinearGradient(colors: [Color(hex: way?.p.c2 ?? "#4f46e5"), Color(hex: way?.p.c ?? "#4f46e5")], startPoint: .top, endPoint: .bottom)), in: .circle) }
                             .buttonStyle(.plain).disabled(bare).padding(5).accessibilityLabel("Send by \(way?.l ?? "")").accessibilityIdentifier("send").animation(.snappy(duration: 0.18), value: bare)
                     }
                     if on, marking, let w = way?.id, !Mark.of(w).isEmpty { MarkRow(way: w) { if let t = $0.put(), box[m.file].t != t { box[m.file].t = t } } }
@@ -264,6 +267,13 @@ struct Composer: View {
             }
         }
     }
+}
+
+/// A tap sends; held, it offers to send later.
+struct SendButton<L: View>: View {
+    let later: (() -> Void)?, act: () -> Void
+    @ViewBuilder let label: () -> L
+    var body: some View { if let later { Menu { Button("Send later…", systemImage: "clock") { later() } } label: { label() } primaryAction: { act() } } else { Button(action: act, label: label) } }
 }
 
 /* ------------------------------------------------------------ holding a message */

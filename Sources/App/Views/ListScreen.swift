@@ -61,7 +61,7 @@ struct ListScreen: View {
     }
     private func head(_ t: String) -> some View { Text(t).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.dim).padding(.top, 10).listRowSeparator(.hidden).listRowInsets(EdgeInsets(top: 6, leading: 14, bottom: 4, trailing: 14)).accessibilityAddTraits(.isHeader) }
     private func row(_ r: ConvRow) -> some View {
-        Button { store.path = [Place(file: r.f, at: nil)] } label: { ConvLine(r: r, failed: Outbox.shared.failed(r.f), typed: Outbox.shared[r.f].t, remind: Reminders.shared.of(r.f)) }.buttonStyle(RowPress())
+        Button { store.path = [Place(file: r.f, at: nil)] } label: { ConvLine(r: r, failed: Outbox.shared.failed(r.f), typed: Outbox.shared[r.f].t, remind: Reminders.shared.of(r.f), timed: Timed.shared.of(r.f)) }.buttonStyle(RowPress())
             .listRowInsets(EdgeInsets(top: 0, leading: 14, bottom: 0, trailing: 14)).alignmentGuide(.listRowSeparatorLeading) { _ in 72 }
             .accessibilityIdentifier("chat-" + r.f)
             .swipeActions(edge: .leading) { if r.u == 1 { Button("Read", systemImage: "checkmark") { Task { await store.seen(r.f) } }.tint(Theme.solid) } }
@@ -167,7 +167,7 @@ struct NudgeCard: View {
 
 struct ConvLine: View {
     let r: ConvRow, failed: Bool, typed: String
-    var remind: Reminders.One? = nil
+    var remind: Reminders.One? = nil, timed: [Timed.One] = []
     @ScaledMetric(relativeTo: .body) private var pic = 50.0
     @ScaledMetric(relativeTo: .subheadline) private var words = 15.0
     @Environment(\.dynamicTypeSize) private var type
@@ -180,6 +180,7 @@ struct ConvLine: View {
                 HStack(alignment: .top, spacing: 6) {
                     preview.frame(maxWidth: .infinity, alignment: .leading)
                     if let remind { Image(systemName: remind.due ? "bell.fill" : "alarm.fill").font(.footnote).foregroundStyle(remind.due ? Theme.accent : Theme.dim).accessibilityLabel(remind.due ? "You wanted to get back to this" : "Reminder " + Reminders.when(remind.date)) }
+                    if let x = timed.first { let bad = timed.contains { !$0.st.isEmpty }; Image(systemName: bad ? "clock.badge.exclamationmark" : "clock").font(.footnote).foregroundStyle(bad ? Theme.red : Theme.dim).accessibilityLabel(bad ? "A message for later wasn’t sent" : "A message goes " + Reminders.when(x.date)) }
                     if failed { Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Theme.red).accessibilityLabel("Something wasn’t sent") }
                     if r.u == 1 { Group { if r.un > 0 { Text(r.un > 99 ? "99+" : "\(r.un)").font(.caption.weight(.bold)).foregroundStyle(Color(light: "#ffffff", dark: "#111114")).padding(.horizontal, 6).frame(minWidth: 20, minHeight: 20) } else { Color.clear.frame(width: 11, height: 11) } }.background(Theme.accent, in: .capsule).accessibilityLabel(r.un > 0 ? "\(r.un) new" : "New") }
                 }

@@ -28,7 +28,9 @@ struct ReviewView: View {
     @State private var answered = false
     @State private var spoilers = false
     init(x: ThreadModel.Reviewing) { self.x = x; _left = State(initialValue: x.r.wait) }
-    private var go: String { x.only ? "React" : "Send" }
+    private var go: String { !x.go.isEmpty ? x.go : x.only ? "React" : "Send" }
+    /// It can be sent then, rather than only be reminded of (a message, not a draft or with pictures).
+    private var then: Bool { Timed.shared.can && x.later }
     private func answer(_ a: ThreadModel.Answer) { guard !answered else { return }; answered = true; x.done(a); dismiss() }
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -45,7 +47,7 @@ struct ReviewView: View {
             ForEach(x.r.flags, id: \.self) { warn($0) }
             if let t = x.r.there, t.night == 1 { Label("It’s \(t.t) for \(x.r.short)", systemImage: "moon.fill").font(.subheadline).foregroundStyle(Theme.dim) }
             Button { answer(.send) } label: { Text(left > 0 ? "\(go) · \(left)" : go).font(.headline).monospacedDigit().contentTransition(.numericText()).frame(maxWidth: .infinity, minHeight: 34) }.buttonStyle(.glassProminent).tint(Theme.solid).disabled(left > 0).accessibilityIdentifier("review-send")
-            if let t = x.r.there, t.night == 1, !x.only { Button { answer(.wait) } label: { Text("Remind me in their morning · \(t.morning.formatted(date: .omitted, time: .shortened))").frame(maxWidth: .infinity, minHeight: 30) }.buttonStyle(.glass).accessibilityIdentifier("review-wait") }
+            if let t = x.r.there, t.night == 1, !x.only, x.go.isEmpty { Button { answer(then ? .later : .wait) } label: { Text((then ? "Send it" : "Remind me") + " in their morning · \(t.morning.formatted(date: .omitted, time: .shortened))").frame(maxWidth: .infinity, minHeight: 30) }.buttonStyle(.glass).accessibilityIdentifier("review-wait") }
             if x.quick { Button { answer(.draft) } label: { Text(x.hasDraft ? "Add to the draft" : "Add to a draft").frame(maxWidth: .infinity, minHeight: 30) }.buttonStyle(.glass) }
             Button { answer(.no) } label: { Text(x.quick ? "Cancel" : "Keep editing").frame(maxWidth: .infinity, minHeight: 30) }.buttonStyle(.glass)
         }

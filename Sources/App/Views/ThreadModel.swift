@@ -46,10 +46,10 @@ import SwiftUI
     private var spots: [String: Spot] { get { UserDefaults.standard.data(forKey: "spots").flatMap { try? JSONDecoder().decode([String: Spot].self, from: $0) } ?? [:] } set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: "spots") } }
     struct Finding: Equatable { var q: String, name = "", hits: [Hit], at: Int }
     struct Held: Equatable { var row: Row, frame: CGRect, info: Info? }
-    enum Sheet: Identifiable { case details, photos, draft, find, date, info(Info), comment(Info), fix(Info), emoji(Info), remind(Info?), words(String), share(String), file(URL), out([URL]), apple([URL]), bring, claude, page; var id: String { switch self { case .page: "page"; case .details: "details"; case .photos: "photos"; case .draft: "draft"; case .find: "find"; case .date: "date"; case .info(let i): "i" + i.id; case .comment(let i): "c" + i.id; case .fix(let i): "f" + i.id; case .emoji(let i): "e" + i.id; case .remind: "remind"; case .words: "words"; case .share: "share"; case .file: "file"; case .out: "out"; case .bring: "bring"; case .claude: "claude"; case .apple: "apple" } } }
-    struct Reviewing: Identifiable { let id = UUID(); var r: Review, pics: [String] = [], only: Bool, way: String, quick: Bool, hasDraft: Bool, done: (Answer) -> Void }
-    /// (wait: not now, but in their morning)
-    enum Answer { case send, draft, no, wait }
+    enum Sheet: Identifiable { case details, photos, draft, find, date, info(Info), comment(Info), fix(Info), emoji(Info), remind(Info?), words(String), share(String), file(URL), out([URL]), apple([URL]), bring, claude, page, when(Timed.One?); var id: String { switch self { case .page: "page"; case .when: "when"; case .details: "details"; case .photos: "photos"; case .draft: "draft"; case .find: "find"; case .date: "date"; case .info(let i): "i" + i.id; case .comment(let i): "c" + i.id; case .fix(let i): "f" + i.id; case .emoji(let i): "e" + i.id; case .remind: "remind"; case .words: "words"; case .share: "share"; case .file: "file"; case .out: "out"; case .bring: "bring"; case .claude: "claude"; case .apple: "apple" } } }
+    struct Reviewing: Identifiable { let id = UUID(); var r: Review, pics: [String] = [], only: Bool, way: String, quick: Bool, hasDraft: Bool, go = "", later = false, done: (Answer) -> Void }
+    /// (wait: not now, but in their morning: a reminder, or later: it's sent then)
+    enum Answer { case send, draft, no, wait, later }
     struct Viewing: Identifiable { let id = UUID(); var pics: [Pic], at: Int }
 
     init(file: String) { self.file = file }
@@ -206,25 +206,48 @@ import SwiftUI
     }
 
     /* ------------------------------------------------------------ sending */
-    private func ask(_ texts: [String], way: String, md: Bool, reacts: [(String, Int)], quick: Bool, pics: [String] = []) async -> Answer {
+    private func ask(_ texts: [String], way: String, md: Bool, reacts: [(String, Int)], quick: Bool, pics: [String] = [], go: String = "") async -> Answer {
         guard let r: Review = await core.ask("review", f, .of(texts), .str(way), .arr(reacts.map { .obj(["emoji": .str($0.0), "i": .num(Double($0.1))]) }), .bool(md), .num(Double(pics.count))) else { return .no }
         if !r.long.isEmpty { store.say(r.long); return .no }
         if r.online == 0 && r.cost == 0 { return .send }
         await closed()
-        return await withCheckedContinuation { c in var told = false; review = Reviewing(r: r, pics: pics, only: texts.isEmpty && pics.isEmpty, way: way, quick: quick, hasDraft: info?.draft != nil) { [file] a in if !told { told = true; if a == .wait, let t = r.there { Task { _ = await Reminders.shared.set(file, r.short, key: "", at: t.morning) } }; c.resume(returning: a == .wait ? .no : a) } } }
+        return await withCheckedContinuation { c in var told = false; review = Reviewing(r: r, pics: pics, only: texts.isEmpty && pics.isEmpty, way: way, quick: quick, hasDraft: info?.draft != nil, go: go, later: !md && !quick && pics.isEmpty && !texts.isEmpty) { [weak self, file] a in if a == .later { self?.dawn = r.there?.morning }; if !told { told = true; if a == .wait, let t = r.there { Task { _ = await Reminders.shared.set(file, r.short, key: "", at: t.morning) } }; c.resume(returning: a == .wait ? .no : a) } } }
     }
     /// One at a time: a second tap while the first is still being looked over mustn't send it again.
     @ObservationIgnored private var sending = false
-    func send() async {
-        guard !sending else { return }; sending = true; defer { sending = false }
+    /// Nine o'clock where they are, chosen when it was read again.
+    @ObservationIgnored private var dawn: Date? = nil
+    /// at: not now but then (Timed). hold: not if they write first.
+    func send(at: Date? = nil, hold: Bool = true) async {
+        guard !sending else { return }; sending = true; defer { sending = false }; var at = at, hold = hold
         let t = box[file], text = t.t.trimmingCharacters(in: .whitespacesAndNewlines); let pics = t.pics ?? []; guard !text.isEmpty || !pics.isEmpty, let way = info?.way, !way.isEmpty else { return }
         if !pics.isEmpty, way != "discord" { store.say("Pictures only go by Discord from here: choose Discord, or take them out"); return }
-        guard await ask(text.isEmpty ? [] : [text], way: way, md: false, reacts: [], quick: false, pics: pics) == .send else { return }
+        if at != nil, !pics.isEmpty { store.say("Pictures can’t wait for later yet: send them now, or take them out"); return }
+        switch await ask(text.isEmpty ? [] : [text], way: way, md: false, reacts: [], quick: false, pics: pics, go: at == nil ? "" : "Send it then") { case .send: break; case .later: at = dawn; hold = info?.g != 1; default: return }
         let words = way == "discord" ? (await core.ask("spell", .str(text), .str(way)) ?? text) : text      // (:name: is one of Discord's own emoji)
+        if let at {
+            guard await Timed.shared.set(Timed.One(f: file, app: way, l: info?.current?.l ?? "", t: text, raw: words, at: at.timeIntervalSince1970 * 1000, hold: hold ? 1 : 0, reply: t.re?.to)) else { Buzz.bad(); return }
+            if box[file].t == t.t { box[file] = Typed(way: box[file].way) } else { box[file].re = nil }
+            Buzz.good(); return
+        }
         box.add(file, [words], way: way, md: false, reply: t.re, refs: [], count: count, pics: pics)
         if box[file].t == t.t { box[file] = Typed(way: box[file].way) } else { box[file].re = nil; box[file].pics = nil }
         Buzz.tap(); await draw(); list?.toEnd(true)
     }
+    /// One that waits: now after all, another time, back in the box, or not.
+    func timed(_ x: Timed.One, _ a: String) {
+        if a == "when" { sheet = .when(x); return }
+        Task {
+            guard await Timed.shared.off(x) else { Buzz.bad(); return }
+            switch a {
+            case "now": box.add(file, [x.raw], way: x.app, md: x.md == 1, reply: x.reply.map { ReplyTo(to: $0, who: "", words: "", way: x.app, i: -1) }, refs: [x.ref.isEmpty ? nil : x.ref], count: count); await draw(); list?.toEnd(true)
+            case "edit": box.put(file, x.t); if box[file].way != x.app { box[file].way = x.app; await refresh() }; if let r = x.reply { box[file].re = ReplyTo(to: r, who: r.sender == "Me" ? "You" : r.sender, words: r.text, way: x.app, i: -1) }; NotificationCenter.default.post(name: .write, object: file)
+            default: store.say(x.st.isEmpty ? "Called off" : "Removed")
+            }
+            Buzz.tap()
+        }
+    }
+    func moved(_ x: Timed.One, _ at: Date, _ hold: Bool) { sheet = nil; var y = x; y.at = at.timeIntervalSince1970 * 1000; y.hold = hold ? 1 : 0; y.th = ""; Task { if await Timed.shared.set(y, instead: x.id) { Buzz.good() } else { Buzz.bad() } } }
     func sendDraft(_ d: Draft) async {
         guard !sending else { return }; sending = true; defer { sending = false }
         await closed()
@@ -255,7 +278,7 @@ import SwiftUI
         let have = x.mine.contains(e.id)
         if !straight, x.held.contains(e.id) { await hold(x, e, false); return }
         if !straight, !have, x.hasDraft == 1 { await hold(x, e, true); return }
-        if !have { switch await ask([], way: x.react, md: false, reacts: [(e.id, x.i)], quick: true) { case .no, .wait: return; case .draft: await hold(x, e, true); return; case .send: break } }
+        if !have { switch await ask([], way: x.react, md: false, reacts: [(e.id, x.i)], quick: true) { case .no, .wait, .later: return; case .draft: await hold(x, e, true); return; case .send: break } }
         // drawn at once; the computer's own copy follows
         if let k = base.firstIndex(where: { $0.i == x.i && $0.k == "m" && $0.id == x.key }) {
             var l = base[k].rx ?? []
