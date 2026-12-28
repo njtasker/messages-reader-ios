@@ -255,6 +255,8 @@ struct Place: Hashable { var file: String, at: Int? = nil, q: String? = nil; var
     /// Quiet voice messages louder, loud ones quieter.
     var even: Bool { didSet { d.set(even, forKey: "even") } }
     var rate: Double { didSet { d.set(rate, forKey: "rate") } }
+    /// [laughs] and {um} in what's said in recordings.
+    var tones: Bool { didSet { d.set(tones, forKey: "tones") } }
 
     /// Fetches everything there's room for, on Wi-Fi; how much that may be, in GB (0: all of it); videos too.
     var auto: Bool { didSet { d.set(auto, forKey: "auto") } }
@@ -266,6 +268,7 @@ struct Place: Hashable { var file: String, at: Int? = nil, q: String? = nil; var
         size = d.object(forKey: "size") as? Double ?? 17; layout = d.string(forKey: "layout") ?? ""; theme = d.string(forKey: "theme") ?? ""
         lines = d.string(forKey: "lines") ?? ""; lineOpacity = d.object(forKey: "lineOpacity") as? Double ?? -1; gap = d.object(forKey: "gap") as? Double ?? -1; names = d.string(forKey: "names") ?? ""; grey = d.bool(forKey: "grey")
         lock = d.bool(forKey: "lock"); haptics = d.object(forKey: "haptics") as? Bool ?? true; rate = d.double(forKey: "rate"); even = d.object(forKey: "even") as? Bool ?? true; links = d.object(forKey: "links") as? Bool ?? true
+        tones = d.object(forKey: "tones") as? Bool ?? true
         auto = d.object(forKey: "auto") as? Bool ?? true; limit = d.object(forKey: "limit") as? Double ?? 10; videos = d.object(forKey: "videos") as? Bool ?? true; mobile = d.string(forKey: "mobile") ?? "small"
     }
 }

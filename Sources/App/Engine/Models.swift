@@ -78,7 +78,9 @@ struct DraftReact: Codable, Hashable { var id = "", e = "", img = "", ref = "", 
 struct DraftVersion: Codable, Hashable { var n = 0, by = "", at = "", note = "", t: [String] = [] }
 struct DraftNote: Codable, Hashable, Identifiable { var id = 0, by = "", at = "", t = "" }
 struct DraftThread: Codable, Hashable { var root = DraftNote(), re: [DraftNote] = [] }
-struct Draft: Codable, Hashable { var n = 0, by = "", at = "", note = "", plat = "", way = "", wayL = "", md = 0, msgs: [DraftMsg] = [], reacts: [DraftReact] = [], older: [DraftVersion] = [], ideas: [DraftNote] = [], threads: [DraftThread] = [] }
+/// Words that stayed (=), are new (+) or went (-) since the version before.
+struct Changed: Codable, Hashable { var o = "=", t = "" }
+struct Draft: Codable, Hashable { var ch: [[Changed]] = [], n = 0, by = "", at = "", note = "", plat = "", way = "", wayL = "", md = 0, msgs: [DraftMsg] = [], reacts: [DraftReact] = [], older: [DraftVersion] = [], ideas: [DraftNote] = [], threads: [DraftThread] = [] }
 
 /// How conversations look, as set in Messages on the computer.
 struct Look: Codable, Hashable { var layout = "transcript", theirs = "transcript", gap = 45.0, lines = false, lineOpacity = 5.0, dateLine = 7.0, names = "plain", meName = "", themName = "", theme = "system", rate = 1.0, times = false, myName = "" }

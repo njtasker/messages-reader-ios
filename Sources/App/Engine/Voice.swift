@@ -13,6 +13,8 @@ import MediaPlayer
     private var player: AVAudioPlayer? = nil
     private var tick: Task<Void, Never>?
     private var wants: [String: Double] = [:]
+    /// The recording to go on to when one ends: the next message, if that's one too.
+    @ObservationIgnored var following: ((String) -> String?)? = nil
     static let rates = [1.0, 1.25, 1.5, 2.0]
     var rate: Double { Prefs.shared.rate > 0 ? Prefs.shared.rate : Store.shared.look.rate }
 
@@ -64,7 +66,11 @@ import MediaPlayer
     func seek(_ f: String, _ x: Double) { if f == file, let p = player { p.currentTime = max(0, min(0.999, x)) * p.duration; at = p.currentTime } else { wants[f] = x } }
     func nextRate() { let i = Self.rates.firstIndex { $0 > rate + 0.01 }; Prefs.shared.rate = i.map { Self.rates[$0] } ?? 1; player?.rate = Float(rate) }
     nonisolated func audioPlayerDidFinishPlaying(_ p: AVAudioPlayer, successfully ok: Bool) {
-        Task { @MainActor in playing = false; at = 0; p.currentTime = 0; try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
+        Task { @MainActor in
+            guard p === player else { return }
+            if ok, let n = following?(file) { toggle(n); return }
+            playing = false; at = 0; p.currentTime = 0; try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        }
     }
 }
 
@@ -141,6 +147,7 @@ actor Waves {
     private var all: [String: [Float]] = [:]
     func of(_ f: String, bars: Int = 34) async -> [Float] {
         if let x = all[f] { return x }
+        if Media.shared.kept(f) == nil, await !Media.may(f) { return [] }      // (not only to draw it, on mobile data)
         guard let u = try? await Media.shared.file(f) else { return [] }
         let r = Self.read(u, bars); all[f] = r; return r
     }

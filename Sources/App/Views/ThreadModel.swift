@@ -7,6 +7,8 @@ import SwiftUI
     var rows: [Row] = []                 // oldest first
     var far = false
     var atEnd = true
+    /// How many of theirs came while you were reading further up.
+    var fresh = 0
     var day = ""
     var dayOn = false
     /// Reading mode: nothing but the messages, and nothing reacts to a touch but scrolling.
@@ -61,7 +63,11 @@ import SwiftUI
             withAnimation(.snappy) { back = s }; Task { try? await Task.sleep(for: .seconds(9)); withAnimation { back = nil } }
         }
         await seen()
-        store.front(file)
+        store.front(file); Voice.shared.following = { [weak self] f in self?.afterwards(f) }
+    }
+    private func afterwards(_ f: String) -> String? {
+        let l = rows.filter { $0.k == "m" }; guard let i = l.firstIndex(where: { ($0.at ?? []).contains { $0.f == f } }), i + 1 < l.count, l[i].me == l[i + 1].me else { return nil }
+        return (l[i + 1].at ?? []).first { $0.k == "audio" }?.f
     }
     /// Loading more, and starting again after a change, take turns: together they could lose or repeat rows.
     @ObservationIgnored private var turn: Task<Void, Never>?
@@ -79,6 +85,7 @@ import SwiftUI
         // a long way back is open: the latest part first, the rest after it
         let part = o.count - from > 900 && !base.isEmpty ? o.count - 300 : from
         guard let late: [Row] = await rows(part, o.count) else { return }
+        if count > 0, o.count > count, !atEnd { fresh += late.filter { $0.k == "m" && $0.me != 1 && ($0.i ?? 0) >= count }.count }
         info = o; count = o.count
         if part > from { base = base.filter { ($0.i ?? -1) < part && $0.k != "n" } + late; await draw(); if let all = await rows(from, o.count) { base = all } } else { base = late }
         await draw()
@@ -129,10 +136,10 @@ import SwiftUI
         Task { if let r: OnDate = await core.ask("onDate", f, .str(day)) { jump(r.i); if r.exact == 0 { store.say("Nothing on that day. This is " + r.day) } } }
     }
     func seen() async { if atEnd || rows.isEmpty { await store.seen(file) } }
-    func reachedEnd() { Task { await store.seen(file) } }
+    func reachedEnd() { fresh = 0; Task { await store.seen(file) } }
     func stop() {
         var l = spots; if let r = reading { l[file] = r } else if back == nil { l[file] = nil }; spots = l.filter { Date().timeIntervalSince1970 - $0.value.at < 7 * 86400 }
-        store.front(nil); Voice.shared.stop(); if plain { UIApplication.shared.isIdleTimerDisabled = false }
+        store.front(nil); Voice.shared.following = nil; Voice.shared.stop(); if plain { UIApplication.shared.isIdleTimerDisabled = false }
     }
     func read(_ on: Bool) { withAnimation(.snappy) { plain = on }; UIApplication.shared.isIdleTimerDisabled = on; if on { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) } }
     func sized(_ n: Double) { sizeNow = Int(n); sizeGone?.cancel(); sizeGone = Task { try? await Task.sleep(for: .seconds(1)); if !Task.isCancelled { withAnimation { sizeNow = nil } } } }

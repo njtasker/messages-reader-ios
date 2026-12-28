@@ -17,19 +17,32 @@ struct ViewerView: View {
         ZStack {
             Color.black.opacity(1 - min(0.6, drag / 500)).ignoresSafeArea()
             TabView(selection: $at) { ForEach(Array(pics.enumerated()), id: \.offset) { i, p in
-                Group { if abs(i - at) > 1 { Color.clear } else if p.v == 1 { VideoPage(name: p.f, on: i == at) } else { ZoomPage(name: p.f, d: p.d, again: i == at ? whole : 0, tap: tapped, pull: pulled) } }.tag(i)
+                Group { if abs(i - at) > 1 { Color.clear } else if p.v == 1 { VideoPage(name: p.f, on: i == at) } else { ZoomPage(name: p.f, d: p.d, again: i == at ? whole + 1 : 0, tap: tapped, pull: pulled) } }.tag(i)
             } }.tabViewStyle(.page(indexDisplayMode: .never)).ignoresSafeArea().offset(y: drag).scaleEffect(1 - min(0.2, drag / 1500))
-            if bars {
-                VStack {
-                    HStack { round("xmark", "Close") { dismiss() }; Spacer(); VStack(spacing: 1) { Text(p.who).font(.subheadline.weight(.semibold)); Text(p.t).font(.caption).opacity(0.8) }.foregroundStyle(.white); Spacer(); Menu { if let go { Button("Go to the message", systemImage: "arrow.right") { go(p.i) } }; Button("Save to Photos", systemImage: "square.and.arrow.down") { save() }; Button("Share", systemImage: "square.and.arrow.up") { get { share = try await Media.shared.named(p.f) } } } label: { Group { if getting { ProgressView().tint(.white) } else { Image(systemName: "ellipsis").font(.system(size: 17, weight: .semibold)).foregroundStyle(.white) } }.frame(width: 44, height: 44) }.glassEffect(.regular.interactive(), in: .circle).accessibilityLabel("More") }.padding(.horizontal, 14)
-                    Spacer()
-                    if p.v == 0, Wire.shared.state.mobile, whole >= 0, Media.shared.partly(p.f) { Button { get { _ = try await Media.shared.file(p.f); whole += 1 } } label: { Text("Full size" + (Keeper.size(p.f).map { " · " + $0.formatted(.byteCount(style: .file)) } ?? "")).font(.subheadline.weight(.semibold)).foregroundStyle(.white).padding(.horizontal, 16).padding(.vertical, 10) }.buttonStyle(.plain).glassEffect(.regular.interactive(), in: .capsule).accessibilityIdentifier("full-size") }
-                    if !p.d.isEmpty, p.v == 0 { Text(p.d).font(.footnote).foregroundStyle(.white).lineLimit(4).padding(12).frame(maxWidth: .infinity, alignment: .leading).background(.black.opacity(0.5), in: .rect(cornerRadius: 14)).padding(14) }
-                }.transition(.opacity).opacity(drag > 0 ? 0 : 1)
-            }
+            if bars { over.transition(.opacity).opacity(drag > 0 ? 0 : 1) }
         }.preferredColorScheme(.dark).statusBarHidden(!bars).presentationBackground(.clear)
         .sheet(item: $share) { u in ShareSheet(items: [u]).presentationDetents([.medium, .large]) }
         .notices()
+    }
+    private var over: some View {
+        VStack {
+            HStack { round("xmark", "Close") { dismiss() }; Spacer(); VStack(spacing: 1) { Text(p.who).font(.subheadline.weight(.semibold)); Text(p.t).font(.caption).opacity(0.8) }.foregroundStyle(.white); Spacer(); menu }.padding(.horizontal, 14)
+            Spacer()
+            if p.v == 0, Wire.shared.state.mobile, whole >= 0, Media.shared.partly(p.f) { full }
+            if !p.d.isEmpty, p.v == 0 { Text(p.d).font(.footnote).foregroundStyle(.white).lineLimit(4).padding(12).frame(maxWidth: .infinity, alignment: .leading).background(.black.opacity(0.5), in: .rect(cornerRadius: 14)).padding(14) }
+        }
+    }
+    private var menu: some View {
+        Menu {
+            if let go { Button("Go to the message", systemImage: "arrow.right") { go(p.i) } }
+            Button("Save to Photos", systemImage: "square.and.arrow.down") { save() }
+            Button("Share", systemImage: "square.and.arrow.up") { get { share = try await Media.shared.named(p.f) } }
+        } label: { Group { if getting { ProgressView().tint(.white) } else { Image(systemName: "ellipsis").font(.system(size: 17, weight: .semibold)).foregroundStyle(.white) } }.frame(width: 44, height: 44) }.glassEffect(.regular.interactive(), in: .circle).accessibilityLabel("More")
+    }
+    /// On mobile data only a smaller copy came.
+    private var full: some View {
+        Button { get { _ = try await Media.shared.file(p.f); whole += 1 } } label: { Text("Full size" + (Keeper.size(p.f).map { " · " + $0.formatted(.byteCount(style: .file)) } ?? "")).font(.subheadline.weight(.semibold)).foregroundStyle(.white).padding(.horizontal, 16).padding(.vertical, 10) }
+            .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .capsule).accessibilityIdentifier("full-size")
     }
     private func tapped() { withAnimation(.easeOut(duration: 0.18)) { bars.toggle() } }
     private func pulled(_ d: CGFloat, _ end: Bool) { if !end { drag = max(0, d) } else if d > 110 { dismiss() } else { withAnimation(.snappy) { drag = 0 } } }
@@ -101,7 +114,8 @@ final class ZoomView: UIScrollView, UIScrollViewDelegate, UIGestureRecognizerDel
             } else {
                 // what's here at once, however small, then as good as it gets
                 if image.image == nil, let i = Media.shared.ready(n, 1125) ?? Media.shared.ready(n, 320) { image.image = i; setNeedsLayout() }
-                let i = await Media.shared.image(n, 3200, asked: true); if let i, name == n { image.image = i }
+                let i = await Media.shared.image(n, 3200, asked: k > 0)      // (the ones beside it only if that costs nothing)
+                if let i, name == n { image.image = i }
             }
             if name == n { spin.stopAnimating() }; setNeedsLayout()
         }

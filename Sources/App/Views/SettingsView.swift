@@ -19,7 +19,8 @@ struct SettingsView: View {
                 Toggle("Vibrate", isOn: $prefs.haptics)
                 Toggle("Show previews of links", isOn: $prefs.links)
                 Toggle("Even out voice messages", isOn: $prefs.even)
-            } footer: { Text("When it’s locked, Messages asks again after a minute away, and widgets don’t show what was said. Evening out makes quiet recordings louder.") }
+                Toggle("Tone and sounds in transcripts", isOn: $prefs.tones)
+            } footer: { Text("When it’s locked, Messages asks again after a minute away, and widgets don’t show what was said. Evening out makes quiet recordings louder. Tone and sounds are the likes of “laughs” and “um”.") }
             Section("Good to know") {
                 tip("arrowshape.turn.up.left", "Swipe a message right to reply")
                 tip("clock", "Swipe left to see when each was sent")

@@ -69,18 +69,23 @@ struct LinkCard: View {
     @State private var look: Links.Look? = nil
     @Environment(\.openURL) private var open
     private var side: CGFloat { (size * 3.9).rounded() }
+    private func card(_ i: UIImage?, _ t: String) -> some View {
+        HStack(spacing: 0) {
+            ZStack { Theme.accent.opacity(0.13); if let i { Image(uiImage: i).resizable().scaledToFill() } else { Image(systemName: "link").font(.system(size: size * 1.2, weight: .medium)).foregroundStyle(Theme.accent) } }.frame(width: side, height: side).clipped()
+            words(t).multilineTextAlignment(.leading).padding(.horizontal, size * 0.65)
+            Spacer(minLength: 0)
+        }.frame(maxWidth: 420).frame(height: side).background(Theme.card).clipShape(.rect(cornerRadius: size * 0.85, style: .continuous)).contentShape(.rect)
+    }
+    private func words(_ t: String) -> some View {
+        let top: String = t.isEmpty ? l.h : t, under: String = t.isEmpty ? (l.p.isEmpty ? "Link" : l.p) : l.h
+        return VStack(alignment: .leading, spacing: 2) {
+            Text(top).font(.system(size: size * 0.86, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(t.isEmpty ? 1 : 2)
+            Text(under).font(.system(size: size * 0.74)).foregroundStyle(Theme.dim).lineLimit(1).truncationMode(.middle)
+        }
+    }
     var body: some View {
-        let x = look ?? Links.shared.ready(l.u), t = x?.title ?? ""
-        Button { if let u = URL(string: l.u) { open(u) } } label: {
-            HStack(spacing: 0) {
-                ZStack { Theme.accent.opacity(0.13); if let i = x?.picture { Image(uiImage: i).resizable().scaledToFill() } else { Image(systemName: "link").font(.system(size: size * 1.2, weight: .medium)).foregroundStyle(Theme.accent) } }.frame(width: side, height: side).clipped()
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(t.isEmpty ? l.h : t).font(.system(size: size * 0.86, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(t.isEmpty ? 1 : 2)
-                    Text(t.isEmpty ? (l.p.isEmpty ? "Link" : l.p) : l.h).font(.system(size: size * 0.74)).foregroundStyle(Theme.dim).lineLimit(1).truncationMode(.middle)
-                }.multilineTextAlignment(.leading).padding(.horizontal, size * 0.65)
-                Spacer(minLength: 0)
-            }.frame(maxWidth: 420).frame(height: side).background(Theme.card).clipShape(.rect(cornerRadius: size * 0.85, style: .continuous)).contentShape(.rect)
-        }.buttonStyle(.plain).accessibilityLabel("Link: \(t.isEmpty ? l.h + " " + l.p : t + ", " + l.h)").accessibilityIdentifier("link")
+        let x: Links.Look? = look ?? Links.shared.ready(l.u), t: String = x?.title ?? ""
+        Button { if let u = URL(string: l.u) { open(u) } } label: { card(x?.picture, t) }.buttonStyle(.plain).accessibilityLabel("Link: \(t.isEmpty ? l.h + " " + l.p : t + ", " + l.h)").accessibilityIdentifier("link")
         .task(id: l.u + (Wire.shared.state.free ? "" : " ")) {
             guard l.c == 0, look == nil else { return }
             if let x = await Links.shared.kept(l.u) { look = x; return }

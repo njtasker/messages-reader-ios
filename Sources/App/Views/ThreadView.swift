@@ -73,7 +73,9 @@ struct ThreadView: View {
     @ViewBuilder private var bottom: some View { if !m.plain { Group { if m.picked != nil { PickBar(m: m) } else if m.finding != nil { FindBar(m: m) } else { Composer(m: m) } }.background { EdgeFade(up: false).padding(.top, -22).ignoresSafeArea() } } }
     @ViewBuilder private var corner: some View {
         if m.plain { Button { m.read(false) } label: { Image(systemName: "xmark").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.dim).frame(width: 44, height: 44) }.glassEffect(.regular.interactive(), in: .circle).opacity(0.7).padding(.trailing, 14).accessibilityLabel("Leave reading mode").accessibilityIdentifier("leave-reading") }
-        if m.far && !m.plain { Button { Buzz.tap(); m.list?.toEnd(true) } label: { Image(systemName: "chevron.down").font(.system(size: 17, weight: .semibold)).frame(width: 44, height: 44) }.glassEffect(.regular.interactive(), in: .circle).padding(.trailing, 14).padding(.bottom, below + 10).transition(.scale.combined(with: .opacity)).accessibilityLabel("Latest messages") }
+        if m.far && !m.plain { Button { Buzz.tap(); m.list?.toEnd(true) } label: { Image(systemName: "chevron.down").font(.system(size: 17, weight: .semibold)).frame(width: 44, height: 44) }.glassEffect(.regular.interactive(), in: .circle)
+            .overlay(alignment: .top) { if m.fresh > 0 { Text(m.fresh > 99 ? "99+" : "\(m.fresh)").font(.caption2.weight(.bold)).monospacedDigit().foregroundStyle(Color(light: "#ffffff", dark: "#111114")).padding(.horizontal, 6).frame(minWidth: 20, minHeight: 20).background(Theme.accent, in: .capsule).offset(y: -9).transition(.scale) } }
+            .padding(.trailing, 14).padding(.bottom, below + 10).transition(.scale.combined(with: .opacity)).accessibilityLabel("Latest messages").accessibilityValue(m.fresh > 0 ? "\(m.fresh) new" : "") }
     }
     @ViewBuilder private var sizing: some View { if let n = m.sizeNow { Text("Text size \(n)").font(.headline).padding(.horizontal, 20).padding(.vertical, 12).glassEffect(.regular, in: .capsule).allowsHitTesting(false).transition(.opacity) } }
     private var who: some View {

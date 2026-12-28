@@ -32,7 +32,7 @@ struct ListScreen: View {
     }
 
     @ViewBuilder private var chats: some View {
-        if let n = store.list.nudge { NudgeCard(n: n) { store.open(n.f) }.listRowSeparator(.hidden).listRowInsets(EdgeInsets(top: 4, leading: 14, bottom: 8, trailing: 14)) }
+        if let n = store.list.nudge { NudgeCard(n: n, later: (store.list.online + store.list.rest).first { $0.f == n.f }?.m ?? []) { store.open(n.f) }.listRowSeparator(.hidden).listRowInsets(EdgeInsets(top: 4, leading: 14, bottom: 8, trailing: 14)) }
         if !store.list.online.isEmpty { head("Online only"); ForEach(store.list.online) { row($0) } }
         if !store.list.rest.isEmpty { if !store.list.online.isEmpty { head("Everyone else") }; ForEach(store.list.rest) { row($0) } }
         if !store.list.away.isEmpty { Section { Button { withAnimation(.snappy) { hiddenOpen.toggle() } } label: { HStack { Text("Hidden · \(store.list.away.count)"); Spacer(); Image(systemName: "chevron.right").rotationEffect(.degrees(hiddenOpen ? 90 : 0)) }.font(.subheadline.weight(.semibold)).foregroundStyle(Theme.dim) }.listRowSeparator(.hidden); if hiddenOpen { ForEach(store.list.away) { row($0) } } } }
@@ -86,15 +86,25 @@ struct RowMenu: View {
 }
 
 struct NudgeCard: View {
-    let n: Nudge, go: () -> Void
+    let n: Nudge
+    /// Putting it off, or saying it's fine as it is.
+    var later: [MenuItem] = []
+    let go: () -> Void
     var body: some View {
-        Button(action: go) {
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 3) { Text(n.title).font(.headline).foregroundStyle(Theme.text); if !n.text.isEmpty { Text(n.text).font(.subheadline).foregroundStyle(Theme.dim).lineLimit(3) }; if n.more > 0 { Text("and \(n.more) more").font(.footnote).foregroundStyle(Theme.dim) } }.multilineTextAlignment(.leading)
-                Spacer(minLength: 0)
-                Text(n.go).font(.subheadline.weight(.semibold)).foregroundStyle(.white).padding(.horizontal, 15).padding(.vertical, 9).background(Theme.solid, in: .capsule)
-            }.padding(15).background((n.late == 1 ? Ring.color(1) : Theme.accent).opacity(0.12), in: .rect(cornerRadius: 22, style: .continuous))
-        }.buttonStyle(.plain).accessibilityIdentifier("nudge")
+        HStack(spacing: 12) {
+            Button(action: go) { words.frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect) }.buttonStyle(.plain).accessibilityIdentifier("nudge")
+            VStack(spacing: 2) {
+                Button(action: go) { Text(n.go).font(.subheadline.weight(.semibold)).foregroundStyle(.white).padding(.horizontal, 15).padding(.vertical, 9).background(Theme.solid, in: .capsule) }.buttonStyle(.plain)
+                if !later.isEmpty { Menu { ForEach(later) { i in Button(i.t) { Task { await Store.shared.set("mark", n.f, .str(i.id)) } } } } label: { Text("Later…").font(.footnote.weight(.semibold)).foregroundStyle(Theme.dim).padding(.horizontal, 10).frame(minHeight: 30).contentShape(.rect) }.accessibilityIdentifier("nudge-later") }
+            }
+        }.padding(.horizontal, 15).padding(.vertical, 12).background((n.late == 1 ? Ring.color(1) : Theme.accent).opacity(0.13), in: .rect(cornerRadius: 22, style: .continuous))
+    }
+    private var words: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(n.title).font(.headline).foregroundStyle(Theme.text)
+            if !n.text.isEmpty { Text(n.text).font(.subheadline).foregroundStyle(Theme.dim).lineLimit(3) }
+            if n.more > 0 { Text("and \(n.more) more").font(.footnote).foregroundStyle(Theme.dim) }
+        }.multilineTextAlignment(.leading)
     }
 }
 

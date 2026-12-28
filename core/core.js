@@ -547,7 +547,10 @@ const Core = (function () {
     const one = (y) => ({ id: y.id, by: by(y.author), at: y.date ? D.day(y.date) + (y.time ? ' ' + D.time(y.time) : '') : '', t: y.text });
     const draw = (t) => D.withStyle(D.styleOf(c, d.meta.platform || ''), () => (isMd(d) || disc ? blocksOf(D.rich(c, draftText(d, t), disc ? 'Discord' : '')) : text(t)));
     const free = (t) => !isMd(d) || Markup.escape(Markup.toPlain(t)) === t;
-    return { n: x.v.n, by: x.v.author || '', at: x.v.date ? D.day(x.v.date) + ' ' + D.time(x.v.time) : '', note: x.v.note || '', plat: d.meta.platform || '', way: use || '', wayL: use ? WAYS[use].label : '', md: isMd(d) ? 1 : 0,
+    // what's different from the version before, word by word, as the PC shows it: o is = + or -
+    const was = d.versions[d.versions.length - 2], A = was ? was.messages.map((t) => draftText(d, t)) : [], B = x.v.messages.map((t) => draftText(d, t));
+    const ch = was && A.join('\n') !== B.join('\n') ? Drafts.alignMessages(A, B).map((p) => (p.b == null ? [{ o: '-', t: A[p.a] }] : p.a == null ? [{ o: '+', t: B[p.b] }] : Drafts.diffWords(A[p.a], B[p.b]).map((y) => ({ o: y.op, t: y.s })))) : [];
+    return { n: x.v.n, by: x.v.author || '', at: x.v.date ? D.day(x.v.date) + ' ' + D.time(x.v.time) : '', note: x.v.note || '', plat: d.meta.platform || '', way: use || '', wayL: use ? WAYS[use].label : '', md: isMd(d) ? 1 : 0, ch,
       msgs: x.v.messages.map((t, i) => ({ raw: t, t: draftText(d, t), edit: isMd(d) && free(t) ? Markup.toPlain(t) : t, free: free(t) ? 1 : 0, b: draw(t), re: (x.v.replies || [])[i] || '', reQ: ((Drafts.parseRef((x.v.replies || [])[i]) || {}).quote) || '' })),
       reacts: held(c).map((r) => Object.assign(reactionOf(r.emoji), { ref: r.ref, i: r.m ? r.m.i : -1, who: r.m ? D.who(c, r.m.sender) : '', words: r.m ? quote(c, r.m) : (Drafts.parseRef(r.ref) || {}).quote || '', done: r.m && r.m.reactions.some((y) => y.by === 'Me' && F.canonEmoji(y.emoji) === r.emoji) ? 1 : 0, can: r.m && canReact(c, r.m) ? 1 : 0, app: r.m ? canReact(c, r.m) || '' : '', to: r.m ? point(c, r.m) : null })),
       older: d.versions.slice(0, -1).reverse().map((v) => ({ n: v.n, by: v.author || '', at: v.date ? D.day(v.date) + ' ' + D.time(v.time) : '', note: v.note || '', t: v.messages.map((t) => draftText(d, t)) })),

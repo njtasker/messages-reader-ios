@@ -8,6 +8,7 @@ struct DraftView: View {
     /// The version being changed: another can arrive while you write.
     @State private var base: Draft? = nil
     @State private var older = false
+    @State private var changes = false
     @State private var say = ""
     @State private var to: Int? = nil
     @State private var busy = false
@@ -18,8 +19,11 @@ struct DraftView: View {
         ScrollView {
             if let d {
                 VStack(alignment: .leading, spacing: 18) {
-                    VStack(alignment: .leading, spacing: 3) { Text("Version \(d.n)" + (d.by.isEmpty ? "" : " · " + d.by)).font(.headline); Text([d.at, d.wayL].filter { !$0.isEmpty }.joined(separator: " · ")).font(.subheadline).foregroundStyle(Theme.dim); if !d.note.isEmpty { Text(d.note).font(.subheadline).foregroundStyle(Theme.dim).padding(.top, 3) } }
-                    if edit != nil { editor(d) } else { body(d) }
+                    HStack(alignment: .top) {
+                        about(d); Spacer(minLength: 8)
+                        if edit == nil, !d.ch.isEmpty { Toggle("Changes", isOn: $changes.animation(.snappy(duration: 0.2))).toggleStyle(.button).buttonBorderShape(.capsule).font(.subheadline.weight(.semibold)).tint(Theme.accent).accessibilityIdentifier("draft-changes") }
+                    }
+                    if edit != nil { editor(d) } else if changes, !d.ch.isEmpty { compared(d) } else { body(d) }
                     if edit == nil {
                         if !d.ideas.isEmpty { head("Ideas"); ForEach(d.ideas) { i in note(i) { UIPasteboard.general.string = i.t; Store.shared.say("Copied") } } }
                         head("Comments"); ForEach(d.threads, id: \.self) { t in VStack(alignment: .leading, spacing: 8) { note(t.root); ForEach(t.re) { note($0).padding(.leading, 18) }; Button("Answer") { to = t.root.id; on = true }.font(.subheadline.weight(.semibold)) } }
@@ -34,6 +38,26 @@ struct DraftView: View {
         .bar("Draft", written: changed || !say.blank)
         .task(id: Store.shared.tick(m.file)) { let x: Draft? = await Core.shared.ask("draft", .str(m.file), .str(m.info?.way ?? "")); if let x { d = x } else if d != nil { m.sheet = nil } }
         .confirmationDialog("Discard your changes?", isPresented: $dropping, titleVisibility: .visible) { Button("Discard", role: .destructive) { edit = nil } }
+    }
+    private func about(_ d: Draft) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text("Version \(d.n)" + (d.by.isEmpty ? "" : " · " + d.by)).font(.headline)
+            Text([d.at, d.wayL].filter { !$0.isEmpty }.joined(separator: " · ")).font(.subheadline).foregroundStyle(Theme.dim)
+            if !d.note.isEmpty { Text(d.note).font(.subheadline).foregroundStyle(Theme.dim).padding(.top, 3) }
+        }
+    }
+    /// What's different from the version before: new words underlined, removed ones struck through.
+    private func compared(_ d: Draft) -> some View {
+        VStack(alignment: .leading, spacing: 8) { ForEach(Array(d.ch.enumerated()), id: \.offset) { _, l in Text(Self.marked(l)).font(.system(size: Prefs.shared.size)).padding(.horizontal, 14).padding(.vertical, 11).frame(maxWidth: .infinity, alignment: .leading).background(Theme.card, in: .rect(cornerRadius: 18)) } }
+    }
+    private static func marked(_ l: [Changed]) -> AttributedString {
+        var out = AttributedString()
+        for x in l {
+            var a = AttributedString(x.t)
+            if x.o == "+" { a.underlineStyle = .single; a.foregroundColor = Theme.accent } else if x.o == "-" { a.strikethroughStyle = .single; a.foregroundColor = Theme.dim; if out.characters.last.map({ !$0.isWhitespace }) == true { out += AttributedString(" ") }; a += AttributedString(" ") } else { a.foregroundColor = Theme.text }
+            out += a
+        }
+        return out
     }
     private func head(_ t: String) -> some View { Text(t).font(.headline).padding(.top, 6) }
     @ViewBuilder private func body(_ d: Draft) -> some View {

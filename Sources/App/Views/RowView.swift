@@ -390,6 +390,7 @@ struct Spoken: View {
     /// [laughs] and {um} are quieter than the words.
     private var tones: AttributedString {
         var out = AttributedString(), rest = Substring(t)
+        if !Prefs.shared.tones { rest = Substring(t.replacing(/ ?(\[[^\]\n]{1,300}\]|\{[^}\n]{1,60}\})/, with: "").trimmingCharacters(in: .whitespaces)) }
         while let m = rest.firstMatch(of: /\[[^\]\n]{1,300}\]|\{[^}\n]{1,60}\}/) {
             out += AttributedString(String(rest[rest.startIndex..<m.range.lowerBound])); var x = AttributedString(String(m.output.dropFirst().dropLast())); x.foregroundColor = Theme.dim; x.font = .system(size: size * 0.88).italic(); out += x; rest = rest[m.range.upperBound...]
         }
@@ -416,7 +417,7 @@ struct VoiceView: View {
             Text(time).font(.caption).monospacedDigit().foregroundStyle(Theme.dim).frame(minWidth: 30, alignment: .trailing)
             if on { Button { Buzz.tick(); v.nextRate() } label: { Text("\(v.rate.formatted())×").font(.caption.weight(.semibold)).padding(.horizontal, 7).padding(.vertical, 5).background(Theme.them, in: .capsule) }.buttonStyle(.plain).foregroundStyle(Theme.accent).accessibilityLabel("Speed") }
         }.padding(.leading, 5).padding(.trailing, 12).padding(.vertical, 5).frame(width: 285).background(Theme.card, in: .capsule)
-        .task { if bars.isEmpty, short { bars = await Waves.shared.of(a.f) } }
+        .task(id: on && v.length > 0) { if bars.isEmpty, short { bars = await Waves.shared.of(a.f) } }
     }
     /// A call's recording can be an hour long: it's fetched when it's played, not to draw it.
     private var short: Bool { (a.len ?? "").split(separator: ":").compactMap { Int($0) }.reduce(0) { $0 * 60 + $1 } < 600 }

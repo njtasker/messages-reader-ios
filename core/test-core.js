@@ -27,6 +27,7 @@ for (const f of files) {
 t = performance.now(); const s = call('search', 'the'); const tFind = performance.now() - t;
 console.log(JSON.stringify({ conversations: files.length, messages: msgs, kinds, loadMs: Math.round(tLoad), listMs: Math.round(tList), searchMs: Math.round(tFind), slowestPerMessageMs: +slow.toFixed(3), hits: s.hits.length }));
 if (!real) {
+  { const c = call('draft', 'Maya Lindqvist.md', null).ch; ok('what changed in a draft', c.length === 2 && c[0].some((x) => x.o === '+') && c[0].some((x) => x.o === '-') && c[1].length === 1 && c[1][0].o === '+' && c.every((m) => m.every((x) => x.t && '=+-'.includes(x.o)))); }
   { const map = fs.readFileSync(path.join(__dirname, '../mock/media/emoji-map.json'), 'utf8'), all = (f) => JSON.stringify(call('rows', f, 0, 9999, -1)); const no = all('Maya Lindqvist.md').includes('emoji/twemoji'); call('setEmoji', map); const yes = all('Maya Lindqvist.md');
     ok('Discord’s emoji as Discord draws them, others as this phone does', !no && yes.includes('"e":"emoji/twemoji/1f389.svg"') && yes.includes('"img":"emoji/twemoji/2764.svg"') && !all('Priya Raman.md').includes('emoji/twemoji') && call('info', 'Jonas Weber.md', 0).quick.every((e) => /^emoji\/twemoji\//.test(e.img))); call('setEmoji', 'null'); }
   { const J = call('rows', 'Maya Lindqvist.md', 1300, 9999, 1409), T = J.map((r, i) => [r, J[i - 1]]).filter(([r, a]) => r.k === 'm' && a);
