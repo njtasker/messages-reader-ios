@@ -111,7 +111,7 @@ struct EveryoneView: View {
                 if !bars.isEmpty { Section(days == 30 ? "Messages each day" : "Messages each month") { chart } }
                 if !e.people.isEmpty { Section("Most messages") { ForEach(e.people, id: \.f) { p in person(p, e.people.first.map { $0.me + $0.them } ?? 1) } } }
             }
-        }.navigationTitle("Activity with everyone").navigationBarTitleDisplayMode(.inline)
+        }.contentMargins(.top, 6, for: .scrollContent).navigationTitle("Activity with everyone").navigationBarTitleDisplayMode(.inline)
         .task(id: days) { await Core.shared.all(); if let x: Everyone = await Core.shared.ask("everyone", .num(Double(days))) { withAnimation(e == nil ? nil : .snappy) { e = x } } }
     }
     private var chart: some View {

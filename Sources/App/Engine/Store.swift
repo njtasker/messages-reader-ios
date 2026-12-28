@@ -24,7 +24,10 @@ import WidgetKit
 
     struct SyncInfo: Equatable { var at: Date?, running = true, laptop = false, ui = ""
         /// Messages there can change a note, or who they are (2.45).
-        var edits: Bool { let p = ui.split(separator: ".").compactMap { Int($0) }; return p.count > 1 && (p[0] > 2 || (p[0] == 2 && p[1] >= 45)) } }
+        var edits: Bool { has(45) }
+        /// And put right a transcript, a picture's description or a call's summary (2.46).
+        var fixes: Bool { has(46) }
+        private func has(_ n: Int) -> Bool { let p = ui.split(separator: ".").compactMap { Int($0) }; return p.count > 1 && (p[0] > 2 || (p[0] == 2 && p[1] >= n)) } }
     struct Toast: Equatable { var text: String, id = UUID() }
 
     private var tags: [String: String] = [:]

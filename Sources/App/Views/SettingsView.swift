@@ -34,6 +34,7 @@ struct SettingsView: View {
                     LabeledContent(s.name) { if computers.count == 1 || s.id == Net.shared.server?.id { Text(store.link == .ok ? "Connected" : store.link == .offline ? "Not answering" : "Checking…").foregroundStyle(store.link == .ok ? Color(hex: "#2fb551") : Theme.dim) } else { Text("In reserve") } }
                         .swipeActions { if computers.count > 1 { Button("Remove", role: .destructive) { Net.shared.remove(s.id); computers = Net.shared.servers; store.pause(); store.follow() } } }
                 }
+                if let u = Signed.until { LabeledContent("Signed by AltStore until", value: u.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute())) }
                 LabeledContent("Up to date", value: store.link == .ok ? "Now" : store.last.map { $0.formatted(.relative(presentation: .named)) } ?? "Never")
                 if computers.count == 1 { NavigationLink("Add your other computer") { ConnectView(adding: true) }.accessibilityIdentifier("add-computer") }
                 if let a = store.sync.at { LabeledContent("Last checked for messages", value: a.formatted(.relative(presentation: .named))) }
@@ -68,7 +69,7 @@ struct LookView: View {
                 amount("Space between messages", store.look.gap, 0...200, 5, prefs.gap >= 0, { "\(Int($0))%" }) { prefs.gap = $0 } back: { prefs.gap = -1 }
             } footer: { Text("What’s in grey is as on the computer, and changes with it.") }
             if prefs.own { Section { Button("Everything as on the computer") { withAnimation { prefs.asThere() } } } }
-        }.navigationTitle("How conversations look").navigationBarTitleDisplayMode(.inline)
+        }.contentMargins(.top, 6, for: .scrollContent).navigationTitle("How conversations look").navigationBarTitleDisplayMode(.inline)
     }
     /// What it comes to is what's shown: grey while it follows the computer.
     private func choice(_ t: String, _ v: Binding<String>, _ there: String, _ l: [(id: String, t: String)]) -> some View {
@@ -137,7 +138,7 @@ struct StorageView: View {
                 LabeledContent("Wi-Fi this month", value: size(a.wifi))
             } header: { Text("Mobile data") } footer: { Text("Off Wi-Fi, videos and link previews wait for a tap too. " + (wire.state.saving ? "Low Data Mode is on, so nothing is downloaded ahead." : wire.state.mobile ? "You’re on mobile data now." : "")) }
             Section { Button("Remove downloads", role: .destructive) { ask = true }.disabled(keeper.used == 0) }
-        }.navigationTitle("Storage and mobile data").navigationBarTitleDisplayMode(.inline)
+        }.contentMargins(.top, 6, for: .scrollContent).navigationTitle("Storage and mobile data").navigationBarTitleDisplayMode(.inline)
         .onChange(of: prefs.auto) { keeper.changed() }.onChange(of: prefs.limit) { keeper.changed() }.onChange(of: prefs.videos) { keeper.changed() }
         .confirmationDialog("Remove photos, videos and recordings from this phone? They stay on your computer, and downloading is turned off.", isPresented: $ask, titleVisibility: .visible) { Button("Remove", role: .destructive) { Task { await keeper.removeAll() } } }
         .confirmationDialog("You’re not on Wi-Fi. Download \(size(keeper.leftBytes)) with mobile data?", isPresented: $anyway, titleVisibility: .visible) { Button("Use mobile data") { keeper.now() } }

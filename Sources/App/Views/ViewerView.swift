@@ -1,6 +1,7 @@
 import SwiftUI
 import AVKit
 import Photos
+import VisionKit
 
 struct ViewerView: View {
     let pics: [Pic], go: ((Pic) -> Void)?
@@ -80,7 +81,7 @@ extension VideoPage {
     fileprivate func play() async {
         guard player == nil else { return }
         do {
-            let had = await Media.shared.kept(name), a = try had.map { AVURLAsset(url: $0) } ?? Media.shared.stream(name)
+            let had = Media.shared.kept(name), a = try had.map { AVURLAsset(url: $0) } ?? Media.shared.stream(name)
             try? AVAudioSession.sharedInstance().setCategory(.playback)
             let p = AVPlayer(playerItem: AVPlayerItem(asset: a)); player = p; if on { p.play() }
             guard try await a.load(.isPlayable) else { player = nil; why = "iPhones can’t play this kind of video. You can still share or save it."; return }
@@ -96,18 +97,25 @@ struct ZoomPage: UIViewRepresentable {
     func updateUIView(_ v: ZoomView, context: Context) { v.accessibilityLabel = d; v.load(name, again) }
 }
 final class ZoomView: UIScrollView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
+    /// Apple's Live Text: words in a picture can be selected and copied, and links, numbers and codes in it opened. It's all done on the iPhone.
+    private static let reader = ImageAnalyzer()
+    private let words = ImageAnalysisInteraction()
+    private func read(_ i: UIImage, _ n: String) async {
+        guard ImageAnalyzer.isSupported, let a = try? await Self.reader.analyze(i, configuration: ImageAnalyzer.Configuration([.text, .machineReadableCode])), name == n, a.hasResults(for: [.text, .machineReadableCode]) else { return }
+        words.analysis = a; words.preferredInteractionTypes = [.textSelection, .dataDetectors]
+    }
     private let image = UIImageView(), spin = UIActivityIndicatorView(style: .large), tap: () -> Void, pull: (CGFloat, Bool) -> Void
     private var name = "", again = 0
     init(tap: @escaping () -> Void, pull: @escaping (CGFloat, Bool) -> Void) {
         self.tap = tap; self.pull = pull; super.init(frame: .zero)
-        delegate = self; maximumZoomScale = 5; showsVerticalScrollIndicator = false; showsHorizontalScrollIndicator = false; contentInsetAdjustmentBehavior = .never; image.contentMode = .scaleAspectFit; addSubview(image); spin.color = .white; spin.hidesWhenStopped = true; addSubview(spin); isAccessibilityElement = true; accessibilityTraits = .image
+        delegate = self; maximumZoomScale = 5; showsVerticalScrollIndicator = false; showsHorizontalScrollIndicator = false; contentInsetAdjustmentBehavior = .never; image.contentMode = .scaleAspectFit; addSubview(image); image.isUserInteractionEnabled = true; words.preferredInteractionTypes = []; words.supplementaryInterfaceContentInsets = UIEdgeInsets(top: 0, left: 0, bottom: 120, right: 6); image.addInteraction(words); spin.color = .white; spin.hidesWhenStopped = true; addSubview(spin); isAccessibilityElement = true; accessibilityTraits = .image
         let two = UITapGestureRecognizer(target: self, action: #selector(double)); two.numberOfTapsRequired = 2; addGestureRecognizer(two)
         let one = UITapGestureRecognizer(target: self, action: #selector(single)); one.require(toFail: two); addGestureRecognizer(one)
         let p = UIPanGestureRecognizer(target: self, action: #selector(pulled)); p.delegate = self; addGestureRecognizer(p)
     }
     required init?(coder: NSCoder) { fatalError() }
     func load(_ n: String, _ k: Int) {
-        guard n != name || k != again else { return }; let other = n != name; name = n; again = k; if other { image.image = nil }; spin.startAnimating()
+        guard n != name || k != again else { return }; let other = n != name; name = n; again = k; if other { image.image = nil; words.analysis = nil; words.preferredInteractionTypes = [] }; spin.startAnimating()
         Task {
             if n.lowercased().hasSuffix(".gif") {
                 if let u = try? await Media.shared.file(n) { CGAnimateImageAtURLWithBlock(u as CFURL, nil) { [weak self] _, i, stop in if self == nil || self?.name != n { stop.pointee = true } else { self?.image.image = UIImage(cgImage: i) } } }
@@ -115,7 +123,7 @@ final class ZoomView: UIScrollView, UIScrollViewDelegate, UIGestureRecognizerDel
                 // what's here at once, however small, then as good as it gets
                 if image.image == nil, let i = Media.shared.ready(n, 1125) ?? Media.shared.ready(n, 320) { image.image = i; setNeedsLayout() }
                 let i = await Media.shared.image(n, 3200, asked: k > 0)      // (the ones beside it only if that costs nothing)
-                if let i, name == n { image.image = i }
+                if let i, name == n { image.image = i; if k > 0, words.analysis == nil { Task { try? await Task.sleep(for: .milliseconds(400)); if name == n { await read(i, n) } } } }
             }
             if name == n { spin.stopAnimating() }; setNeedsLayout()
         }

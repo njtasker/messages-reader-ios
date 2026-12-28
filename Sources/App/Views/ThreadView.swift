@@ -53,6 +53,7 @@ struct ThreadView: View {
             case .date: DateView(file: place.file, first: m.info?.first ?? "") { m.sheet = nil; m.toDate($0) }
             case .info(let i): InfoView(i: i)
             case .comment(let i): CommentView(file: place.file, i: i)
+            case .fix(let i): FixView(file: place.file, i: i)
             case .emoji(let i): EmojiSheet(file: place.file, i: i) { e in m.sheet = nil; Task { await m.react(i, e) } }
             case .remind(let i): RemindView(file: place.file, name: m.info?.n ?? "", key: i?.key ?? "", words: i?.words ?? "")
             case .words(let t): WordsView(text: t)
@@ -76,12 +77,28 @@ struct ThreadView: View {
         }
         .background(Color(.systemBackground))
         .overlay(alignment: .top) { pills }
+        .overlay { handle }
         .safeAreaInset(edge: .bottom, spacing: 0) { bottom.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { below = $0 } }
         .overlay(alignment: .bottomTrailing) { corner }
         .overlay { sizing }
         .toolbarVisibility(m.plain ? .hidden : .automatic, for: .navigationBar).statusBarHidden(m.plain).persistentSystemOverlays(m.plain ? .hidden : .automatic)
         .animation(.snappy(duration: 0.2), value: m.far)
         .overlay { if m.busy && m.rows.isEmpty { ProgressView() } }
+    }
+    /// In a long conversation: dragged up or down, it goes straight there.
+    @ViewBuilder private var handle: some View {
+        if let n = m.info?.count, n > 250, !m.plain, m.picked == nil, m.dayOn || m.scrub != nil {
+            GeometryReader { g in
+                let top: CGFloat = 44, room = max(1, g.size.height - top - below - 130)
+                HStack(spacing: 10) {
+                    if let s = m.scrub { Text(s.day).font(.subheadline.weight(.semibold)).monospacedDigit().padding(.horizontal, 15).padding(.vertical, 9).glassEffect(.regular, in: .capsule) }
+                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 14, weight: .semibold)).foregroundStyle(m.scrub == nil ? Theme.dim : Theme.accent).frame(width: 32, height: 50).glassEffect(.regular.interactive(), in: .capsule).padding(.leading, 14).contentShape(.rect)
+                        .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("page")).onChanged { v in m.scrubbed(min(1, max(0, (v.location.y - top - 25) / room))) }.onEnded { _ in m.scrubbed() })
+                        .accessibilityElement().accessibilityLabel("Go through the conversation").accessibilityValue(m.day).accessibilityIdentifier("handle")
+                }
+                .padding(.trailing, 6).frame(maxWidth: .infinity, alignment: .trailing).offset(y: top + room * (m.scrub?.at ?? m.through))
+            }.coordinateSpace(.named("page")).transition(.opacity.combined(with: .move(edge: .trailing)))
+        }
     }
     /// The day you're scrolling through, or a way back to where you were.
     @ViewBuilder private var pills: some View {
@@ -145,6 +162,9 @@ struct Composer: View {
     @State private var taking = false
     @State private var chosen: [PhotosPickerItem] = []
     @State private var getting = false
+    /// Discord's own emoji, and whether they're shown.
+    @State private var own: [Emo] = []
+    @State private var picking = false
     private let box = Outbox.shared, prefs = Prefs.shared
     private var typed: Typed { box[m.file] }
     private var empty: Bool { typed.t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -161,6 +181,7 @@ struct Composer: View {
         .onReceive(NotificationCenter.default.publisher(for: .write)) { if $0.object as? String == m.file { on = true } }
         .photosPicker(isPresented: $choosing, selection: $chosen, maxSelectionCount: 10, matching: .any(of: [.images, .videos]), preferredItemEncoding: .compatible)
         .onChange(of: chosen) { _, l in guard !l.isEmpty else { return }; chosen = []; getting = true; Task { let u = await Outgoing.files(l); try? await Task.sleep(for: .milliseconds(600)); getting = false; if u.isEmpty { Store.shared.say("Those couldn’t be read") } else { give(u) } } }
+        .task(id: way?.id) { if way?.id == "discord" { own = await Core.shared.ask("custom") ?? [] } }
         .fullScreenCover(isPresented: $taking) { CameraView { i in taking = false; if let i, let u = Outgoing.photo(i) { Task { try? await Task.sleep(for: .milliseconds(500)); give([u]) } } }.ignoresSafeArea() }
         .overlay(alignment: .top) { if getting { Label { Text("Getting them ready…") } icon: { ProgressView() }.font(.footnote.weight(.semibold)).padding(.horizontal, 16).padding(.vertical, 10).glassEffect(.regular, in: .capsule).offset(y: -44) } }
     }
@@ -169,6 +190,21 @@ struct Composer: View {
         let apple = ["imessage", "sms", ""].contains(m.info?.way ?? "") && !(m.info?.apple ?? []).isEmpty
         m.sheet = apple && AppleWindow.can ? .apple(u) : .out(u)
         if m.sheet?.id == "out", let i = m.info { Store.shared.say("Choose \(way?.l ?? "the app"), then \(i.short)") }
+    }
+    /// What's being typed after a ":", for finding one of Discord's own emoji by its name.
+    private var half: String? { guard let r = typed.t.range(of: "(?:^|\\s):(\\w{2,32})$", options: .regularExpression) else { return nil }; return typed.t[r].trimmingCharacters(in: .whitespaces).dropFirst().lowercased() }
+    private var offered: [Emo] { if let h = half { return Array(own.filter { $0.e.lowercased().contains(h) }.prefix(12)) }; return picking ? own : [] }
+    @ViewBuilder private var emojiRow: some View {
+        let l = offered
+        if !l.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: 2) { ForEach(l) { e in Button { Buzz.tick(); put(e) } label: { EmojiView(e: e.e, img: e.img, size: 32).frame(width: 46, height: 46).contentShape(.rect) }.buttonStyle(.plain).accessibilityLabel(e.e).accessibilityIdentifier("own-" + e.e) } }.padding(.horizontal, 10)
+            }.frame(height: 50).padding(.top, 4)
+        }
+    }
+    private func put(_ e: Emo) {
+        var t = typed.t; if let h = half { t.removeLast(h.count + 1) } else if let c = t.last, !c.isWhitespace { t += " " }
+        box[m.file].t = t + e.e + " "
     }
     private var writer: some View {
         GlassEffectContainer(spacing: 8) {
@@ -192,8 +228,10 @@ struct Composer: View {
                             Button { withAnimation(.snappy(duration: 0.2)) { box[m.file].re = nil } } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.dim) }.buttonStyle(.plain).accessibilityLabel("Not a reply")
                         }.padding(.leading, 15).padding(.trailing, 12).padding(.top, 10).padding(.bottom, 2)
                     }
+                    if way?.id == "discord" { emojiRow }
                     HStack(alignment: .bottom, spacing: 4) {
                         TextField(way?.l ?? "Message", text: Binding { typed.t } set: { box[m.file].t = $0 }, axis: .vertical).lineLimit(1...8).font(.system(size: max(16, prefs.size))).focused($on).padding(.leading, 16).padding(.vertical, 11).accessibilityIdentifier("box")
+                        if way?.id == "discord", !own.isEmpty { Button { Buzz.tick(); withAnimation(.snappy(duration: 0.2)) { picking.toggle() } } label: { Image(systemName: picking ? "face.smiling.inverse" : "face.smiling").font(.system(size: 20)).foregroundStyle(picking ? Theme.accent : Theme.dim).frame(width: 34, height: 44).contentShape(.rect) }.buttonStyle(.plain).accessibilityLabel("Discord emoji").accessibilityIdentifier("own-emoji") }
                         Button { Task { await m.send() } } label: { Image(systemName: "arrow.up").font(.system(size: 16, weight: .bold)).foregroundStyle(empty ? Theme.dim : Color(hex: way?.p.t ?? "#ffffff")).frame(width: 34, height: 34).background(empty ? AnyShapeStyle(Theme.dim.opacity(0.18)) : AnyShapeStyle(LinearGradient(colors: [Color(hex: way?.p.c2 ?? "#4f46e5"), Color(hex: way?.p.c ?? "#4f46e5")], startPoint: .top, endPoint: .bottom)), in: .circle) }
                             .buttonStyle(.plain).disabled(empty).padding(5).accessibilityLabel("Send by \(way?.l ?? "")").accessibilityIdentifier("send").animation(.snappy(duration: 0.18), value: empty)
                     }
@@ -263,6 +301,7 @@ struct MessageMenu: View {
         if let u = x.links.first { l.append(Item(t: "Copy link", icon: "link") { UIPasteboard.general.string = u; Store.shared.say("Copied") }) }
         if Foreign.is(x.text) { l.append(Item(t: "Translate", icon: "translate") { m.foreign = x.text }) }
         if x.comment == 1 { l.append(Item(t: "Comment", icon: "text.bubble") { m.sheet = .comment(x) }) }
+        if !x.fix.isEmpty, Store.shared.sync.fixes { l.append(Item(t: x.fix.count == 1 ? x.fix[0].act : "Correct what’s written", icon: "pencil.line") { m.sheet = .fix(x) }) }
         if x.me == 0, held.row.k == "m" { l.append(Item(t: "Remind me", icon: "alarm") { m.sheet = .remind(x) }) }
         if let i = held.row.i, held.row.k == "m" { l.append(Item(t: "Select more", icon: "checkmark.circle") { withAnimation(.snappy) { m.picked = [i] } }) }
         l.append(Item(t: "Info", icon: "info.circle") { m.sheet = .info(x) })

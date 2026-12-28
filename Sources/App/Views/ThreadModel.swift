@@ -13,6 +13,10 @@ import SwiftUI
     var fresh = 0
     var day = ""
     var dayOn = false
+    /// How far through the conversation the screen is, and the handle on the right while it's dragged.
+    var through = 1.0
+    struct Scrub: Equatable { var at = 0.0, day = "" }
+    var scrub: Scrub? = nil
     /// Reading mode: nothing but the messages, and nothing reacts to a touch but scrolling.
     var plain = false
     /// The text size, shown for a moment while it's being changed.
@@ -42,7 +46,7 @@ import SwiftUI
     private var spots: [String: Spot] { get { UserDefaults.standard.data(forKey: "spots").flatMap { try? JSONDecoder().decode([String: Spot].self, from: $0) } ?? [:] } set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: "spots") } }
     struct Finding: Equatable { var q: String, name = "", hits: [Hit], at: Int }
     struct Held: Equatable { var row: Row, frame: CGRect, info: Info? }
-    enum Sheet: Identifiable { case details, photos, draft, find, date, info(Info), comment(Info), emoji(Info), remind(Info?), words(String), share(String), file(URL), out([URL]), apple([URL]), bring; var id: String { switch self { case .details: "details"; case .photos: "photos"; case .draft: "draft"; case .find: "find"; case .date: "date"; case .info(let i): "i" + i.id; case .comment(let i): "c" + i.id; case .emoji(let i): "e" + i.id; case .remind: "remind"; case .words: "words"; case .share: "share"; case .file: "file"; case .out: "out"; case .bring: "bring"; case .apple: "apple" } } }
+    enum Sheet: Identifiable { case details, photos, draft, find, date, info(Info), comment(Info), fix(Info), emoji(Info), remind(Info?), words(String), share(String), file(URL), out([URL]), apple([URL]), bring; var id: String { switch self { case .details: "details"; case .photos: "photos"; case .draft: "draft"; case .find: "find"; case .date: "date"; case .info(let i): "i" + i.id; case .comment(let i): "c" + i.id; case .fix(let i): "f" + i.id; case .emoji(let i): "e" + i.id; case .remind: "remind"; case .words: "words"; case .share: "share"; case .file: "file"; case .out: "out"; case .bring: "bring"; case .apple: "apple" } } }
     struct Reviewing: Identifiable { let id = UUID(); var r: Review, only: Bool, way: String, quick: Bool, hasDraft: Bool, done: (Answer) -> Void }
     enum Answer { case send, draft, no }
     struct Viewing: Identifiable { let id = UUID(); var pics: [Pic], at: Int }
@@ -149,6 +153,14 @@ import SwiftUI
             try? await Task.sleep(for: .milliseconds(1300)); if flash == r.id { withAnimation { flash = nil } }
         }
     }
+    func scrubbed(_ x: Double) {
+        if scrub == nil { Buzz.tap() }; scrub = Scrub(at: x, day: scrub?.day ?? day)
+        Task { if let r: OnDate = await core.ask("dayAt", f, .num(x)), scrub != nil, scrub?.day != r.day { scrub?.day = r.day; Buzz.tick() } }
+    }
+    func scrubbed() {
+        guard let s = scrub else { return }; through = s.at
+        Task { if let r: OnDate = await core.ask("dayAt", f, .num(s.at)) { jump(r.i) }; try? await Task.sleep(for: .milliseconds(900)); if scrub == s || scrub?.at == s.at { withAnimation { scrub = nil } } }
+    }
     func toDate(_ d: Date) {
         let s = d.formatted(.iso8601.year().month().day().timeZone(separator: .omitted)).prefix(10), c = Calendar.current.dateComponents([.year, .month, .day], from: d)
         let day = c.year.map { String(format: "%04d-%02d-%02d", $0, c.month ?? 1, c.day ?? 1) } ?? String(s)
@@ -205,7 +217,8 @@ import SwiftUI
         guard !sending else { return }; sending = true; defer { sending = false }
         let t = box[file], text = t.t.trimmingCharacters(in: .whitespacesAndNewlines); guard !text.isEmpty, let way = info?.way, !way.isEmpty else { return }
         guard await ask([text], way: way, md: false, reacts: [], quick: false) == .send else { return }
-        box.add(file, [text], way: way, md: false, reply: t.re, refs: [], count: count)
+        let words = way == "discord" ? (await core.ask("spell", .str(text), .str(way)) ?? text) : text      // (:name: is one of Discord's own emoji)
+        box.add(file, [words], way: way, md: false, reply: t.re, refs: [], count: count)
         if box[file].t == t.t { box[file] = Typed(way: box[file].way) } else { box[file].re = nil }
         Buzz.tap(); await draw(); list?.toEnd(true)
     }
@@ -226,7 +239,7 @@ import SwiftUI
         switch a {
         case "retry": box.retry(id)
         case "again": box.sendAgain(id, count: count)
-        case "edit": if let x = box.out.first(where: { $0.id == id }) { box.drop(id); Task { box.put(file, x.md ? (await core.ask("review", f, .arr([.str(x.text)]), .str(x.app), .arr([]), .bool(true), as: Review.self)?.texts.first ?? x.text) : x.text); if let r = x.reply { box[file].re = ReplyTo(to: r, who: x.replyWho, words: x.replyWords, way: x.app, i: -1) }; NotificationCenter.default.post(name: .write, object: file) } }
+        case "edit": if let x = box.out.first(where: { $0.id == id }) { box.drop(id); Task { box.put(file, x.md ? (await core.ask("review", f, .arr([.str(x.text)]), .str(x.app), .arr([]), .bool(true), as: Review.self)?.texts.first ?? x.text) : x.text.replacingOccurrences(of: "<a?:(\\w+):\\d+>", with: ":$1:", options: .regularExpression)); if let r = x.reply { box[file].re = ReplyTo(to: r, who: x.replyWho, words: x.replyWords, way: x.app, i: -1) }; NotificationCenter.default.post(name: .write, object: file) } }
         default: box.drop(id)
         }
         Task { await draw(); await store.redraw() }
@@ -262,7 +275,8 @@ import SwiftUI
         let t = box[file]; guard !t.t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         var ref: JSONValue = .null; if let r = t.re, r.i >= 0, let s: String = await core.ask("ref", f, .num(Double(r.i))) { ref = .str(s) }
         store.say("Saving…")
-        let a = await Asking.sure("draft", file, ["messages": .arr([.str(t.t)]), "md": .bool(false), "replies": .arr([ref])])
+        let spelt: String? = info?.way == "discord" ? (await core.ask("spellDraft", .str(t.t), .str("discord"))) : nil
+        let a = await Asking.sure("draft", file, ["messages": .arr([.str(spelt ?? t.t)]), "md": .bool(spelt != nil), "replies": .arr([ref])])
         if a.state == "sent" { if box[file].t == t.t { box[file] = Typed(way: t.way) }; Buzz.good(); store.say("Saved as a draft") } else { store.say("Not saved. " + a.why) }
     }
 }

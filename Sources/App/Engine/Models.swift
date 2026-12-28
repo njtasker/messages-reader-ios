@@ -46,8 +46,15 @@ struct Emo: Codable, Hashable, Identifiable { var id = "", e = "", img = "" }
 struct Said: Codable, Hashable { var t = "", by = "" }
 struct Info: Codable, Hashable, Identifiable {
     var i = 0, key = "", who = "", me = 0, when = "", plat = "", status = "", ai = 0, text = "", words = "", to = Point(), way = ""
-    var react = "", quick: [Emo] = [], mine: [String] = [], held: [String] = [], hasDraft = 0, reply = 0, comment = 0, rx: [Reaction] = [], links: [String] = [], ds: [Said] = [], was: [Said] = [], cm: [SideNote] = []
+    var react = "", quick: [Emo] = [], mine: [String] = [], held: [String] = [], hasDraft = 0, reply = 0, comment = 0, rx: [Reaction] = [], links: [String] = [], ds: [Said] = [], was: [Said] = [], cm: [SideNote] = [], fix: [Fix] = []
     var id: String { key }
+}
+/// Something written about a message that can be put right here. a: the recording or picture.
+struct Fix: Codable, Hashable, Identifiable {
+    var w = "", t = "", a: Att? = nil
+    var id: String { w + (a?.f ?? "") }
+    var icon: String { w == "transcript" ? "waveform" : w == "summary" ? "phone" : "photo" }
+    var act: String { w == "transcript" ? "Correct the transcript" : w == "summary" ? (t.isEmpty ? "Add a summary" : "Change the summary") : t.isEmpty ? "Describe the picture" : "Correct the description" }
 }
 struct EmojiChoices: Codable { var mine: [Emo] = [], theirs: [Emo] = [] }
 struct ReviewReact: Codable, Hashable { var id = "", e = "", img = "", who = "", words = "" }

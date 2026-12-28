@@ -342,6 +342,8 @@ const Core = (function () {
   /** The message that's drawn for i (copies sent to other apps are drawn once). */
   function shown(f, i) { const c = get(f); while (c && i > 0 && c.messages[i] && (c._twinSkip.has(c.messages[i].uid) || c._callSkip.has(c.messages[i].uid))) i--; return i; }
   function onDate(f, d) { const c = get(f); if (!c || !c.messages.length) return null; let i = c.messages.findIndex((m) => m.date && m.date >= d); if (i < 0) i = c.messages.length - 1; return { i: shown(f, i), exact: c.messages[i].date === d ? 1 : 0, day: D.day(c.messages[i].date) }; }
+  /** What's so far through a conversation (0: its start, 1: its end), for the handle that's dragged. */
+  function dayAt(f, x) { const c = get(f), n = c ? c.messages.length : 0; if (!n) return null; let i = Math.max(0, Math.min(n - 1, Math.round(x * (n - 1)))); const j = i; while (i < n - 1 && !c.messages[i].date) i++; return { i: shown(f, j), exact: 1, day: c.messages[i].date ? dateLong(c.messages[i].date) : '' }; }
   /** Which days have messages, for the calendar: { 2026-12-01: 14 } */
   function days(f) { const o = {}, c = get(f); if (c) for (const m of c.messages) if (m.date && m.sender !== 'System') o[m.date] = (o[m.date] || 0) + 1; return o; }
 
@@ -350,18 +352,41 @@ const Core = (function () {
   const plainRef = (c) => (y) => D.plain(c, y);
   const draftOf = (c) => { const d = drafts.get(stem(c.file)); return d && d.versions.length ? { d, v: d.versions[d.versions.length - 1] } : null; };
   const held = (c) => { const x = draftOf(c); return x ? (x.v.reacts || []).map((r) => ({ emoji: F.canonEmoji(r.emoji), ref: r.ref, m: Drafts.findRef(c.messages, r.ref, plainRef(c), true) })) : []; };
-  /** Everything about one message: what can be done with it, and what's known about it. */
   /** Where a message is now, by what it's called. */
   const whereIs = (f, key) => { const c = named(f); return c ? c.messages.findIndex((m) => m.key === key) : -1; };
+  /** What's written about it that can be put right: what's said in a recording, what a picture shows, what a call was about. */
+  function fixes(m) {
+    const l = []; if (m.deleted) return l;
+    for (const a of m.attachments) { const o = att(a); if (o.tr && a.file) l.push({ w: 'transcript', t: o.tr, a: o }); if (o.k === 'image' && a.file && !/\.svg$/i.test(a.file)) l.push({ w: 'description', t: o.ds || '', a: o }); }
+    if (D.call(m)) l.push({ w: 'summary', t: m.summary ? m.summary.text : '', a: null });
+    return l;
+  }
+  /** Everything about one message: what can be done with it, and what's known about it. */
   function info(f, i) {
     const c = named(f), m = c && c.messages[i]; if (!m) return null;
     const w = canReact(c, m), mine = m.reactions.filter((r) => r.by === 'Me').map((r) => r.emoji), inDraft = held(c).filter((x) => x.m === m).map((x) => x.emoji), any = !!way(c);
     return { i, key: m.key, who: D.who(c, m.sender), me: m.sender === 'Me' ? 1 : 0, when: [m.date ? D.day(m.date) : '', D.time(m.time, m.approx)].filter(Boolean).join(', '), plat: D.platOf(c, m), status: m.status || '', ai: m.ai ? 1 : 0, text: D.plain(c, m), words: quote(c, m), to: point(c, m), way: wayOf(c, m) || '',
       react: w || '', quick: w ? [...new Set(QUICK[w].concat(mine, inDraft))].map((e) => reactionOf(e, c, D.platOf(c, m))) : [], mine, held: inDraft, hasDraft: draftOf(c) ? 1 : 0, reply: m.sender !== 'System' && !m.unsent && !m.scheduled && any ? 1 : 0, comment: m.date ? 1 : 0,
       rx: reactions(c, m), links: [...new Set((String(m.text || '').match(/https?:\/\/[^\s<>"]+/g) || []).map((u) => u.replace(/[)\].,!?;:'*_|]+$/, '')))],
-      ds: m.attachments.filter((a) => a.description && a.description.text).map((a) => ({ t: a.description.text, by: /claude/i.test(a.description.source) ? 'Described by Claude' : a.description.edited ? 'Your description' : 'Described by AI on your PC' })), was: (m.history || []).slice().reverse().map((v) => ({ t: v.text, by: v.when || '' })), cm: notesOf(m) };
+      ds: m.attachments.filter((a) => a.description && a.description.text).map((a) => ({ t: a.description.text, by: /claude/i.test(a.description.source) ? 'Described by Claude' : a.description.edited ? 'Your description' : 'Described by AI on your PC' })), was: (m.history || []).slice().reverse().map((v) => ({ t: v.text, by: v.when || '' })), cm: notesOf(m), fix: fixes(m) };
   }
   const reactionOf = (e, c, p) => { const x = /^<(a?):(\w+):(\d+)>$/.exec(e); return { id: e, e: x ? ':' + x[2] + ':' : e, img: x ? 'Emoji/Discord/' + x[3] + (x[1] ? '.gif' : '.png') : c ? drawn(c, p, e) : '' }; };
+  /**
+   * Discord's own emoji (servers' ones) you can write with: those you've used yourself, most used first, then everyone else's here.
+   * In the message box they're ":name:", as in Discord; `spell` makes them what Discord wants when it's sent.
+   */
+  const CUSTOM = /<a?:\w{1,40}:\d{5,25}>/g; let customAt = { k: '', l: [] };
+  function customs() {
+    const k = S.convs.length + ' ' + S.convs.reduce((n, c) => n + c.messages.length, 0); if (customAt.k === k) return customAt.l;
+    const n = new Map(), add = (e, m) => { const x = n.get(e) || [0, 0]; x[m ? 0 : 1]++; n.set(e, x); };
+    for (const c of S.convs) for (const m of c.messages) { if (m.text && m.text.includes('<')) for (const e of m.text.match(CUSTOM) || []) add(e, m.sender === 'Me'); for (const r of m.reactions) if (r.emoji[0] === '<') add(r.emoji, r.by === 'Me'); }
+    customAt = { k, l: [...n].sort((a, b) => b[1][0] - a[1][0] || b[1][1] - a[1][1]).map(([e, x]) => ({ e, mine: x[0], name: /:(\w+):/.exec(e)[1] })) }; return customAt.l;
+  }
+  function custom() { const seen = new Set(); return customs().filter((x) => !seen.has(x.name) && seen.add(x.name)).slice(0, 60).map((x) => reactionOf(x.e)); }
+  const SPELT = /<a?:\w{1,40}:\d{5,25}>|:(\w{2,32}):/g, called = (n) => (customs().find((x) => x.name === n) || {}).e;
+  function spell(t, way) { return way === 'discord' ? t.replace(SPELT, (x, n) => (n && called(n)) || x) : t; }
+  /** The same for a draft, where everything else that looks like formatting has to stay as it was typed. */
+  function spellDraft(t, way) { let o = '', at = 0; if (way === 'discord') for (const m of t.matchAll(SPELT)) { const e = m[1] && called(m[1]); if (!e) continue; o += Markup.escape(t.slice(at, m.index)) + e; at = m.index + m[0].length; } return o + Markup.escape(t.slice(at)); }
   function emojis(f, i) {
     const c = get(f), m = c && c.messages[i]; if (!m) return { mine: [], theirs: [] }; const w = canReact(c, m), own = (e) => /^<a?:\w+:\d+>$/.test(e), n = new Map(), theirs = [];
     const lk = (x, k) => { for (const y of x.messages.slice(-1500)) for (const r of y.reactions) if (r.by === 'Me') n.set(r.emoji, (n.get(r.emoji) || 0) + k); };
@@ -385,7 +410,7 @@ const Core = (function () {
   /** Which of these (sent from here) have arrived in the conversation. mine: [{ id, app, text, md, reply, n0, at, state, ended, lost }] → ids to take away */
   function settle(f, mine) {
     const c = get(f); if (!c) return [];
-    const norm = (t) => t.replace(/\s+/g, ' ').trim(), used = new Set(), gone = [];
+    const norm = (t) => t.replace(/<a?:(\w+):\d+>/g, ':$1:').replace(/\s+/g, ' ').trim(), used = new Set(), gone = [];
     for (const x of mine) {
       if (x.state === 'failed' && !x.lost) continue;
       const t = norm(x.app === 'discord' && !x.md ? RichText.discordPlain(x.text) : x.md ? Markup.toPlain(x.text) : x.text), from = Math.max(0, Math.min(x.n0, c.messages.length - 60));
@@ -672,7 +697,7 @@ const Core = (function () {
   }
   const people = () => S.convs.filter((c) => c.messages.length && !hidden(c)).sort(newest).map((c) => ({ f: c.file, n: D.nameOf(c), a: avatarOf(c), w: way(c) ? 1 : 0, k: [c.meta.nickname, c.meta.first_name, c.meta.surname].filter(Boolean).join(' ') }));
 
-  const api = { setPrefs, setLayout, look, load, drop, loadDraft, dropDraft, ready, setSend, setRead, setEmoji, list, draftList, seen, tidyRead, replyMenu, mark, hide, open, newAt, rows, shown, onDate, days, info, emojis, oneEmoji, review, settle, pending, search, find, filters, copy, details, pics, links, files, media, activity, draft, excerpt, escapeMd, ref, widget, people, past, comments, bring, everyone, browse, whereIs };
+  const api = { setPrefs, setLayout, look, load, drop, loadDraft, dropDraft, ready, setSend, setRead, setEmoji, list, draftList, seen, tidyRead, replyMenu, mark, hide, open, newAt, rows, shown, onDate, dayAt, days, info, custom, spell, spellDraft, emojis, oneEmoji, review, settle, pending, search, find, filters, copy, details, pics, links, files, media, activity, draft, excerpt, escapeMd, ref, widget, people, past, comments, bring, everyone, browse, whereIs };
   /** The one way in for Swift: a name and its arguments as JSON. → JSON */
   function call(name, args) { const r = api[name].apply(null, args ? JSON.parse(args) : []); return r === undefined ? 'null' : JSON.stringify(r); }
   return Object.assign({ call, blocksOf }, api);

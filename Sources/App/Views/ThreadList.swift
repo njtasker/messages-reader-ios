@@ -133,9 +133,10 @@ struct ThreadList: UIViewRepresentable {
         let y = cv.contentOffset.y + cv.bounds.height - (insets?.top ?? 0) - 30
         guard let p = cv.indexPathForItem(at: CGPoint(x: cv.bounds.midX, y: y)) ?? cv.indexPathForItem(at: CGPoint(x: cv.bounds.midX, y: y - 40)), let id = data.itemIdentifier(for: p), let r = byID[id] else { return }
         let d = r.k == "d" ? r.t : r.day
+        if let i = r.i, let n = model.info?.count, n > 1 { let x = Double(i) / Double(n - 1); if abs(x - model.through) > 0.004 { model.through = x } }
         if let d, model.day != d { model.day = d }
         if !model.dayOn { withAnimation(.easeOut(duration: 0.15)) { model.dayOn = true } }
-        dayTask?.cancel(); dayTask = Task { try? await Task.sleep(for: .seconds(1.3)); if !Task.isCancelled { withAnimation(.easeIn(duration: 0.3)) { model.dayOn = false } } }
+        dayTask?.cancel(); dayTask = Task { try? await Task.sleep(for: .seconds(Testing.hold ? 12 : 1.7)); if !Task.isCancelled { withAnimation(.easeIn(duration: 0.3)) { model.dayOn = false } } }
     }
 
     /* ------------------------------------------------------------ swiping a message to reply, and holding one */

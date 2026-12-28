@@ -12,7 +12,7 @@ import LocalAuthentication
         WindowGroup {
             RootView().tint(Theme.accent)
                 .background { Raised(on: prefs.grey, style: scheme) }
-                .task { Trouble.shared.begin(); await store.start() }
+                .task { Trouble.shared.begin(); await store.start(); await Signed.warn() }
                 .onOpenURL { u in if u.host() == "c", let f = u.path(percentEncoded: true).dropFirst().removingPercentEncoding, !f.isEmpty { store.open(f) } }
         }
         .onChange(of: scene) { _, s in
@@ -67,7 +67,7 @@ final class IconMenu: NSObject, UIApplicationDelegate {
 extension Store {
     func background() async {
         await start(); guard phase == .ready, UIApplication.shared.applicationState == .background else { return }
-        pause(); _ = try? await once(0); await Handout.shared.write(); await Keeper.shared.run()
+        pause(); _ = try? await once(0); await Handout.shared.write(); await Signed.warn(); await Keeper.shared.run()
         if UIApplication.shared.applicationState != .background { follow() }      // (you opened it meanwhile)
     }
 }
@@ -171,6 +171,7 @@ struct LockScreen: View {
         return false
         #endif
     }()
+    static let hold = still && ProcessInfo.processInfo.environment["TEST_HOLD"] != nil      // (what shows for a moment stays long enough to be tapped by a slow test)
     nonisolated static var still2: Bool { ProcessInfo.processInfo.environment["TEST_LAYOUT"] != nil }
     /// Something for the test's own log.
     static func note(_ t: String) { if still { Task { _ = try? await Net.shared.post("/test/note", ["t": .str(t)]) } } }

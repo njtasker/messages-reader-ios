@@ -261,9 +261,9 @@ final class AppTests: XCTestCase {
     @MainActor func test45Remind() async throws {
         let board = XCUIApplication(bundleIdentifier: "com.apple.springboard"); start(); open("Aroha Ngata"); await rest(1.5); let t = message("I also washed it"); XCTAssertTrue(t.waitForExistence(timeout: 5)); t.press(forDuration: 0.6); await rest(); shot("65-menu"); app.buttons["Remind me"].firstMatch.tap(); await rest(1.2); shot("65-remind")
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'In a moment'")).firstMatch.tap(); let ok = board.buttons["Allow"].firstMatch; var set = false; for _ in 0..<10 where !set { if ok.exists { ok.tap() }; set = has("Reminder set", 1) }; XCTAssertTrue(set); shot("65-set"); app.navigationBars.buttons.element(boundBy: 0).tap(); await rest(); shot("65-list"); XCUIDevice.shared.press(.home)
-        let n = board.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'NotificationShortLookView' OR label CONTAINS 'wanted to get back'")).firstMatch, came = n.waitForExistence(timeout: 25); shot("65-notification"); XCTAssertTrue(came, "no reminder"); await rest(1.2); board.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
+        let n = board.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'NotificationShortLookView' OR label CONTAINS 'wanted to get back'")).firstMatch, came = n.waitForExistence(timeout: 25); shot("65-notification"); XCTAssertTrue(came, "no reminder"); await rest(1.2); board.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.112)).tap(); print("STATE", app.state.rawValue); for k in 1...4 { await rest(2); shot("65-after-\(k)"); print("STATE", app.state.rawValue) }
         // on a slow Mac it has gone up again by now: it's still there when pulled down from the top
-        if !app.wait(for: .runningForeground, timeout: 5) { board.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0)).press(forDuration: 0.1, thenDragTo: board.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.8))); await rest(1.5); shot("65-pulled"); let p = board.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'wanted to get back'")).firstMatch; if p.waitForExistence(timeout: 5) { p.tap() } }
+        if !app.collectionViews["thread"].waitForExistence(timeout: 8) { XCUIDevice.shared.press(.home); await rest(1.5); board.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0)).press(forDuration: 0.1, thenDragTo: board.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.8))); await rest(1.5); shot("65-pulled"); let p = board.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'wanted to get back'")).firstMatch; if p.waitForExistence(timeout: 5) { p.tap() } }
         XCTAssertTrue(app.collectionViews["thread"].waitForExistence(timeout: 12)); XCTAssertTrue(message("I also washed it").waitForExistence(timeout: 5)); await rest(); shot("65-tapped")
     }
     /// Two computers with the same messages: when the one in use stops answering, the other is used, and a message still goes once.
@@ -325,6 +325,33 @@ final class AppTests: XCTestCase {
     @MainActor func test54Bring() async throws {
         start(); open("Maya Lindqvist"); await rest(2); app.buttons["ways"].tap(); await rest(); app.buttons["Things to bring up"].tap(); await rest(1.5); shot("74-bring"); app.swipeUp(); await rest(); shot("74-bring-down"); app.swipeDown(); await rest()
         let q = app.buttons["asked"].firstMatch; XCTAssertTrue(q.waitForExistence(timeout: 5)); q.tap(); await rest(1.5); shot("74-replying"); XCTAssertTrue(app.buttons["Not a reply"].waitForExistence(timeout: 5))
+    }
+    /// A transcript, what a picture shows and what a call was about can be put right here.
+    @MainActor func test55Fix() async throws {
+        start(); open("Maya Lindqvist"); await rest(3)
+        func fix(_ on: String, _ b: String, _ add: String, _ pic: String) async throws {
+            let r = on == "Call" ? app.collectionViews["thread"].staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Call ·'")).firstMatch : message(on); for _ in 0..<6 where !r.exists || !r.isHittable || r.frame.minY < 140 { app.swipeDown(velocity: .slow); await rest(0.7) }
+            r.press(forDuration: 0.6); let i = app.buttons[b].firstMatch; XCTAssertTrue(i.waitForExistence(timeout: 4), b); shot("75-menu-" + pic); i.tap(); await rest(1.5)
+            let t = app.textViews["fix-box"].exists ? app.textViews["fix-box"] : app.textFields["fix-box"]; XCTAssertTrue(t.waitForExistence(timeout: 5)); shot("75-" + pic); t.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.95)).tap(); t.typeText(add); await rest(); shot("75-typed-" + pic)
+            app.swipeUp(velocity: .slow); app.buttons["save-fix"].firstMatch.tap(); XCTAssertTrue(has("saved", 8)); await rest(1.5); shot("75-saved-" + pic)
+        }
+        try await fix("Call", "Change the summary", " And the garden", "call")
+        try await fix("straight face", "Correct the transcript", " honestly", "voice")
+        let n = try await log().compactMap { ($0["b"] as? [String: Any])?["words"] as? [String: Any] }.map { $0["what"] as? String ?? "" }; XCTAssertEqual(Array(n.suffix(2)), ["summary", "transcript"])
+    }
+    /// Discord's own emoji: from the row, and by typing its name. What's sent is what Discord wants.
+    @MainActor func test56Own() async throws {
+        start(); open("Tramping Crew"); await rest(2); let box = app.textFields["box"].exists ? app.textFields["box"] : app.textViews["box"]; box.tap(); box.typeText("we did it"); app.buttons["own-emoji"].tap(); await rest(); shot("76-row"); app.buttons["own-:hooray:"].firstMatch.tap(); app.buttons["own-emoji"].tap()
+        box.typeText("again :hoo"); await rest(); shot("76-typing"); app.buttons["own-:hooray:"].firstMatch.tap(); await rest(0.5); XCTAssertEqual((box.value as? String ?? "").trimmingCharacters(in: .whitespaces), "we did it :hooray: again :hooray:"); shot("76-typed")
+        app.buttons["send"].tap(); await rest(1.5); await rest(3); shot("76-sent")
+        let e = "<:hooray:111111111111111111>", n = try await sent("send", "we did it \(e) again \(e)"); XCTAssertEqual(n, 1)
+    }
+    /// Before its signature runs out, it says so.
+    @MainActor func test57Signed() async throws { start(more: ["TEST_SIGNED": "30"]); XCTAssertTrue(chat("Maya Lindqvist").waitForExistence(timeout: 20)); XCTAssertTrue(has("It stops opening", 5)); await rest(); shot("77-signed"); app.buttons["settings"].tap(); await rest(); XCTAssertTrue(app.staticTexts["Signed by AltStore until"].waitForExistence(timeout: 2) || { app.swipeUp(); return has("Signed by AltStore until", 4) }()); shot("77-settings") }
+    /// The handle beside a long conversation goes straight to somewhere in it.
+    @MainActor func test58Handle() async throws {
+        start(more: ["TEST_HOLD": "1"]); open("Maya Lindqvist"); await rest(2); let l = app.collectionViews["thread"]; l.swipeDown(velocity: .fast); l.swipeDown(velocity: .fast); let h = app.descendants(matching: .any)["handle"].firstMatch; XCTAssertTrue(h.waitForExistence(timeout: 2)); shot("78-handle")
+        let a = h.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5)); a.press(forDuration: 0.1, thenDragTo: a.withOffset(CGVector(dx: 0, dy: -260)), withVelocity: 400, thenHoldForDuration: 0.4); shot("78-dragged"); await rest(2.5); shot("78-there"); XCTAssertTrue(app.buttons["Latest messages"].exists)
     }
     /// Searching also looks in your own notes about people.
     @MainActor func test28Notes() async throws {

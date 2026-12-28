@@ -12,5 +12,5 @@ if [ ! -f build/warm ]; then for i in $(seq 40); do [ "$(sysctl -n vm.loadavg | 
 took "iPhone ready"
 pkill -f mock/server.js; (node mock/server.js 8799 > out/mock.log 2>&1 &); rm -f ~/Library/Logs/DiagnosticReports/Messages*
 only=""; for t in $1; do only="$only -only-testing:MessagesUITests/AppTests/$t"; done
-TEST_RUNNER_SHOTS="$PWD/out/shots" xcodebuild test-without-building -xctestrun build/Build/Products/*.xctestrun -destination "id=$DEVICE" $only 2>&1 | tee out/test.log | grep --line-buffered -E "Test Case|TOOK|error:|core.js|Fatal|\*\*" | tee -a out/result.txt
+TEST_RUNNER_SHOTS="$PWD/out/shots" xcodebuild test-without-building -xctestrun build/Build/Products/*.xctestrun -destination "id=$DEVICE" $only 2>&1 | tee out/test.log | grep --line-buffered -E "Test Case|TOOK|STATE|error:|core.js|Fatal|\*\*" | tee -a out/result.txt
 took tests; mkdir -p out/crash; cp ~/Library/Logs/DiagnosticReports/Messages* out/crash/ 2>/dev/null || true

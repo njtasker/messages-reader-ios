@@ -39,7 +39,7 @@ struct DetailsPage: View {
             }
         }
         .overlay { if d == nil { ProgressView() } }
-        .navigationTitle("Details").navigationBarTitleDisplayMode(.inline)
+        .contentMargins(.top, 6, for: .scrollContent).navigationTitle("Details").navigationBarTitleDisplayMode(.inline)
         .fullScreenCover(item: $look) { v in ViewerView(pics: v.pics, at: v.at, go: nil) }
         .task(id: Store.shared.tick(file)) { d = await Core.shared.ask("details", .str(file)) ?? d }
         .sheet(item: $changing) { e in NoteView(file: file, groups: d?.groups ?? [], was: e.was) }
@@ -163,7 +163,7 @@ struct ActivityView: View {
                 Section("Time of day") { Chart(Array(a.hours.enumerated()), id: \.offset) { h, n in BarMark(x: .value("Hour", h), y: .value("Messages", n), width: 8).foregroundStyle(mine) }.chartXScale(domain: -0.5...23.5).chartXAxis { AxisMarks(values: [0, 6, 12, 18]) { v in AxisGridLine(); AxisValueLabel { Text(["12 am", "6 am", "12 pm", "6 pm"][(v.as(Int.self) ?? 0) / 6]) } } }.frame(height: 150).padding(.vertical, 8) }
                 if a.plats.count > 1 { Section("Where") { ForEach(a.plats, id: \.self) { p in LabeledContent { Text(p.n.formatted()) } label: { HStack { Circle().fill(Color(hex: p.p.c)).frame(width: 9, height: 9); Text(p.p.n) } } } } }
             }
-        }.navigationTitle("Activity").navigationBarTitleDisplayMode(.inline)
+        }.contentMargins(.top, 6, for: .scrollContent).navigationTitle("Activity").navigationBarTitleDisplayMode(.inline)
         .task { a = await Core.shared.ask("activity", .str(file)); scroll = Calendar.current.date(byAdding: .month, value: -11, to: bars.last?.d ?? Date()) ?? Date() }
     }
     private func big(_ n: Int, _ t: String, _ c: Color) -> some View { VStack(spacing: 2) { Text(n.formatted()).font(.title.bold()).monospacedDigit(); HStack(spacing: 5) { Circle().fill(c).frame(width: 8, height: 8); Text(t).lineLimit(1) }.font(.subheadline).foregroundStyle(Theme.dim) }.frame(maxWidth: .infinity) }

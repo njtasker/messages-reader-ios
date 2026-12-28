@@ -127,6 +127,43 @@ struct CommentView: View {
     }
 }
 
+/// Puts right what's said in a recording, what a picture shows or what a call was about, with the recording or picture above it.
+struct FixView: View {
+    let file: String, i: Info
+    @State private var one: Fix? = nil
+    var body: some View {
+        if let f = one ?? (i.fix.count == 1 ? i.fix[0] : nil) { FixOne(file: file, i: i, f: f) } else {
+            List(i.fix) { f in Button { one = f } label: { HStack(spacing: 12) { if let a = f.a, a.k == "image" { GridPicture(a: a, side: 54).clipShape(.rect(cornerRadius: 10)) } else { Image(systemName: f.icon).foregroundStyle(Theme.accent).frame(width: 54) }; VStack(alignment: .leading, spacing: 2) { Text(f.act).foregroundStyle(Theme.text); if !f.t.isEmpty { Text(f.t).font(.caption).foregroundStyle(Theme.dim).lineLimit(2) } } } }.accessibilityIdentifier("fix-" + f.w) }
+                .bar("Correct what’s written").presentationDetents([.medium, .large])
+        }
+    }
+}
+struct FixOne: View {
+    let file: String, i: Info, f: Fix
+    @Environment(\.dismiss) private var dismiss
+    @State private var text = ""
+    @State private var busy = false
+    private var title: String { f.w == "transcript" ? "Transcript" : f.w == "summary" ? "Call summary" : "Picture description" }
+    private var hint: String { f.w == "transcript" ? "What’s said. [laughs] is a sound, {um} a filler. Your version is never replaced." : f.w == "summary" ? "What you talked about, and anything to follow up. Never sent: you and Claude can read it." : "What it shows: who, where, what’s going on. Search finds it, and Claude reads it. Your version is never replaced." }
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                if let a = f.a { if a.k == "audio" { VoiceView(a: a) } else if a.k == "image" || a.k == "video" { PhotoView(a: a, video: a.k == "video", most: CGSize(width: 340, height: 220)).frame(maxWidth: .infinity) } }
+                TextField(f.w == "summary" ? "What you talked about…" : "What it shows…", text: $text, axis: .vertical).lineLimit(4...16).padding(14).background(Theme.card, in: .rect(cornerRadius: 16)).accessibilityIdentifier("fix-box")
+                Text(hint).font(.footnote).foregroundStyle(Theme.dim)
+                BigButton(t: "Save", busy: busy) { save() }.disabled(text.blank || text == f.t).accessibilityIdentifier("save-fix")
+            }.padding(18)
+        }.scrollDismissesKeyboard(.interactively).bar(title, written: !text.isEmpty && text != f.t).presentationDetents([.large]).onAppear { if text.isEmpty { text = f.t } }
+    }
+    private func save() {
+        busy = true
+        Task {
+            if await Saver.go("comment", file, ["to": .of(i.to), "text": .str(text), "words": .obj(["what": .str(f.w), "file": .str(f.a?.f ?? ""), "was": .str(f.t)])], done: "\(title) saved") { dismiss() }
+            busy = false
+        }
+    }
+}
+
 struct NoteView: View {
     let file: String, groups: [String]
     /// The note being changed, if it isn't a new one.
