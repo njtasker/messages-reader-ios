@@ -107,7 +107,7 @@ final class AppTests: XCTestCase {
         let b = try await log().compactMap { $0["b"] as? [String: Any] }.last { $0["text"] as? String == "Answering that" }; XCTAssertFalse(((b?["reply"] as? [String: Any])?["date"] as? String ?? "").isEmpty, "it didn’t go as a reply")
     }
     @MainActor func test11Draft() async throws {
-        start(); open("Maya Lindqvist"); app.buttons["draft"].tap(); await rest(1.5); shot("13-draft"); app.swipeUp(); await rest(0.7); shot("13-draft-down"); app.swipeDown()
+        start(); open("Maya Lindqvist"); app.buttons["draft"].tap(); await rest(1.5); shot("13-draft"); let ch = app.descendants(matching: .any)["draft-changes"].firstMatch; XCTAssertTrue(ch.exists); ch.tap(); await rest(); shot("13-draft-changes"); ch.tap(); await rest(); app.swipeUp(); await rest(0.7); shot("13-draft-down"); app.swipeDown()
         app.buttons["draft-edit"].tap(); let t = app.descendants(matching: .any)["draft-0"].firstMatch; XCTAssertTrue(t.waitForExistence(timeout: 5)); t.tap(); t.typeText(" yay"); shot("13-draft-edit"); app.swipeDown(); app.buttons["draft-save"].tap(); XCTAssertTrue(has("Version 3")); await rest(); shot("13-draft-saved")
     }
     /// Reacting while there's a draft goes into the draft; sending the draft sends its reaction first, then its messages, once each.
@@ -246,6 +246,14 @@ final class AppTests: XCTestCase {
         app.navigationBars.buttons.element(boundBy: 0).tap(); await rest(); app.buttons["settings"].tap(); await rest(); app.descendants(matching: .any)["storage"].firstMatch.tap(); await rest(1.5); shot("63-storage"); XCTAssertTrue(has("on Wi-Fi")); app.swipeUp(); await rest(); shot("63-storage-down")
     }
     private func fetched() async throws -> [String] { let l = try await JSONSerialization.jsonObject(with: post("/test/got", [:])) as? [[String: Any]] ?? []; return l.compactMap { $0["f"] as? String }.filter { !$0.hasSuffix(".md") } }
+    /// The empty search field offers everything to look through: all the pictures, this day in earlier years, comments.
+    @MainActor func test44Browse() async throws {
+        start(); XCTAssertTrue(chat("Dad").waitForExistence(timeout: 20)); await rest(); shot("64-birthday"); let s = app.searchFields.firstMatch; s.tap(); let past = app.descendants(matching: .any)["browse-past"].firstMatch; XCTAssertTrue(past.waitForExistence(timeout: 8)); await rest(); shot("64-browse")
+        past.tap(); XCTAssertTrue(has("A year ago", 8)); await rest(1.5); shot("64-past"); app.swipeDown(velocity: .fast); await rest(1.5)
+        app.descendants(matching: .any)["browse-said"].firstMatch.tap(); await rest(1.5); shot("64-comments"); app.swipeDown(velocity: .fast); await rest(1.5)
+        app.descendants(matching: .any)["browse-pics"].firstMatch.tap(); await rest(2); shot("64-pics"); app.descendants(matching: .any)["tile"].firstMatch.tap(); await rest(2); shot("64-pic"); app.buttons["More"].firstMatch.tap(); let go = app.buttons["Go to the message"].firstMatch; XCTAssertTrue(go.waitForExistence(timeout: 5)); go.tap()
+        XCTAssertTrue(app.collectionViews["thread"].waitForExistence(timeout: 8)); await rest(1.5); shot("64-gone-there")
+    }
     /// Searching also looks in your own notes about people.
     @MainActor func test28Notes() async throws {
         start(); XCTAssertTrue(chat("Dad").waitForExistence(timeout: 20)); let s = app.searchFields.firstMatch; s.tap(); s.typeText("calls run"); let h = app.buttons["note-hit"].firstMatch; XCTAssertTrue(h.waitForExistence(timeout: 10)); shot("46-notes"); h.tap()

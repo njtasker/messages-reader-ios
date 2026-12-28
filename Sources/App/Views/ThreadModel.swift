@@ -7,6 +7,8 @@ import SwiftUI
     var rows: [Row] = []                 // oldest first
     var far = false
     var atEnd = true
+    /// A message to translate, by iOS.
+    var foreign: String? = nil
     /// How many of theirs came while you were reading further up.
     var fresh = 0
     var day = ""

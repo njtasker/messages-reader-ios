@@ -28,7 +28,7 @@ struct Row: Codable, Hashable, Identifiable {
 
 struct RingState: Codable, Hashable { var k = "none", r = 0.0, since = 0.0, limit = 24.0, chip = "", tip = "", z = 0 }
 struct ConvRow: Codable, Hashable, Identifiable {
-    var f = "", n = "", a = Avatar(), t = "", p: [Run] = [], u = 0 /* unread */, un = 0 /* how many, if known */, d = 0, o: RingState? = nil, g = 0, h = 0, m: [MenuItem]? = nil
+    var f = "", n = "", a = Avatar(), t = "", p: [Run] = [], u = 0 /* unread */, un = 0 /* how many, if known */, d = 0, o: RingState? = nil, g = 0, h = 0, b = 0 /* their birthday: 1 today, 2 tomorrow */, m: [MenuItem]? = nil
     var id: String { f }
 }
 struct Nudge: Codable, Hashable { var f = "", title = "", text = "", more = 0, late = 0, go = "" }
@@ -65,7 +65,10 @@ struct NoteEntry: Codable, Hashable { var t = "", d = "", b: [Block] = [] }
 struct NoteGroup: Codable, Hashable { var n = "", d = "", e: [NoteEntry] = [] }
 struct Member: Codable, Hashable { var n = "", was = "", a = Avatar(), f = "" }
 struct Details: Codable, Hashable { var f = "", n = "", a = Avatar(), o: RingState? = nil, g = 0, kv: [KV] = [], about: [Block] = [], people: [Member] = [], log: [String] = [], photos: [String] = [], groups: [String] = [], notes: [NoteGroup] = [], pics = 0, links = 0, files = 0 }
-struct Pic: Codable, Hashable, Identifiable { var f = "", i = 0, v = 0, who = "", t = "", d = "", m: String? = nil /* its month */; var id: String { "\(i)|\(f)" } }
+struct Pic: Codable, Hashable, Identifiable { var f = "", i = 0, v = 0, who = "", t = "", d = "", m: String? = nil /* its month */, c: String? = nil /* its conversation, when looking through all of them */; var id: String { "\(i)|\(f)" } }
+/// This day in an earlier year.
+struct Past: Codable, Hashable { var y = "", d = "", l: [Hit] = [], p: [Pic] = [] }
+struct Browse: Codable, Hashable { var pics = 0, past = 0, said = 0 }
 struct FileItem: Codable, Hashable { var i = 0, a = Att(), who = "", t = "" }
 struct LinkItem: Codable, Hashable { var u = "", i = 0, h = "", r = "", who = "", t = "" }
 struct MonthCount: Codable, Hashable { var m = "", me = 0, them = 0 }

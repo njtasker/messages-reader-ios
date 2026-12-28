@@ -3,7 +3,7 @@ import AVKit
 import Photos
 
 struct ViewerView: View {
-    let pics: [Pic], go: ((Int) -> Void)?
+    let pics: [Pic], go: ((Pic) -> Void)?
     @State private var at: Int
     @State private var bars = true
     @State private var share: URL? = nil
@@ -11,7 +11,7 @@ struct ViewerView: View {
     @State private var drag: CGFloat = 0
     @Environment(\.dismiss) private var dismiss
     @State private var whole = 0
-    init(pics: [Pic], at: Int, go: ((Int) -> Void)?) { self.pics = pics; self.go = go; _at = State(initialValue: at) }
+    init(pics: [Pic], at: Int, go: ((Pic) -> Void)?) { self.pics = pics; self.go = go; _at = State(initialValue: at) }
     private var p: Pic { pics[min(at, pics.count - 1)] }
     var body: some View {
         ZStack {
@@ -34,7 +34,7 @@ struct ViewerView: View {
     }
     private var menu: some View {
         Menu {
-            if let go { Button("Go to the message", systemImage: "arrow.right") { go(p.i) } }
+            if let go { Button("Go to the message", systemImage: "arrow.right") { go(p) } }
             Button("Save to Photos", systemImage: "square.and.arrow.down") { save() }
             Button("Share", systemImage: "square.and.arrow.up") { get { share = try await Media.shared.named(p.f) } }
         } label: { Group { if getting { ProgressView().tint(.white) } else { Image(systemName: "ellipsis").font(.system(size: 17, weight: .semibold)).foregroundStyle(.white) } }.frame(width: 44, height: 44) }.glassEffect(.regular.interactive(), in: .circle).accessibilityLabel("More")

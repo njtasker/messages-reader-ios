@@ -1,4 +1,6 @@
 import SwiftUI
+import Translation
+import NaturalLanguage
 
 struct ThreadView: View {
     let place: Place
@@ -47,7 +49,8 @@ struct ThreadView: View {
             } }.onAppear { m.showing = true }
         }
         .sheet(item: $m.review) { ReviewView(x: $0) }
-        .fullScreenCover(item: $m.viewer) { v in ViewerView(pics: v.pics, at: v.at) { i in m.viewer = nil; m.jump(i) } }
+        .translationPresentation(isPresented: Binding { m.foreign != nil } set: { if !$0 { m.foreign = nil } }, text: m.foreign ?? "")
+        .fullScreenCover(item: $m.viewer) { v in ViewerView(pics: v.pics, at: v.at) { p in m.viewer = nil; m.jump(p.i) } }
         .background { MenuWindow(m: m) }
     }
     private var page: some View {
@@ -225,6 +228,7 @@ struct MessageMenu: View {
         if x.reply == 1 { l.append(Item(t: "Reply", icon: "arrowshape.turn.up.left") { m.reply(x) }) }
         if !x.text.isEmpty { l.append(Item(t: "Copy", icon: "doc.on.doc") { UIPasteboard.general.string = x.text; Store.shared.say("Copied") }); l.append(Item(t: "Select words", icon: "selection.pin.in.out") { m.sheet = .words(x.text) }) }
         if let u = x.links.first { l.append(Item(t: "Copy link", icon: "link") { UIPasteboard.general.string = u; Store.shared.say("Copied") }) }
+        if Foreign.is(x.text) { l.append(Item(t: "Translate", icon: "translate") { m.foreign = x.text }) }
         if x.comment == 1 { l.append(Item(t: "Comment", icon: "text.bubble") { m.sheet = .comment(x) }) }
         if let i = held.row.i, held.row.k == "m" { l.append(Item(t: "Select more", icon: "checkmark.circle") { withAnimation(.snappy) { m.picked = [i] } }) }
         l.append(Item(t: "Info", icon: "info.circle") { m.sheet = .info(x) })
@@ -233,5 +237,15 @@ struct MessageMenu: View {
     private var actions: some View {
         VStack(spacing: 0) { ForEach(items) { i in Button { close(i.act) } label: { HStack(spacing: 13) { Image(systemName: i.icon).frame(width: 24); Text(i.t); Spacer(minLength: 0) }.font(.body).foregroundStyle(Theme.text).padding(.horizontal, 16).frame(height: 46).contentShape(.rect) }.buttonStyle(.plain) } }
             .padding(.vertical, 5).frame(width: 220).glassEffect(.regular, in: .rect(cornerRadius: 26, style: .continuous))
+    }
+}
+
+/// Whether something's written in a language this iPhone isn't used in. Short things are too hard to tell.
+enum Foreign {
+    static func `is`(_ t: String) -> Bool {
+        guard t.count > 14 else { return false }
+        let r = NLLanguageRecognizer(); r.processString(t)
+        guard let l = r.dominantLanguage, let p = r.languageHypotheses(withMaximum: 1)[l], p > 0.75 else { return false }
+        return !Locale.preferredLanguages.contains { $0.hasPrefix(l.rawValue.prefix(2)) }
     }
 }

@@ -115,8 +115,15 @@ const Core = (function () {
       const moved = c.key > (h.key || '') || (c.key === (h.key || '') && c.messages.length > (h.n || 0));
       if (!moved) { if (h.mode === 'active') return true; if (h.mode === 'show') return false; }
     }
+    if (birthday(c) === 1) return false;      // (a reason to write to someone it's been quiet with)
     const days = +prefs.autoHideDays || 0;
     return !!days && !F.onlineOnly(c.meta) && !!c.last && !!c.last.date && c.last.date < D.addDays(D.today(), -days);
+  }
+  /** 1: their birthday is today, 2: tomorrow. */
+  function birthday(c) {
+    const b = /^(?:\d{4}-|--)(\d\d-\d\d)$/.exec(String(c.meta.birthday || '').trim()); if (!b || D.isGroup(c)) return 0;
+    const is = (day) => day.slice(5) === b[1] || (b[1] === '02-29' && day.slice(5) === '02-28' && new Date(+day.slice(0, 4), 1, 29).getMonth() !== 1);
+    return is(D.today()) ? 1 : is(D.addDays(D.today(), 1)) ? 2 : 0;
   }
   function unread(c) { const u = (prefs.unread || {})[c.file]; return !u || (u.n && !u.react && lastTalker(c) === 'Me') || read[c.file] === JSON.stringify(u) ? null : u; }
   function ring(c) {
@@ -128,7 +135,7 @@ const Core = (function () {
   function previewOf(c, u) { return line(u && u.react ? D.emoji(D.esc(u.react)) : D.preview(c)); }
   function row(c) {
     const u = unread(c), dr = drafts.get(stem(c.file));
-    return { f: c.file, n: D.nameOf(c), a: avatarOf(c), t: D.short(c.last), p: previewOf(c, u), u: u ? 1 : 0, un: (u && u.n) || 0, d: dr && dr.versions.length ? 1 : 0, o: ring(c), g: D.isGroup(c) ? 1 : 0, h: hidden(c) ? 1 : 0, m: replyMenu(c.file) };
+    return { f: c.file, n: D.nameOf(c), a: avatarOf(c), t: D.short(c.last), p: previewOf(c, u), u: u ? 1 : 0, un: (u && u.n) || 0, d: dr && dr.versions.length ? 1 : 0, o: ring(c), g: D.isGroup(c) ? 1 : 0, h: hidden(c) ? 1 : 0, b: birthday(c), m: replyMenu(c.file) };
   }
   function nudge() {
     if (prefs.nudges === false) return null;
@@ -473,8 +480,13 @@ const Core = (function () {
     return { f, n: D.nameOf(c), a: avatarOf(c), o: ring(c), g: g ? 1 : 0, kv, about: m.notes ? text(m.notes) : [], people: g ? F.participants(m).map((n) => { const p = D.member(c, n); return { n: D.who(c, n), was: p && D.nameOf(p) !== n ? n : '', a: avatarIn(c, n), f: p ? p.file : '' }; }) : [], log: String(m.member_log || '').split('\n').filter((x) => x.trim()).reverse().map(when),
       photos: F.photoList(m), groups: c.notes.map((n) => n.name), notes: c.notes.filter((n) => n.entries.length || n.desc).map((n) => ({ n: n.name, d: n.desc || '', e: n.entries.map((e) => ({ t: e.title || (e.date ? D.day(e.date) : 'Note'), d: e.title && e.date ? D.day(e.date) : '', b: text(e.text) })) })), pics: pics(f).length, links: links(f).length, files: files(f).length };
   }
+  /** Those of one conversation, or with no name those of all of them. */
   function pics(f) {
-    const c = get(f), out = [], mo = new Map(), month = (d) => { const k = (d || '').slice(0, 7); if (!mo.has(k)) mo.set(k, k ? new Date(k + '-15T12:00').toLocaleDateString('en-NZ', { month: 'long', year: 'numeric' }) : 'No date'); return mo.get(k); }; if (!c) return out;
+    if (f === '') return S.convs.flatMap((c) => pics1(c).map((x) => { const m = c.messages[x.i], me = m.sender === 'Me', g = D.isGroup(c); x.c = c.file; if (me) x.who = 'You to ' + D.nameOf(c); else if (g) x.who += ' in ' + D.nameOf(c); return [(m.date || '') + ' ' + (m.time || ''), x]; })).sort((a, b) => (a[0] < b[0] ? 1 : a[0] > b[0] ? -1 : 0)).map((x) => x[1]);
+    return pics1(get(f));
+  }
+  function pics1(c) {
+    const out = [], mo = new Map(), month = (d) => { const k = (d || '').slice(0, 7); if (!mo.has(k)) mo.set(k, k ? new Date(k + '-15T12:00').toLocaleDateString('en-NZ', { month: 'long', year: 'numeric' }) : 'No date'); return mo.get(k); }; if (!c) return out;
     for (let i = c.messages.length - 1; i >= 0; i--) { const m = c.messages[i]; if (c._twinSkip.has(m.uid)) continue; for (const a of m.attachments) { const k = D.kindOf(a); if (k === 'image' || k === 'video') out.push({ f: a.file, i, m: month(m.date), v: k === 'video' ? 1 : 0, who: D.who(c, m.sender), t: [D.day(m.date), D.time(m.time, m.approx)].filter(Boolean).join(', '), d: (a.description && a.description.text) || a.desc || '' }); } }
     return out;
   }
@@ -571,6 +583,32 @@ const Core = (function () {
   /** "Reply to:" for a draft, from a message. */
   const ref = (f, i) => { const c = get(f); return Drafts.refOf(c.messages, c.messages[i], plainRef(c)); };
 
+  /* ------------------------------------------------------------ looking back, over every conversation */
+  /** This day in earlier years: who you talked to, the most that was said in one message, and the pictures. */
+  function past() {
+    const day = D.today(), years = new Map(), y0 = +day.slice(0, 4);
+    for (const c of S.convs) {
+      if ((prefs.hiddenConvs || {})[c.file] && prefs.hiddenConvs[c.file].mode === 'manual') continue;
+      const days = new Map();
+      c.messages.forEach((m, i) => { if (m.date && m.date.slice(4) === day.slice(4) && m.date < day && !c._twinSkip.has(m.uid) && m.sender !== 'System') { const l = days.get(m.date); if (l) l.push(i); else days.set(m.date, [i]); } });
+      for (const [d, l] of days) {
+        let best = l[0], most = -1; for (const i of l) { const m = c.messages[i], n = m.unsent || m.deleted ? 0 : Math.min(160, (m.text || '').replace(/https?:\S+/g, '').length); if (n > most) { most = n; best = i; } }
+        const y = years.get(d) || { y: d, n: 0, l: [], p: [] }; years.set(d, y); y.n += l.length;
+        y.l.push({ k: l.length, h: hit({ c, i: best, at: 0, n: 0, t: D.plain(c, c.messages[best]).replace(/\s+/g, ' ') || 'Attachment' }, true) }); y.l[y.l.length - 1].h.t = l.length === 1 ? '1 message' : l.length + ' messages';
+      }
+    }
+    if (years.size) for (const x of pics('')) { const c = get(x.c), y = years.get(c.messages[x.i].date); if (y && y.p.length < 24 && y.l.some((z) => z.h.f === x.c)) y.p.push(x); }
+    return [...years.values()].sort((a, b) => (a.y < b.y ? 1 : -1)).map((y) => { const n = y0 - +y.y.slice(0, 4); return { y: n === 1 ? 'A year ago' : n + ' years ago', d: dateLong(y.y), l: y.l.sort((a, b) => b.k - a.k).map((z) => z.h), p: y.p.reverse() }; });
+  }
+  /** Every comment on a message, yours and Claude's, the newest first. */
+  function comments() {
+    const out = [];
+    for (const c of S.convs) c.messages.forEach((m, i) => { for (const x of c._twinSkip.has(m.uid) ? [] : m.comments || []) out.push([x.at || '', { f: c.file, i, n: D.nameOf(c), a: avatarOf(c), t: x.at ? D.day(x.at.slice(0, 10)) : '', who: x.by, b: x.text, h: '', z: ((m.sender === 'System' ? '' : D.who(c, m.sender) + ': ') + (D.plain(c, m) || 'Attachment')).replace(/\s+/g, ' ').slice(0, 160) }]); });
+    return out.sort((a, b) => (a[0] < b[0] ? 1 : a[0] > b[0] ? -1 : 0)).map((x) => x[1]);
+  }
+  /** How many of each there are. */
+  const browse = () => ({ pics: pics('').length, past: past().reduce((n, y) => n + y.l.length, 0), said: comments().length });
+
   /* ------------------------------------------------------------ for the widgets */
   function widget() {
     const o = (c) => { const r = ring(c); return { f: c.file, n: convShort(c), a: avatarOf(c), p: previewOf(c, unread(c)).map((x) => x.t).join('').slice(0, 90), t: D.short(c.last), at: c.last && c.last.date ? Date.parse(c.last.date + 'T' + (c.last.time || '00:00')) : 0, u: unread(c) ? 1 : 0, k: r ? r.k : '', since: r ? r.since : 0, limit: r ? r.limit : 0, z: r && replyMark(c) ? replyMark(c).until || 0 : 0 }; };
@@ -578,7 +616,7 @@ const Core = (function () {
   }
   const people = () => S.convs.filter((c) => c.messages.length && !hidden(c)).sort(newest).map((c) => ({ f: c.file, n: D.nameOf(c), a: avatarOf(c), w: way(c) ? 1 : 0, k: [c.meta.nickname, c.meta.first_name, c.meta.surname].filter(Boolean).join(' ') }));
 
-  const api = { setPrefs, setLayout, look, load, drop, loadDraft, dropDraft, ready, setSend, setRead, setEmoji, list, seen, tidyRead, replyMenu, mark, hide, open, newAt, rows, shown, onDate, days, info, emojis, oneEmoji, review, settle, pending, search, find, filters, copy, details, pics, links, files, media, activity, draft, excerpt, escapeMd, ref, widget, people };
+  const api = { setPrefs, setLayout, look, load, drop, loadDraft, dropDraft, ready, setSend, setRead, setEmoji, list, seen, tidyRead, replyMenu, mark, hide, open, newAt, rows, shown, onDate, days, info, emojis, oneEmoji, review, settle, pending, search, find, filters, copy, details, pics, links, files, media, activity, draft, excerpt, escapeMd, ref, widget, people, past, comments, browse };
   /** The one way in for Swift: a name and its arguments as JSON. → JSON */
   function call(name, args) { const r = api[name].apply(null, args ? JSON.parse(args) : []); return r === undefined ? 'null' : JSON.stringify(r); }
   return Object.assign({ call, blocksOf }, api);

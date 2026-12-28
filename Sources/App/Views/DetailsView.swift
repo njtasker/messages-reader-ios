@@ -70,7 +70,9 @@ struct NoteRow: View {
 }
 
 struct GalleryView: View {
+    /// No name: the pictures of every conversation.
     let file: String, jump: (Int) -> Void
+    var open: ((Pic) -> Void)? = nil
     @State private var l: [Pic] = []
     @State private var view: ThreadModel.Viewing? = nil
     @State private var q = ""
@@ -81,14 +83,14 @@ struct GalleryView: View {
         ScrollView {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 2)], spacing: 2) {
                 ForEach(months) { m in
-                    Section { ForEach(m.l) { p in square(p) } } header: { Text(m.id).font(.headline).padding(.horizontal, 14).padding(.top, 16).padding(.bottom, 6).frame(maxWidth: .infinity, alignment: .leading).accessibilityAddTraits(.isHeader) }
+                    Section { ForEach(m.l, id: \.self) { p in square(p) } } header: { Text(m.id).font(.headline).padding(.horizontal, 14).padding(.top, 16).padding(.bottom, 6).frame(maxWidth: .infinity, alignment: .leading).accessibilityAddTraits(.isHeader) }
                 }
             }
         }
         .overlay { if !q.blank, shown.isEmpty { ContentUnavailableView.search(text: q) } }
         .searchable(text: $q, prompt: "What’s in it, or who sent it")
         .navigationTitle("Photos and videos").navigationBarTitleDisplayMode(.inline).task { l = await Core.shared.ask("pics", .str(file)) ?? [] }
-        .fullScreenCover(item: $view) { v in ViewerView(pics: v.pics, at: v.at) { i in view = nil; jump(i) } }
+        .fullScreenCover(item: $view) { v in ViewerView(pics: v.pics, at: v.at) { p in view = nil; if let open { open(p) } else { jump(p.i) } } }
     }
     private func square(_ p: Pic) -> some View {
         Color.clear.aspectRatio(1, contentMode: .fit).overlay { Tile(p: p) }.clipped().contentShape(.rect).onTapGesture { let r = Array(shown.reversed()); view = .init(pics: r, at: r.firstIndex(of: p) ?? 0) }

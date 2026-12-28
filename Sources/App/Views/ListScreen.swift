@@ -8,11 +8,14 @@ struct ListScreen: View {
     @State private var settings = false
     @State private var hiddenOpen = false
     @State private var details: ConvRow? = nil
+    /// The search field is open. With nothing in it yet, there's everything to look through.
+    @State private var looking = false
+    @State private var browse: Browsing? = nil
     private var searching: Bool { !q.trimmingCharacters(in: .whitespaces).isEmpty }
 
     var body: some View {
         NavigationStack(path: $store.path) {
-            List { if searching { results } else { chats } }
+            List { if searching { results } else if looking { BrowseRows { browse = $0 } } else { chats } }
                 .listStyle(.plain)
                 .overlay { empty }
                 .navigationTitle("Messages")
@@ -21,13 +24,14 @@ struct ListScreen: View {
                     ToolbarItem(placement: .topBarLeading) { status }.sharedBackgroundVisibility(.hidden)
                     DefaultToolbarItem(kind: .search, placement: .bottomBar)
                 }
-                .searchable(text: $q, prompt: "People and messages")
+                .searchable(text: $q, isPresented: $looking, prompt: "People and messages")
                 .task(id: q) { try? await Task.sleep(for: .milliseconds(140)); if Task.isCancelled || !searching { return }; await Core.shared.all(); let r: Found = await Core.shared.ask("search", .str(q)) ?? Found(); if !Task.isCancelled { found = r; asked = q } }
                 .refreshable { let a = await Asking.sync(); if a.state != "sent" { store.say(a.why.isEmpty ? "Couldn’t check for new messages." : a.why) }; _ = try? await store.once(0) }
                 .navigationDestination(for: Place.self) { ThreadView(place: $0).id($0.id) }
         }
         .sheet(isPresented: $settings) { SettingsView() }
-        .onChange(of: store.path) { if !store.path.isEmpty { details = nil; settings = false } }
+        .onChange(of: store.path) { if !store.path.isEmpty { details = nil; settings = false; browse = nil } }
+        .sheet(item: $browse) { b in NavigationStack { b.view }.presentationDragIndicator(.visible) }
         .sheet(item: $details) { r in DetailsView(file: r.f) { i in details = nil; store.open(r.f, at: i) } }
     }
 
@@ -128,7 +132,7 @@ struct ConvLine: View {
         }.padding(.vertical, 9).contentShape(.rect).accessibilityElement(children: .combine).accessibilityAddTraits(.isButton).accessibilityHint(r.o?.tip ?? "")
     }
     private var name: Text { Text(r.n).font(.headline).fontWeight(r.u == 1 ? .bold : .semibold).foregroundStyle(Theme.text) }
-    @ViewBuilder private var when: some View { if let o = r.o, !o.chip.isEmpty { Text(o.chip).font(.caption.weight(.semibold)).padding(.horizontal, 8).padding(.vertical, 2.5).background(Ring.color(o.r).opacity(0.2), in: .capsule).foregroundStyle(Theme.text).lineLimit(1) }; Text(r.t).font(.subheadline).foregroundStyle(r.u == 1 ? Theme.accent : Theme.dim).lineLimit(1).fixedSize() }
+    @ViewBuilder private var when: some View { if r.b > 0 { HStack(spacing: 3) { Image(systemName: "birthday.cake.fill"); if r.b == 2 { Text("tomorrow") } }.font(.caption.weight(.semibold)).foregroundStyle(Theme.cake).fixedSize().accessibilityElement(children: .ignore).accessibilityLabel(r.b == 1 ? "Birthday today" : "Birthday tomorrow") }; if let o = r.o, !o.chip.isEmpty { Text(o.chip).font(.caption.weight(.semibold)).padding(.horizontal, 8).padding(.vertical, 2.5).background(Ring.color(o.r).opacity(0.2), in: .capsule).foregroundStyle(Theme.text).lineLimit(1) }; Text(r.t).font(.subheadline).foregroundStyle(r.u == 1 ? Theme.accent : Theme.dim).lineLimit(1).fixedSize() }
     @ViewBuilder private var preview: some View {
         let t = typed.trimmingCharacters(in: .whitespacesAndNewlines)
         if !t.isEmpty { (Text("Not sent: ").fontWeight(.semibold).foregroundStyle(Theme.accent) + Text(t)).font(.subheadline).foregroundStyle(Theme.dim).lineLimit(2) } else { Line(runs: r.p, size: words, color: r.u == 1 ? Theme.text : Theme.dim, lead: r.d > 0 ? Text("Draft").fontWeight(.semibold).foregroundStyle(Theme.accent) : nil).lineLimit(2) }
