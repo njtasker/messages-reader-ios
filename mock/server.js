@@ -161,7 +161,7 @@ const talk = (first) => (q, r) => {
       const have = u.searchParams.get('have'), wait = Math.min(50, +(u.searchParams.get('wait') || 0)), t0 = Date.now(); let l = list(), w = JSON.stringify([send, claude]);
       while (have && l.rev === have && Date.now() - t0 < wait * 1000 && !r.destroyed && w === JSON.stringify([send, claude])) { await new Promise((f) => { waiters.push(f); setTimeout(f, 1000); }); l = list(); }
       const text = l.files.filter((e) => u.searchParams.get('all') === '1' || /^data\/(Conversations|Drafts|Claude)\/(?!Old\/)|^data\/(Me\.md|prefs\.json)$/.test(e.p));
-      return isDown() ? q.socket.destroy() : json({ rev: l.rev, files: have === l.rev ? null : text, can, sync: { at: Date.now() - 60000, ui: '2.52.0', laptop: true, other: true, linked: true, running: true, send }, now: Date.now(), version: 'mock', claude });
+      return isDown() ? q.socket.destroy() : json({ rev: l.rev, files: have === l.rev ? null : text, can, sync: { at: Date.now() - 60000, ui: '2.52.1', laptop: true, other: true, linked: true, running: true, send }, now: Date.now(), version: 'mock', claude });
     }
     if (p === '/api/claude') return json(q.method === 'POST' ? claudeAsk(b) : await claudeHow(u.searchParams, r), b.id && b.id.length < 16 ? 400 : 200);
     if (p === '/api/seen') { const x = prefs(); delete x.unread[b.file]; savePrefs(x); return json({ ok: true }); }

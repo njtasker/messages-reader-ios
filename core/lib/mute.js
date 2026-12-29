@@ -6,7 +6,7 @@
  * a big group chat you've unmuted stays unmuted.
  *   auto       a group chat with more than three people in it (you included) is muted when it's first seen, until you unmute it (settings.muteBig)
  *   for you    in a muted group chat you're still told when someone replies to you or mentions you (Mutes.forMe)
- *   Discord    both ways, at once while Messages stays connected to it (dclive.js)
+ *   Discord    neither way since 2.52.1 (dclive.js says why): muted there and muted here are separate
  *   Instagram  both ways, at its next sync
  *   iMessage   both ways with OpenBubbles on the computer that syncs it. "Hide Alerts" on an iPhone isn't something OpenBubbles is told about, or can set
  * The first part is shared with the iPhone app (ios/tools/bring-core.js).
