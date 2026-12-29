@@ -220,7 +220,7 @@ function onlineTick() {
   for (const c of list) {
     const s = replyState(c);
     if (s.kind !== 'theirs' && s.kind !== 'open') continue;
-    if (replySnoozed(c)) continue;
+    if (replySnoozed(c) || isMuted(c)) continue;      // mute.js
     const key = replyKey(c), was = log[c.file] && log[c.file].key === key ? log[c.file] : { key, n: 0, at: 0, soon: false };
     const n = convShort(c), ago = onlDur(Date.now() - s.since);
     if (s.ratio >= 1) {

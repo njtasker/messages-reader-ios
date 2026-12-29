@@ -695,6 +695,18 @@ final class AppTests: XCTestCase {
         try await post("/test/set", ["down": true]); await rest(3); c.swipeRight(); await rest(0.6); app.buttons["Unread"].firstMatch.tap(); await rest(2); shot("81-offline"); try await post("/test/set", ["down": false]); let z = try await until(60) { try await there("Priya Raman") != nil }; XCTAssertTrue(z, "not told once it was back")
         try await post("/test/prefs", ["unread": ["Maya Lindqvist.md": ["n": 2], "Aroha Ngata.md": ["n": 2], "Tramping Crew.md": ["n": 3]]])
     }
+    /// Muting: by swiping and by holding, the same as on the computers, and quiet unless something's for you.
+    @MainActor func test82Mute() async throws {
+        func there() async throws -> Bool? { let p = try JSONSerialization.jsonObject(with: await URLSession.shared.data(from: URL(string: server + "/test/prefs")!).0) as? [String: Any]; return ((p?["mutes"] as? [String: Any])?["Tramping Crew.md"] as? [String: Any])?["on"] as? Bool }
+        func until(_ s: Double = 12, _ t: () async throws -> Bool) async throws -> Bool { let end = Date().addingTimeInterval(s); while Date() < end { if try await t() { return true }; await rest(0.4) }; return false }
+        try await post("/test/prefs", ["mutes": [String: Any](), "unread": [String: Any]()]); start(); let c = chat("Tramping Crew"); XCTAssertTrue(c.waitForExistence(timeout: 20)); await rest(); XCTAssertFalse(c.label.contains("Muted"), c.label)
+        c.swipeLeft(); await rest(0.6); shot("82-swipe"); app.buttons["Mute"].firstMatch.tap(); let a = try await until { try await there() == true }; XCTAssertTrue(a, "the computer wasn't told"); await rest(); XCTAssertTrue(c.label.contains("Muted"), c.label); shot("82-muted")
+        try await post("/test/incoming", ["file": "Tramping Crew.md", "text": "who has the tent"]); let b = try await until { c.label.contains("who has the tent") }; XCTAssertTrue(b, c.label); await rest(); shot("82-quiet")
+        try await post("/test/incoming", ["file": "Tramping Crew.md", "text": "Sam do you have it?"]); let d = try await until { c.label.contains("do you have it") }; XCTAssertTrue(d, c.label); await rest(); shot("82-for-you")
+        c.press(forDuration: 1.1); let u = app.buttons["Unmute"].firstMatch; XCTAssertTrue(u.waitForExistence(timeout: 5)); shot("82-menu"); u.tap(); let e = try await until { try await there() == false }; XCTAssertTrue(e, "still muted on the computer"); await rest(); XCTAssertFalse(c.label.contains("Muted"), c.label)
+        try await post("/test/prefs", ["mutes": ["Tramping Crew.md": ["on": true, "at": 1, "by": "dc"]]]); let g = try await until { c.label.contains("Muted") }; XCTAssertTrue(g, "muted on a computer, but not here"); shot("82-there")
+        try await post("/test/prefs", ["mutes": [String: Any](), "unread": ["Maya Lindqvist.md": ["n": 2], "Aroha Ngata.md": ["n": 2], "Tramping Crew.md": ["n": 3]]])
+    }
     @MainActor func test14Settings() async throws { start(); XCTAssertTrue(chat("Dad").waitForExistence(timeout: 20)); app.buttons["settings"].tap(); await rest(); shot("16-settings"); app.swipeUp(); await rest(0.7); shot("16-settings-down")
         // with nothing new, it waits: it doesn't keep asking
         func polls() async throws -> Int { ((try JSONSerialization.jsonObject(with: await post("/test/polls", [:]))) as? [String: Any])?["n"] as? Int ?? 999 }

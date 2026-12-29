@@ -28,8 +28,9 @@ struct Row: Codable, Hashable, Identifiable {
 
 struct RingState: Codable, Hashable { var k = "none", r = 0.0, since = 0.0, limit = 24.0, chip = "", tip = "", z = 0 }
 struct ConvRow: Codable, Hashable, Identifiable {
-    var f = "", n = "", a = Avatar(), t = "", p: [Run] = [], u = 0 /* unread */, un = 0 /* how many, if known */, d = 0, o: RingState? = nil, g = 0, h = 0, b = 0 /* their birthday: 1 today, 2 tomorrow */, m: [MenuItem]? = nil
+    var f = "", n = "", a = Avatar(), t = "", p: [Run] = [], u = 0 /* unread */, un = 0 /* how many, if known */, mu = 0 /* muted */, hu = 0 /* … and nothing new in it is for you */, d = 0, o: RingState? = nil, g = 0, h = 0, b = 0 /* their birthday: 1 today, 2 tomorrow */, m: [MenuItem]? = nil
     var id: String { f }
+    var fresh: Bool { u == 1 && hu == 0 }
 }
 struct Nudge: Codable, Hashable { var f = "", title = "", text = "", more = 0, late = 0, go = "" }
 struct ListData: Codable, Hashable { var nudge: Nudge? = nil, online: [ConvRow] = [], rest: [ConvRow] = [], away: [ConvRow] = [], unread = 0, total = 0 }

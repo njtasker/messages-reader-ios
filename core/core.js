@@ -126,6 +126,15 @@ const Core = (function () {
   const defOf = (c) => F.defaultService(c.meta);
   function entry(c) { const r = read[c.file]; return r && (r[0] === '+' || r[0] === '=') ? JSON.parse(r.slice(1)) : (prefs.unread || {})[c.file] || null; }
   function unread(c) { const u = entry(c); return !u || (!u.on && u.n && !u.react && lastTalker(c) === 'Me') || read[c.file] === JSON.stringify(u) ? null : u; }
+  /* Muted (mute.js): no notifications, faded in the list, and what's new in it doesn't count, unless it's a group chat and something in it is for you. */
+  const muted = (c) => Mutes.isOn(prefs.mutes, c.file);
+  function forYou(c, u) {
+    if (!D.isGroup(c) || !u || !u.n) return false;
+    const at = Reads.count(c.messages, defOf(c), u).first, def = defOf(c); if (at < 0) return false;
+    const by = new Map(c.messages.slice(-3000).map((m) => [m.uid, m])); return c.messages.slice(at).some((m) => Mutes.forMe(m, def, { name: prefs.myName }, (uid) => by.get(uid)));
+  }
+  const hushed = (c, u) => muted(c) && !forYou(c, u);
+  function mute(f, on) { const c = get(f); if (!c) return null; const v = { on: !!on, at: Date.now() }; (prefs.mutes = prefs.mutes || {})[f] = Object.assign({ by: 'phone' }, v); return { what: 'mute', file: f, value: v }; }
   function ring(c) {
     if (!isOnl(c)) return null;
     const s = replyState(c), left = s.limit * 3600000 * (1 - s.ratio), snooze = replySnoozed(c);
@@ -135,11 +144,11 @@ const Core = (function () {
   function previewOf(c, u) { return line(u && u.react ? D.emoji(D.esc(u.react)) : D.preview(c)); }
   function row(c) {
     const u = unread(c), dr = drafts.get(stem(c.file));
-    return { f: c.file, n: D.nameOf(c), a: avatarOf(c), t: D.short(c.last), p: previewOf(c, u), u: u ? 1 : 0, un: (u && u.n) || 0, d: dr && dr.versions.length ? 1 : 0, o: ring(c), g: D.isGroup(c) ? 1 : 0, h: hidden(c) ? 1 : 0, b: birthday(c), m: replyMenu(c.file) };
+    return { f: c.file, n: D.nameOf(c), a: avatarOf(c), t: D.short(c.last), p: previewOf(c, u), u: u ? 1 : 0, un: (u && u.n) || 0, mu: muted(c) ? 1 : 0, hu: u && hushed(c, u) ? 1 : 0, d: dr && dr.versions.length ? 1 : 0, o: ring(c), g: D.isGroup(c) ? 1 : 0, h: hidden(c) ? 1 : 0, b: birthday(c), m: replyMenu(c.file) };
   }
   function nudge() {
     if (prefs.nudges === false) return null;
-    const due = S.convs.filter(isOnl).map((c) => ({ c, s: replyState(c) })).filter((x) => x.s.ratio >= 1 && x.s.kind !== 'mine' && !replySnoozed(x.c)).sort((a, b) => b.s.ratio - a.s.ratio);
+    const due = S.convs.filter(isOnl).map((c) => ({ c, s: replyState(c) })).filter((x) => x.s.ratio >= 1 && x.s.kind !== 'mine' && !replySnoozed(x.c) && !muted(x.c)).sort((a, b) => b.s.ratio - a.s.ratio);
     if (!due.length) return null;
     const html = nudgeHTML(), t = /<div>([\s\S]*?)<\/div>/.exec(html), b = /<b>([\s\S]*?)<\/b>\s*([\s\S]*?)(?: <span|<\/div>)/.exec(html);
     return { f: due[0].c.file, title: b ? unent(b[1]) : '', text: b ? unent(b[2]) : t ? unent(t[1]) : '', more: due.length - 1, late: due[0].s.ratio >= 2 ? 1 : 0, go: due[0].s.kind === 'theirs' ? 'Reply' : 'Say hi' };
@@ -148,7 +157,7 @@ const Core = (function () {
     const all = S.convs.filter((c) => c.messages.length || !c.meta.added_from).sort(newest), online = [], rest = [], away = [];
     for (const c of all) (hidden(c) && !unread(c) ? away : F.onlineOnly(c.meta) && !D.isGroup(c) ? online : rest).push(c);
     online.sort(onlineCompare);
-    return { nudge: nudge(), online: online.map(row), rest: rest.map(row), away: away.map(row), unread: all.filter(unread).length, total: convs.size };
+    return { nudge: nudge(), online: online.map(row), rest: rest.map(row), away: away.map(row), unread: all.filter((c) => { const u = unread(c); return u && !hushed(c, u); }).length, total: convs.size };
   }
   /** What a message is called from one reading of the file to the next (uids are new each time). Worked out when it's first asked for: it takes a while. */
   function keyed(c) {
@@ -794,7 +803,7 @@ const Core = (function () {
     const c = get(x.file), raw = String((left && left[0] ? left[0].text : x.text) || ''), t = c.meta.type === 'group' ? null : F.theirTime(c.meta, new Date(+x.at));
     return { id, f: x.file, app: x.app, l: WAYS[x.app].label, t: Markup.toPlain(x.md || x.app === 'discord' ? raw : Markup.escape(raw)).replace(/\s+/g, ' ').trim(), raw, md: x.md ? 1 : 0, at: +x.at, hold: x.hold ? 1 : 0, st: String(x.state || ''), why: String(x.why || ''), th: t ? D.time(t.hm) : '', ref: String(x.ref || ''), reply: x.reply || null, draft: +x.draft || 0, gone: +x.gone || 0, of: steps ? steps.length : 0, n: left ? left.length : 1, steps };
   }).sort((a, b) => a.at - b.at);
-  const api = { unseen, told, untold, lookFor, timed, around, amended, loadMe, you, reminders, refOf, atRef, page, pageCount, loadTalk, dropTalk, talk, latest, thereIs, setPrefs, setLayout, look, load, drop, loadDraft, dropDraft, ready, setSend, setRead, setEmoji, list, draftList, seen, tidyRead, replyMenu, mark, hide, open, newAt, rows, shown, onDate, dayAt, days, info, custom, spell, spellDraft, emojis, oneEmoji, review, settle, pending, search, find, filters, copy, details, pics, links, files, media, activity, draft, excerpt, escapeMd, ref, widget, people, past, comments, bring, everyone, browse, whereIs };
+  const api = { mute, unseen, told, untold, lookFor, timed, around, amended, loadMe, you, reminders, refOf, atRef, page, pageCount, loadTalk, dropTalk, talk, latest, thereIs, setPrefs, setLayout, look, load, drop, loadDraft, dropDraft, ready, setSend, setRead, setEmoji, list, draftList, seen, tidyRead, replyMenu, mark, hide, open, newAt, rows, shown, onDate, dayAt, days, info, custom, spell, spellDraft, emojis, oneEmoji, review, settle, pending, search, find, filters, copy, details, pics, links, files, media, activity, draft, excerpt, escapeMd, ref, widget, people, past, comments, bring, everyone, browse, whereIs };
   /** The one way in for Swift: a name and its arguments as JSON. → JSON */
   function call(name, args) { const r = api[name].apply(null, args ? JSON.parse(args) : []); return r === undefined ? 'null' : JSON.stringify(r); }
   return Object.assign({ call, blocksOf }, api);

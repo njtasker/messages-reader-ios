@@ -8,14 +8,17 @@
  *   react a reaction, in words; rp: the app it was in     hand: you marked it unread yourself, so answering doesn't hide it, but looking at it again does
  * What goes where:
  *   iMessage   both ways, through OpenBubbles, which tells your own devices apart from telling them (`notifyOthers`: always false here, OBAgent.Mark)
- *   Discord    there: Discord has no read receipts in DMs. Back: only by connecting to Discord for a moment, which could show you as online, so that's
- *              off until it's switched on (settings.dcReads)
- *   Instagram  back only: marking something seen there is what sends "Seen", whatever its settings say, so Messages never does
+ *   Discord    both ways: Discord has no read receipts in DMs. There by an ordinary request; back over the connection Messages keeps to it, always as invisible
+ *              (dclive.js; settings.dcReads)
+ *   Instagram  both ways: read receipts are off in the owner's Instagram settings, so marking a chat read there only tells his own devices (settings.igMarkRead).
+ *              A chat that has them on while most have them off is an exception he made there, and is left alone (readsIgOk)
  * The first part is shared with the iPhone app (ios/tools/bring-core.js).
  */
 (function (root) {
   'use strict';
   const APPS = ['ob', 'dc', 'ig'], FAR = 5000;
+  /** Instagram: may this chat be marked as read? off: 1, 0 or null for it; all: the same for every chat seen. Not if it's one of a few that still have receipts on. */
+  const quiet = (off, all) => off !== 0 || all.filter((x) => x === 1).length <= all.filter((x) => x === 0).length;
   const appOf = (service) => { const s = String(service || '').replace(/^via /i, '').trim().toLowerCase(); return /^(imessage|sms|mms|rcs)$/.test(s) ? 'ob' : s === 'discord' ? 'dc' : s === 'instagram' ? 'ig' : 'x'; };
   const theirs = (m) => m.sender !== 'Me' && m.sender !== 'System' && !m.scheduled;
   const is = (m, def, app) => theirs(m) && (!app || appOf(m.service || def) === app);
@@ -98,16 +101,19 @@
   /**
    * Here and there, compared with how they were last time (was: { m: here, o: there }, null: never looked).
    *   m: here now; o: there now (undefined: can't be seen just now); hand: marked unread by you; fresh: they've written since last time
+   *   recent: their last message there is only days old. Read here but unread there on the first look, that's a chat you've read here; an old one is left as it is
    * → { here: 0|1 to set here, there: 0|1 to set there, now: what to keep }. there is only kept once it's been done: until then `now` is as it was.
    */
-  function step(was, m, o, hand, fresh) {
+  function step(was, m, o, hand, fresh, recent) {
+    const first = !was || was.o === null;      // never seen how it is there
     const keep = (a, b) => ({ m: a, o: b });
     const here = (v) => ({ here: v, there: null, now: keep(v, o) });
-    const there = (v) => ({ here: null, there: v, now: keep(v, v), was: keep(was ? was.m : 1 - v, o === undefined ? (was ? was.o : null) : o) });
+    const there = (v) => ({ here: null, there: v, now: keep(v, v), was: keep(was && (!first || was.m !== v) ? was.m : 1 - v, o === undefined ? (was ? was.o : null) : o) });
     const none = { here: null, there: null, now: keep(m, o === undefined ? (was ? was.o : null) : o) };
     if (o === undefined) return was && was.m !== m && (m === 0 || hand) ? there(m) : none;
     if (m === o) return none;
-    if (!was) return m === 1 ? (hand ? there(1) : here(0)) : none;      // the first look: what's been read there is read; something old left unread there is left
+    if (first && m === 1) return hand ? there(1) : here(0);      // the first look: what's been read there is read
+    if (first) return recent || fresh || (was && was.m === 1) ? there(0) : none;
     if (fresh) return m === 1 ? (hand ? there(1) : here(0)) : there(0);
     const mine = was.m !== m, other = was.o !== null && was.o !== o;
     if (mine && other) return m === 0 ? there(0) : here(0);      // both changed, and differ: read wins
@@ -118,6 +124,6 @@
   const lookFor = (words) => Math.min(10000, 1500 + 130 * Math.max(0, words));
   const words = (t) => (String(t || '').match(/\S+/g) || []).length;
 
-  const api = { APPS, appOf, theirs, keyOf, after, count, tidy, add, from, last, drop, state, step, lookFor, words };
+  const api = { APPS, quiet, appOf, theirs, keyOf, after, count, tidy, add, from, last, drop, state, step, lookFor, words };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Reads = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -72,7 +72,7 @@ struct ListScreen: View {
             .listRowInsets(EdgeInsets(top: 0, leading: 14, bottom: 0, trailing: 14)).alignmentGuide(.listRowSeparatorLeading) { _ in 72 }
             .accessibilityIdentifier("chat-" + r.f)
             .swipeActions(edge: .leading) { if r.u == 1 { Button("Read", systemImage: "checkmark") { Task { await store.seen(r.f) } }.tint(Theme.solid) } else if Net.shared.can.contains("reads"), !r.t.isEmpty { Button("Unread", systemImage: "message.badge") { Task { _ = await store.unseen(r.f) } }.tint(Theme.solid) } }
-            .swipeActions(edge: .trailing, allowsFullSwipe: false) { hide(r) }
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) { hide(r); if Net.shared.can.contains("mute") { Button(r.mu == 1 ? "Unmute" : "Mute", systemImage: r.mu == 1 ? "bell" : "bell.slash") { Task { await store.set("mute", r.f, .bool(r.mu == 0)) } }.tint(Theme.solid) } }
             .contextMenu { RowMenu(r: r, remind: { remind = r }) { details = r } } preview: { PeekView(r: r) }
     }
     private func hide(_ r: ConvRow) -> some View { Button(r.h == 1 ? "Show" : "Hide", systemImage: r.h == 1 ? "eye" : "eye.slash") { Task { await store.set("hide", r.f, r.h == 1 ? .null : .str("active")) } }.tint(.gray) }
@@ -123,6 +123,7 @@ struct RowMenu: View {
         if r.u == 1 { Button("Mark as read", systemImage: "checkmark") { Task { await store.seen(r.f) } } } else if Net.shared.can.contains("reads"), !r.t.isEmpty { Button("Mark as unread", systemImage: "message.badge") { Task { _ = await store.unseen(r.f) } } }
         ForEach(r.m ?? []) { i in Button(i.t, systemImage: i.id == "done" ? "checkmark.circle" : i.id == "needs" ? "arrowshape.turn.up.left" : "bell") { Task { await store.set("mark", r.f, .str(i.id)) } } }
         Button("Remind me…", systemImage: "alarm", action: remind)
+        if Net.shared.can.contains("mute") { Button(r.mu == 1 ? "Unmute" : "Mute", systemImage: r.mu == 1 ? "bell" : "bell.slash") { Task { await store.set("mute", r.f, .bool(r.mu == 0)) } } }
         Button("Details and notes", systemImage: "person.text.rectangle", action: details)
         if r.h == 1 { Button("Show in the list", systemImage: "eye") { Task { await store.set("hide", r.f, .null) } } } else {
             Menu("Hide", systemImage: "eye.slash") { Button("Until there’s a new message") { Task { await store.set("hide", r.f, .str("active")) } }; Button("Until I show it again") { Task { await store.set("hide", r.f, .str("manual")) } } }
@@ -189,15 +190,15 @@ struct ConvLine: View {
                     if let remind { Image(systemName: remind.due ? "bell.fill" : "alarm.fill").font(.footnote).foregroundStyle(remind.due ? Theme.accent : Theme.dim).accessibilityLabel(remind.due ? "You wanted to get back to this" : "Reminder " + Reminders.when(remind.date)) }
                     if let x = timed.first { let bad = timed.contains { !$0.st.isEmpty }; Image(systemName: bad ? "clock.badge.exclamationmark" : "clock").font(.footnote).foregroundStyle(bad ? Theme.red : Theme.dim).accessibilityLabel(bad ? "A message for later wasn’t sent" : "A message goes " + Reminders.when(x.date)) }
                     if failed { Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Theme.red).accessibilityLabel("Something wasn’t sent") }
-                    if r.u == 1 { Group { if r.un > 0 { Text(r.un > 99 ? "99+" : "\(r.un)").font(.caption.weight(.bold)).foregroundStyle(Color(light: "#ffffff", dark: "#111114")).padding(.horizontal, 6).frame(minWidth: 20, minHeight: 20) } else { Color.clear.frame(width: 11, height: 11) } }.background(Theme.accent, in: .capsule).accessibilityLabel(r.un > 0 ? "\(r.un) new" : "New") }
+                    if r.u == 1 { Group { if r.un > 0 { Text(r.un > 99 ? "99+" : "\(r.un)").font(.caption.weight(.bold)).foregroundStyle(Color(light: "#ffffff", dark: "#111114")).padding(.horizontal, 6).frame(minWidth: 20, minHeight: 20) } else { Color.clear.frame(width: 11, height: 11) } }.background(r.fresh ? Theme.accent : Theme.dim, in: .capsule).accessibilityLabel(r.un > 0 ? "\(r.un) new" : "New") }
                 }
             }
-        }.padding(.vertical, 9).contentShape(.rect).accessibilityElement(children: .combine).accessibilityAddTraits(.isButton).accessibilityHint(r.o?.tip ?? "")
+        }.padding(.vertical, 9).opacity(r.mu == 1 && !r.fresh ? 0.5 : 1).contentShape(.rect).accessibilityElement(children: .combine).accessibilityAddTraits(.isButton).accessibilityHint(r.o?.tip ?? "")
     }
-    private var name: Text { Text(r.n).font(.headline).fontWeight(r.u == 1 ? .bold : .semibold).foregroundStyle(Theme.text) }
-    @ViewBuilder private var when: some View { if r.b > 0 { HStack(spacing: 3) { Image(systemName: "birthday.cake.fill"); if r.b == 2 { Text("tomorrow") } }.font(.caption.weight(.semibold)).foregroundStyle(Theme.cake).fixedSize().accessibilityElement(children: .ignore).accessibilityLabel(r.b == 1 ? "Birthday today" : "Birthday tomorrow") }; if let o = r.o, !o.chip.isEmpty { Text(o.chip).font(.caption.weight(.semibold)).padding(.horizontal, 8).padding(.vertical, 2.5).background(Ring.color(o.r).opacity(0.2), in: .capsule).foregroundStyle(Theme.text).lineLimit(1) }; Text(r.t).font(.subheadline).foregroundStyle(r.u == 1 ? Theme.accent : Theme.dim).lineLimit(1).fixedSize() }
+    private var name: Text { Text(r.n).font(.headline).fontWeight(r.fresh ? .bold : .semibold).foregroundStyle(Theme.text) }
+    @ViewBuilder private var when: some View { if r.mu == 1 { Image(systemName: "bell.slash.fill").font(.caption).foregroundStyle(Theme.dim).accessibilityLabel("Muted") }; if r.b > 0 { HStack(spacing: 3) { Image(systemName: "birthday.cake.fill"); if r.b == 2 { Text("tomorrow") } }.font(.caption.weight(.semibold)).foregroundStyle(Theme.cake).fixedSize().accessibilityElement(children: .ignore).accessibilityLabel(r.b == 1 ? "Birthday today" : "Birthday tomorrow") }; if let o = r.o, !o.chip.isEmpty { Text(o.chip).font(.caption.weight(.semibold)).padding(.horizontal, 8).padding(.vertical, 2.5).background(Ring.color(o.r).opacity(0.2), in: .capsule).foregroundStyle(Theme.text).lineLimit(1) }; Text(r.t).font(.subheadline).foregroundStyle(r.fresh ? Theme.accent : Theme.dim).lineLimit(1).fixedSize() }
     @ViewBuilder private var preview: some View {
         let t = typed.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !t.isEmpty { Text("\(Text("Not sent: ").fontWeight(.semibold).foregroundStyle(Theme.accent))\(t)").font(.subheadline).foregroundStyle(Theme.dim).lineLimit(2) } else { Line(runs: r.p, size: words, color: r.u == 1 ? Theme.text : Theme.dim, lead: r.d > 0 ? Text("Draft").fontWeight(.semibold).foregroundStyle(Theme.accent) : nil).lineLimit(2) }
+        if !t.isEmpty { Text("\(Text("Not sent: ").fontWeight(.semibold).foregroundStyle(Theme.accent))\(t)").font(.subheadline).foregroundStyle(Theme.dim).lineLimit(2) } else { Line(runs: r.p, size: words, color: r.fresh ? Theme.text : Theme.dim, lead: r.d > 0 ? Text("Draft").fontWeight(.semibold).foregroundStyle(Theme.accent) : nil).lineLimit(2) }
     }
 }
