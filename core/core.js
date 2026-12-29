@@ -210,6 +210,7 @@ const Core = (function () {
     const ok = (w) => !send || !!send[w], has = (v) => String(v || '').split(',').some((x) => x.trim()), on = (p) => F.accounts(c.meta).some((a) => a.platform === p);
     const used = new Set(c.messages.slice(-400).map((m) => (m.sender === 'System' ? null : wayOf(c, m)))), l = [];
     if (!D.isGroup(c) && (has(c.meta.phone) || has(c.meta.email))) { l.push('imessage'); if (has(c.meta.phone)) l.push('sms'); }
+    if (D.isGroup(c) && used.has('imessage') && send && send.obgroups) l.push('imessage');      // (through the add-on in OpenBubbles; otherwise Apple's own window)
     if (on('Discord') || used.has('discord')) l.push('discord');
     if (on('Instagram') || used.has('instagram')) l.push('instagram');
     return l.map((w) => ({ id: w, ok: ok(w) }));
@@ -391,6 +392,16 @@ const Core = (function () {
     if (D.call(m)) l.push({ w: 'summary', t: m.summary ? m.summary.text : '', a: null });
     return l;
   }
+  /**
+   * What can still be done with a message of yours where it was sent (the PC app's amend.js has the same rules): { app, edit, gone } or null. Discord: both, any
+   * time. iMessage: changed for 15 minutes, unsent for 2, and only when it's just words. Instagram: unsent. The computer looks again before it does anything.
+   */
+  function canAmend(m, w) {
+    if (m.sender !== 'Me' || m.deleted || m.unsent || m.scheduled || m.failed || !w) return null;
+    const words = !!String(m.text || '').trim(), min = m.date && /^\d\d:\d\d$/.test(m.time || '') ? (Date.now() - new Date(m.date + 'T' + m.time + ':00')) / 60000 : 1e9, within = (n) => min >= -1 && min < n + 0.9;
+    const o = w === 'discord' ? { edit: words, gone: true } : w === 'instagram' ? { edit: false, gone: true } : w === 'imessage' && words && !m.attachments.length ? { edit: within(15), gone: within(2) } : null;
+    return o && (o.edit || o.gone) ? { app: w, edit: o.edit ? 1 : 0, gone: o.gone ? 1 : 0 } : null;
+  }
   /** Everything about one message: what can be done with it, and what's known about it. */
   function info(f, i) {
     const c = named(f), m = c && c.messages[i]; if (!m) return null;
@@ -398,11 +409,11 @@ const Core = (function () {
     return { i, key: m.key, who: D.who(c, m.sender), me: m.sender === 'Me' ? 1 : 0, when: [m.date ? D.day(m.date) : '', D.time(m.time, m.approx)].filter(Boolean).join(', '), plat: D.platOf(c, m), status: String(m.status || '').replace(/\b(\d\d:\d\d)$/, (t) => D.time(t)), ai: m.ai ? 1 : 0, text: D.plain(c, m), words: quote(c, m), to: point(c, m), way: wayOf(c, m) || '',
       react: w || '', quick: w ? [...new Set(QUICK[w].concat(mine, inDraft))].map((e) => reactionOf(e, c, D.platOf(c, m))) : [], mine, held: inDraft, hasDraft: draftOf(c) ? 1 : 0, reply: m.sender !== 'System' && !m.unsent && !m.scheduled && any ? 1 : 0, comment: m.date ? 1 : 0,
       rx: reactions(c, m), links: [...new Set((String(m.text || '').match(/https?:\/\/[^\s<>"]+/g) || []).map((u) => u.replace(/[)\].,!?;:'*_|]+$/, '')))],
-      ds: m.attachments.filter((a) => a.description && a.description.text).map((a) => ({ t: a.description.text, by: /claude/i.test(a.description.source) ? 'Described by Claude' : a.description.edited ? 'Your description' : 'Described by AI on your PC' })), was: (m.history || []).slice().reverse().map((v) => ({ t: v.text, by: v.when || '' })), cm: notesOf(m), fix: fixes(m), amend: w === 'discord' && m.sender === 'Me' ? 1 : 0, typed: String(m.text || '').replace(EMO, ':$1:') };
+      ds: m.attachments.filter((a) => a.description && a.description.text).map((a) => ({ t: a.description.text, by: /claude/i.test(a.description.source) ? 'Described by Claude' : a.description.edited ? 'Your description' : 'Described by AI on your PC' })), was: (m.history || []).slice().reverse().map((v) => ({ t: v.text, by: v.when || '' })), cm: notesOf(m), fix: fixes(m), amend: w === 'discord' && m.sender === 'Me' ? 1 : 0, am: canAmend(m, w), typed: String(m.text || '').replace(EMO, ':$1:') };
   }
   /** A message of yours with other words (typed): its own emoji are the ones they were, others the ones you use. '' when nothing's different. */
   const EMO = /<a?:(\w{1,40}):\d{5,25}>/g;
-  function amended(f, i, t) { const c = get(f), m = c && c.messages[i]; if (!m) return ''; const own = new Map([...String(m.text || '').matchAll(EMO)].map((x) => [x[1], x[0]])), s = spell(String(t).replace(/\s+$/, '').replace(SPELT, (x, n) => (n && own.get(n)) || x), 'discord'); return s === m.text ? '' : s; }
+  function amended(f, i, t) { const c = get(f), m = c && c.messages[i]; if (!m) return ''; if (canReact(c, m) !== 'discord') { const x = String(t).replace(/\s+$/, ''); return x === m.text ? '' : x; } const own = new Map([...String(m.text || '').matchAll(EMO)].map((x) => [x[1], x[0]])), s = spell(String(t).replace(/\s+$/, '').replace(SPELT, (x, n) => (n && own.get(n)) || x), 'discord'); return s === m.text ? '' : s; }
   const reactionOf = (e, c, p) => { const x = /^<(a?):(\w+):(\d+)>$/.exec(e); return { id: e, e: x ? ':' + x[2] + ':' : e, img: x ? 'Emoji/Discord/' + x[3] + (x[1] ? '.gif' : '.png') : c ? drawn(c, p, e) : '' }; };
   /**
    * Discord's own emoji (servers' ones) you can write with: those you've used yourself, most used first, then everyone else's here.

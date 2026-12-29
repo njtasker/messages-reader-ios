@@ -58,7 +58,7 @@ struct ThreadView: View {
             case .info(let i): InfoView(i: i)
             case .comment(let i): CommentView(file: place.file, i: i)
             case .fix(let i): FixView(file: place.file, i: i)
-            case .amend(let i, let t): AmendView(name: m.info?.short ?? "", group: m.info?.g == 1, text: t) { t in Task { await m.amend(i, t) } }
+            case .amend(let i, let t): AmendView(name: m.info?.short ?? "", group: m.info?.g == 1, app: i.am?.app ?? "discord", text: t) { t in Task { await m.amend(i, t) } }
             case .emoji(let i): EmojiSheet(file: place.file, i: i) { e in m.sheet = nil; Task { await m.react(i, e) } }
             case .remind(let i): RemindView(file: place.file, name: m.info?.n ?? "", key: i?.key ?? "", words: i?.words ?? "")
             case .when(let x): WhenView(file: place.file, name: m.info?.short ?? "", group: m.info?.g == 1, moving: x) { d, h in if let x { m.moved(x, d, h) } else { m.sheet = nil; Task { await m.send(at: d, hold: h) } } }
@@ -73,9 +73,9 @@ struct ThreadView: View {
             } }.onAppear { m.showing = true }
         }
         .sheet(item: $m.review) { ReviewView(x: $0) }
-        .alert("Delete it for everyone?", isPresented: Binding { m.deleting != nil } set: { if !$0 { m.deleting = nil } }, presenting: m.deleting) { x in
-            Button("Delete it", role: .destructive) { Task { await m.unsend(x) } }; Button("Cancel", role: .cancel) {}
-        } message: { _ in Text("\(m.info?.g == 1 ? "Nobody will" : (m.info?.short ?? "They") + " won’t") see it on Discord any more. It can’t be undone, and it may have been read already. It stays here, marked as deleted.") }
+        .alert(m.deleting?.am?.app == "discord" ? "Delete it for everyone?" : "Unsend it?", isPresented: Binding { m.deleting != nil } set: { if !$0 { m.deleting = nil } }, presenting: m.deleting) { x in
+            Button(x.am?.app == "discord" ? "Delete it" : "Unsend it", role: .destructive) { Task { await m.unsend(x) } }; Button("Cancel", role: .cancel) {}
+        } message: { x in Text("\(m.info?.g == 1 ? "Nobody will" : (m.info?.short ?? "They") + " won’t") see it on \(x.am?.name ?? "Discord") any more. \(x.am?.app == "imessage" ? "The chat says that you unsent a message. " : "")It can’t be undone, and it may have been read already. It stays here, marked as \(x.am?.app == "imessage" ? "unsent" : "deleted").") }
         .translationPresentation(isPresented: Binding { m.foreign != nil } set: { if !$0 { m.foreign = nil } }, text: m.foreign ?? "")
         .fullScreenCover(item: $m.viewer) { v in ViewerView(file: m.file, pics: v.pics, at: v.at) { p in m.viewer = nil; m.jump(p.i) } }
         .background { MenuWindow(m: m) }
@@ -203,14 +203,14 @@ struct Composer: View {
         .fullScreenCover(isPresented: $taking) { CameraView { i in taking = false; if let i, let u = Outgoing.photo(i) { Task { try? await Task.sleep(for: .milliseconds(500)); give([u]) } } }.ignoresSafeArea() }
         .overlay(alignment: .top) { if getting { Label { Text("Getting them ready…") } icon: { ProgressView() }.font(.footnote.weight(.semibold)).padding(.horizontal, 16).padding(.vertical, 10).glassEffect(.regular, in: .capsule).offset(y: -44) } }
     }
-    /// By Discord the computer sends them, with what's written. It can't by the others, or videos, so the iPhone does: in Apple's own message window for iMessage, otherwise by sharing them to the app. Either way you press Send.
+    /// By Discord and Instagram the computer sends them, with what's written. It can't by the others, or videos (or a moving picture by Instagram), so the iPhone does: in Apple's own message window for iMessage, otherwise by sharing them to the app. Either way you press Send.
     private func give(_ u: [URL]) {
-        if way?.id == "discord", Store.shared.ways?["pictures"] == true, u.allSatisfy(Pics.still) {
+        if way?.id == "discord" && Store.shared.ways?["pictures"] == true || way?.id == "instagram" && Store.shared.ways?["igpictures"] == true && !u.contains(where: { $0.pathExtension.lowercased() == "gif" }), u.allSatisfy(Pics.still) {
             getting = true
             Task {
                 let small = await !Wire.known().free, l = await Task.detached(priority: .userInitiated) { u.compactMap { Pics.take($0, small: small) } }.value, room = max(0, Pics.most - pics.count)
                 getting = false; withAnimation(.snappy(duration: 0.25)) { box[m.file].pics = pics + l.prefix(room) }; Pics.drop(Array(l.dropFirst(room)))
-                if l.count > room { Store.shared.say("Discord takes \(Pics.most) pictures in a message") } else if l.count < u.count { Store.shared.say(u.count == 1 ? "That picture couldn’t be read" : "Some of those couldn’t be read") }
+                if l.count > room { Store.shared.say("\(Pics.most) pictures in a message at most") } else if l.count < u.count { Store.shared.say(u.count == 1 ? "That picture couldn’t be read" : "Some of those couldn’t be read") }
                 if !l.isEmpty { on = true }
             }
             return
@@ -343,9 +343,9 @@ struct MessageMenu: View {
         if Foreign.is(x.text) { l.append(Item(t: "Translate", icon: "translate") { m.foreign = x.text }) }
         if x.comment == 1 { l.append(Item(t: "Comment", icon: "text.bubble") { m.sheet = .comment(x) }) }
         if !x.fix.isEmpty, Store.shared.sync.fixes { l.append(Item(t: x.fix.count == 1 ? x.fix[0].act : "Correct what’s written", icon: "pencil.line") { m.sheet = .fix(x) }) }
-        if x.amend == 1, Net.shared.can.contains("amend") {
-            if !x.typed.blank { l.append(Item(t: "Change it", icon: "pencil") { m.sheet = .amend(x, x.typed) }) }
-            l.append(Item(t: "Delete for everyone", icon: "trash") { m.deleting = x })
+        if let a = x.am, a.ok {
+            if a.edit == 1, !x.typed.blank { l.append(Item(t: "Change it", icon: "pencil") { m.sheet = .amend(x, x.typed) }) }
+            if a.gone == 1 { l.append(Item(t: a.app == "discord" ? "Delete for everyone" : "Unsend", icon: a.app == "discord" ? "trash" : "arrow.uturn.backward") { m.deleting = x }) }
         }
         if held.row.k == "m", !x.words.isEmpty { l.append(Item(t: "Ask Claude", icon: "sparkles") { Asker.shared.about[m.file] = [x.who, x.when].filter { !$0.isEmpty }.joined(separator: ", ") + ": " + (x.text.blank ? x.words : x.text); m.sheet = .claude }) }
         if x.me == 0, held.row.k == "m" { l.append(Item(t: "Remind me", icon: "alarm") { m.sheet = .remind(x) }) }

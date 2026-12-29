@@ -56,7 +56,7 @@ jobs:
             2) T="test05Send test06Review test07Fail test08Offline test10Swipe test09Menu test17Pick test11Draft test20SendDraft test19Share test66Claude test67Page" ;;
             3) T="test25Lock test26Copy test27Once test28Notes test29Reading test30Trouble test32Notice test34Grid test35Waves test36Overlap test40Light test31Bigger test69Pics test70SharePics test99Large" ;;
             4) T="test41Look test42Keep test43Mobile test44Browse test46Two test47Notes test48Photos test49Filters test50Picture test51Peek test52Shots test53ShareShot test54Bring test55Fix test56Own test57Signed test58Handle test59Online test60Save test61Zone test62Marks test63Hold test64Later test65News" ;;
-            5) T="test71Later test72LaterDraft test73Check test74DraftIdeas test75DraftComments test76Amend test77AskFromOutside test78Check test79Audit test80You test81Reads test82Mute" ;;
+            5) T="test71Later test72LaterDraft test73Check test74DraftIdeas test75DraftComments test76Amend test77AskFromOutside test78Check test79Audit test80You test81Reads test82Mute test83Unsend test84Insta" ;;
           esac
           [ -z "$TESTS" ] || T=$TESTS
           go() { only=""; for t in $1; do only="$only -only-testing:MessagesUITests/AppTests/$t"; done; TEST_RUNNER_SHOTS="$PWD/out/shots" xcodebuild test-without-building -xctestrun build/Build/Products/*.xctestrun -destination "id=$DEVICE" $only 2>&1 | tee -a out/test.log | grep --line-buffered -E "Test Case|TOOK|error:|core.js|Fatal|\*\*"; }

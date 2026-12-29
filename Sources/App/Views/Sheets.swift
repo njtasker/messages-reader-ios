@@ -135,9 +135,9 @@ struct CommentView: View {
 }
 
 /// Puts right what's said in a recording, what a picture shows or what a call was about, with the recording or picture above it.
-/// Other words for a message you've sent on Discord.
+/// Other words for a message you've sent.
 struct AmendView: View {
-    let name: String, group: Bool
+    let name: String, group: Bool, app: String
     @State var text: String
     let save: (String) -> Void
     @State private var was = ""
@@ -146,8 +146,8 @@ struct AmendView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 TextField("Your message", text: $text, axis: .vertical).focused($on).font(.system(size: Prefs.shared.size)).padding(14).background(Theme.card, in: .rect(cornerRadius: 18)).accessibilityIdentifier("amend-text")
-                Text("\(group ? "They see" : name + " sees") “edited” beside it on Discord. What it said before is kept here.").font(.footnote).foregroundStyle(Theme.dim)
-                BigButton(t: "Save") { save(text) }.disabled(text.blank || text == was || text.utf16.count > 2000).accessibilityIdentifier("amend-save")
+                Text("\(group ? "They see" : name + " sees") “edited” \(app == "imessage" ? "under it, and can look at what it said before" : "beside it on Discord"). What it said is kept here too.").font(.footnote).foregroundStyle(Theme.dim)
+                BigButton(t: "Save") { save(text) }.disabled(text.blank || text == was || (app == "discord" && text.utf16.count > 2000)).accessibilityIdentifier("amend-save")
             }.padding(18)
         }.bar("Change your message", written: text != was).presentationDetents([.medium, .large]).onAppear { if was.isEmpty { was = text }; on = true }
     }

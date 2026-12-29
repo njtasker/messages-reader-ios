@@ -10,8 +10,8 @@ const PORT = +(process.argv[2] || 8799), ROOT = process.argv[3] || fs.mkdtempSyn
 make(ROOT);
 const DRAFT = { p: path.join(ROOT, 'data/Drafts/Maya Lindqvist.md') }; DRAFT.t = fs.readFileSync(DRAFT.p, 'utf8');
 const KEY = 'test-key', asks = new Map(), log = [];
-let can = ['small', 'end', 'shots', 'claude', 'look', 'remind', 'effort', 'later', 'amend', 'me', 'reads', 'mute']; const got = [];
-let send = { imessage: true, sms: true, discord: true, instagram: true, pictures: true }, waiters = [], pictures = new Map(), answer = 'sent', replies = true, off = false;
+let can = ['small', 'end', 'shots', 'claude', 'look', 'remind', 'effort', 'later', 'amend', 'me', 'reads', 'mute', 'unsend']; const got = [];
+let send = { imessage: true, sms: true, discord: true, instagram: true, pictures: true, igpictures: true, obgroups: true }, waiters = [], pictures = new Map(), answer = 'sent', replies = true, off = false;
 const TYPES = { '.md': 'text/markdown; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.gif': 'image/gif', '.mp4': 'video/mp4', '.caf': 'audio/x-caf', '.ogg': 'audio/ogg', '.json': 'application/json' };
 
 const prefs = () => JSON.parse(fs.readFileSync(path.join(ROOT, 'prefs.json'), 'utf8'));
@@ -50,7 +50,7 @@ function changeMe(b) {
 }
 function act(b) {
   if (b.file === 'Me.md') return changeMe(b);
-  if (b.kind === 'amend') { change(b.file, (c) => { const m = pick(c, b.to), d = new Date(), t = pad(d.getHours()) + ':' + pad(d.getMinutes()); if (b.gone) m.deleted = true; else { m.history = (m.history || []).concat({ when: m.editedAt || m.time, text: m.text }); m.text = b.text; m.edited = true; m.editedAt = t; } }); return; }
+  if (b.kind === 'amend') { change(b.file, (c) => { const m = pick(c, b.to), d = new Date(), t = pad(d.getHours()) + ':' + pad(d.getMinutes()); if (b.gone) { if (b.app === 'imessage') m.unsent = true; else m.deleted = true; } else { m.history = (m.history || []).concat({ when: m.editedAt || m.time, text: m.text }); m.text = b.text; m.edited = true; m.editedAt = t; } }); return; }
   if (b.kind === 'send') {
     change(b.file, (c) => { const m = nowMsg({ sender: 'Me', text: b.text, service: PLAT[b.app] }); for (const [k, x] of (b.pics ? pictures.get(b.id) || [] : []).entries()) { const rel = 'Attachments/' + b.file.replace(/\.md$/, '') + '/sent ' + b.id.slice(0, 6) + ' ' + (k + 1) + (x[0] === 0xFF ? '.jpg' : x[0] === 0x47 ? '.gif' : '.png'), to = path.join(ROOT, 'data', rel); fs.mkdirSync(path.dirname(to), { recursive: true }); fs.writeFileSync(to, x); m.attachments.push({ kind: 'photo', desc: '', file: rel }); } if (b.reply) { const o = pick(c, b.reply); if (o) m.replyTo = o.uid; } c.messages.push(m); });
     // like Messages: a draft whose last message has gone is put away
@@ -161,7 +161,7 @@ const talk = (first) => (q, r) => {
       const have = u.searchParams.get('have'), wait = Math.min(50, +(u.searchParams.get('wait') || 0)), t0 = Date.now(); let l = list(), w = JSON.stringify([send, claude]);
       while (have && l.rev === have && Date.now() - t0 < wait * 1000 && !r.destroyed && w === JSON.stringify([send, claude])) { await new Promise((f) => { waiters.push(f); setTimeout(f, 1000); }); l = list(); }
       const text = l.files.filter((e) => u.searchParams.get('all') === '1' || /^data\/(Conversations|Drafts|Claude)\/(?!Old\/)|^data\/(Me\.md|prefs\.json)$/.test(e.p));
-      return isDown() ? q.socket.destroy() : json({ rev: l.rev, files: have === l.rev ? null : text, can, sync: { at: Date.now() - 60000, ui: '2.52.1', laptop: true, other: true, linked: true, running: true, send }, now: Date.now(), version: 'mock', claude });
+      return isDown() ? q.socket.destroy() : json({ rev: l.rev, files: have === l.rev ? null : text, can, sync: { at: Date.now() - 60000, ui: '2.57.0', laptop: true, other: true, linked: true, running: true, send }, now: Date.now(), version: 'mock', claude });
     }
     if (p === '/api/claude') return json(q.method === 'POST' ? claudeAsk(b) : await claudeHow(u.searchParams, r), b.id && b.id.length < 16 ? 400 : 200);
     if (p === '/api/seen') { const x = prefs(); delete x.unread[b.file]; savePrefs(x); return json({ ok: true }); }

@@ -76,6 +76,13 @@
     }
     return tidy(ms, def, o);
   }
+  /** Read up to and with message i (you reacted to it, there or on your phone). What you've marked unread by hand stays so. */
+  function past(ms, def, u, i) {
+    if (!u || u.hand || !u.on || i < 0) return u;
+    const o = Object.assign({}, u, { on: {} });
+    for (const app of Object.keys(u.on)) { const l = after(ms, def, app, u.on[app]).filter((j) => j > i); if (l.length) o.on[app] = keyOf(ms, def, l[0]); }
+    return tidy(ms, def, o);
+  }
   /** Marked unread by hand, from message i on (one of yours: from their next one, or their last). null: they've never written. */
   function from(ms, def, i) {
     const o = { n: 0, on: {}, hand: true };
@@ -124,6 +131,6 @@
   const lookFor = (words) => Math.min(10000, 1500 + 130 * Math.max(0, words));
   const words = (t) => (String(t || '').match(/\S+/g) || []).length;
 
-  const api = { APPS, quiet, appOf, theirs, keyOf, after, count, tidy, add, from, last, drop, state, step, lookFor, words };
+  const api = { APPS, quiet, appOf, theirs, keyOf, after, count, tidy, add, past, from, last, drop, state, step, lookFor, words };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Reads = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

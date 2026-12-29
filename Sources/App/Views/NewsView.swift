@@ -17,6 +17,9 @@ enum News {
         One(icon: "textformat.size", t: "Pinch a conversation", d: "The text gets bigger or smaller."),
     ]
     static let all: [(v: String, l: [One])] = [
+        ("1.10", [One(icon: "arrow.uturn.backward", t: "Change or unsend an iMessage", d: "Hold a message you’ve just sent. Apple allows changes for 15 minutes and unsending for 2. Your Instagram messages can be unsent any time. What they said is kept here."),
+                 One(icon: "photo.on.rectangle.angled", t: "Photos by Instagram", d: "Choose them with the + beside the message box, or share them from Photos. Your computer sends them, as it does by Discord."),
+                 One(icon: "person.3", t: "Write to iMessage groups", d: "In the message box, like anyone else. Your computer sends it, once OpenBubbles has been restarted there.")]),
         ("1.9", [One(icon: "bell.slash", t: "Mute a conversation", d: "Swipe it left, or hold it: no notifications, and it’s faded in the list. It’s the same on your computers and Instagram. Group chats with more than three people start off muted, and still tell you about replies to you and mentions.")]),
         ("1.8", [One(icon: "message.badge", t: "Read and unread, everywhere", d: "What you read here is read on your computers, and the other way round. Swipe a conversation right, or hold a message, to mark it as unread. No read receipts."),
                  One(icon: "person.text.rectangle", t: "You", d: "In Settings: what you’ve written about yourself, to read and change. Claude uses it for drafts that sound like you."),

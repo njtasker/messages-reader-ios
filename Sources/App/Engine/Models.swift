@@ -48,9 +48,16 @@ struct Said: Codable, Hashable { var t = "", by = "" }
 struct Info: Codable, Hashable, Identifiable {
     var i = 0, key = "", who = "", me = 0, when = "", plat = "", status = "", ai = 0, text = "", words = "", to = Point(), way = ""
     var react = "", quick: [Emo] = [], mine: [String] = [], held: [String] = [], hasDraft = 0, reply = 0, comment = 0, rx: [Reaction] = [], links: [String] = [], ds: [Said] = [], was: [Said] = [], cm: [SideNote] = [], fix: [Fix] = []
-    /// amend: it's yours and on Discord, so it can be changed there; typed: its words as you'd type them.
-    var amend = 0, typed = ""
+    /// am: what can still be done with it where it was sent, as it's yours; typed: its words as you'd type them.
+    var am: Amend? = nil, typed = ""
     var id: String { key }
+}
+/// A message of yours that can be changed (edit) or taken back (gone) in the app it was sent with.
+struct Amend: Codable, Hashable {
+    var app = "", edit = 0, gone = 0
+    var name: String { app == "imessage" ? "iMessage" : app == "instagram" ? "Instagram" : "Discord" }
+    /// Discord came first; the others need a newer Messages on the computer.
+    var ok: Bool { Net.shared.can.contains(app == "discord" ? "amend" : "unsend") }
 }
 /// Something written about a message that can be put right here. a: the recording or picture.
 struct Fix: Codable, Hashable, Identifiable {

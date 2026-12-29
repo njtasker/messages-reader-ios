@@ -246,7 +246,7 @@ import SwiftUI
     func send(at: Date? = nil, hold: Bool = true) async {
         guard !sending else { return }; sending = true; defer { sending = false }; var at = at, hold = hold
         let t = box[file], text = t.t.trimmingCharacters(in: .whitespacesAndNewlines); let pics = t.pics ?? []; guard !text.isEmpty || !pics.isEmpty, let way = info?.way, !way.isEmpty else { return }
-        if !pics.isEmpty, way != "discord" { store.say("Pictures only go by Discord from here: choose Discord, or take them out"); return }
+        if !pics.isEmpty, way != "discord", way != "instagram" || store.ways?["igpictures"] != true { store.say("Pictures only go by Discord and Instagram from here: choose one of them, or take them out"); return }
         if at != nil, !pics.isEmpty { store.say("Pictures can’t wait for later yet: send them now, or take them out"); return }
         switch await ask(text.isEmpty ? [] : [text], way: way, md: false, reacts: [], quick: false, pics: pics, go: at == nil ? "" : "Send it then") { case .send: break; case .later: at = dawn; hold = info?.g != 1; default: return }
         let words = way == "discord" ? (await core.ask("spell", .str(text), .str(way)) ?? text) : text      // (:name: is one of Discord's own emoji)
@@ -310,18 +310,19 @@ import SwiftUI
 
     /* ------------------------------------------------------------ reactions */
     /// straight: at once, even though there's a draft it could go in.
-    /// Changes a message of yours on Discord, or deletes it there for everyone (the computer does it, and keeps what it said).
+    /// Changes a message of yours where it was sent, or takes it back there for everyone (the computer does it, and keeps what it said).
     func amend(_ x: Info, _ t: String) async {
         guard let s: String = await core.ask("amended", f, .num(Double(x.i)), .str(t)) else { return }
         if s.isEmpty { sheet = nil; return }
-        guard await ask([s], way: "discord", md: true, reacts: [], quick: false, go: "Change it") == .send else { sheet = .amend(x, t); return }
-        sheet = nil; await amending(x, ["text": .str(s)], "Changed on Discord", "changed") { [weak self] in self?.sheet = .amend(x, t) }
+        let a = x.am ?? Amend(app: "discord")
+        guard await ask([s], way: a.app, md: a.app == "discord", reacts: [], quick: false, go: "Change it") == .send else { sheet = .amend(x, t); return }
+        sheet = nil; await amending(x, ["text": .str(s)], "Changed on \(a.name)", "changed") { [weak self] in self?.sheet = .amend(x, t) }
     }
-    func unsend(_ x: Info) async { await amending(x, ["gone": .bool(true)], "Deleted on Discord. It’s kept here.", "deleted") }
+    func unsend(_ x: Info) async { let d = (x.am?.app ?? "discord") == "discord"; await amending(x, ["gone": .bool(true)], d ? "Deleted on Discord. It’s kept here." : "Unsent. It’s kept here.", d ? "deleted" : "unsent") }
     private func amending(_ x: Info, _ o: [String: JSONValue], _ done: String, _ what: String, failed: () -> Void = {}) async {
-        store.say(what == "deleted" ? "Deleting it on Discord…" : "Changing it on Discord…")
-        let r = await Asking.sure("amend", file, o.merging(["app": .str("discord"), "to": .of(x.to)]) { $1 })
-        if r.state == "sent" { Buzz.good(); store.say(done) } else { Buzz.bad(); store.say((r.state == "unsure" ? "It may have been \(what): look on Discord. " : "Not \(what). ") + r.why); if r.state != "unsure" { failed() } }
+        let a = x.am ?? Amend(app: "discord"); store.say(what == "deleted" ? "Deleting it on Discord…" : what == "unsent" ? "Unsending it…" : "Changing it on \(a.name)…")
+        let r = await Asking.sure("amend", file, o.merging(["app": .str(a.app), "to": .of(x.to)]) { $1 })
+        if r.state == "sent" { Buzz.good(); store.say(done) } else { Buzz.bad(); store.say((r.state == "unsure" ? "It may have been \(what): look in \(a.name). " : "Not \(what). ") + r.why); if r.state != "unsure" { failed() } }
     }
     func react(_ x: Info, _ e: Emo, straight: Bool = false) async {
         guard !x.react.isEmpty else { return }
