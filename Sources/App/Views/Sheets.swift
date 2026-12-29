@@ -365,13 +365,15 @@ struct FindView: View {
     @State private var f = Filters()
     @FocusState private var on: Bool
     private var want: [String] { [q, who, kind] }
+    private var apps: [MenuItem] { f.kinds.filter { $0.id.hasPrefix("app:") } }
     private var name: String { let l = [q.trimmingCharacters(in: .whitespaces).isEmpty ? "" : "“\(q)”", f.kinds.first { $0.id == kind }?.t ?? "", f.who.first { $0.id == who }.map { "from " + ($0.t == "You" ? "you" : $0.t) } ?? ""].filter { !$0.isEmpty }; return l.joined(separator: " ") }
     var body: some View {
         List {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     Menu { Picker("From", selection: $who) { Text("Anyone").tag(""); ForEach(f.who) { Text($0.t).tag($0.id) } } } label: { chip(f.who.first { $0.id == who }.map { "From " + ($0.t == "You" ? "you" : $0.t) } ?? "Anyone", !who.isEmpty, true) }
-                    ForEach(f.kinds) { k in Button { Buzz.tick(); kind = kind == k.id ? "" : k.id } label: { chip(k.t, kind == k.id, false) }.buttonStyle(.plain).accessibilityAddTraits(kind == k.id ? .isSelected : []) }
+                    if !apps.isEmpty { Menu { Picker("App", selection: $kind) { Text("Any app").tag(""); ForEach(apps) { Text($0.t).tag($0.id) } } } label: { chip(apps.first { $0.id == kind }?.t ?? "By app", apps.contains { $0.id == kind }, true) }.accessibilityIdentifier("find-app") }
+                    ForEach(f.kinds.filter { !$0.id.hasPrefix("app:") }) { k in Button { Buzz.tick(); kind = kind == k.id ? "" : k.id } label: { chip(k.t, kind == k.id, false) }.buttonStyle(.plain).accessibilityAddTraits(kind == k.id ? .isSelected : []) }
                 }.padding(.horizontal, 16)
             }.listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 8, trailing: 0)).listRowSeparator(.hidden)
             if !hits.isEmpty { Text(hits.count == 300 ? "The latest 300" : "\(hits.count) found").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.dim).listRowSeparator(.hidden) }

@@ -107,12 +107,13 @@ struct SearchChips: View {
     private static let whose = [("", "Anyone"), ("me", "From you"), ("them", "From others")]
     private static let kinds = [("", "Anything"), ("pictures", "Pictures"), ("videos", "Videos"), ("voice", "Voice messages"), ("links", "Links"), ("files", "Files"), ("calls", "Calls"), ("reacted", "With a reaction"), ("replies", "Replies"), ("comments", "With a comment"), ("edited", "Edited"), ("deleted", "Deleted")]
     var body: some View {
-        HStack(spacing: 8) { chip($who, Self.whose, "from"); chip($kind, Self.kinds + apps, "kind"); if !who.isEmpty || !kind.isEmpty { Button("Clear") { who = ""; kind = "" }.font(.subheadline).foregroundStyle(Theme.accent).padding(.leading, 4) }; Spacer(minLength: 0) }.buttonStyle(.plain)
+        HStack(spacing: 8) { chip($who, Self.whose, "from"); chip($kind, Self.kinds, "kind", apps); if !who.isEmpty || !kind.isEmpty { Button("Clear") { who = ""; kind = "" }.font(.subheadline).foregroundStyle(Theme.accent).padding(.leading, 4) }; Spacer(minLength: 0) }.buttonStyle(.plain)
             .task { let l: [MenuItem] = await Core.shared.ask("apps") ?? []; apps = l.map { ($0.id, $0.t) } }
     }
-    private func chip(_ v: Binding<String>, _ l: [(String, String)], _ id: String) -> some View {
+    /// The apps are a menu of their own at the top: after twelve kinds they were out of sight.
+    private func chip(_ v: Binding<String>, _ l: [(String, String)], _ id: String, _ apps: [(String, String)] = []) -> some View {
         let on = !v.wrappedValue.isEmpty
-        return Menu { Picker("", selection: v) { ForEach(l, id: \.0) { Text($0.1).tag($0.0) } } } label: { HStack(spacing: 5) { Text(l.first { $0.0 == v.wrappedValue }?.1 ?? ""); Image(systemName: "chevron.down").font(.caption2.weight(.bold)) }.font(.subheadline.weight(.medium)).foregroundStyle(on ? Color.white : Theme.text).padding(.horizontal, 13).padding(.vertical, 8).background(on ? AnyShapeStyle(Theme.solid) : AnyShapeStyle(Theme.card), in: .capsule) }.accessibilityIdentifier("chip-" + id)
+        return Menu { if !apps.isEmpty { Menu("By app") { Picker("", selection: v) { ForEach(apps, id: \.0) { Text($0.1).tag($0.0) } } } }; Picker("", selection: v) { ForEach(l, id: \.0) { Text($0.1).tag($0.0) } } } label: { HStack(spacing: 5) { Text((l + apps).first { $0.0 == v.wrappedValue }?.1 ?? ""); Image(systemName: "chevron.down").font(.caption2.weight(.bold)) }.font(.subheadline.weight(.medium)).foregroundStyle(on ? Color.white : Theme.text).padding(.horizontal, 13).padding(.vertical, 8).background(on ? AnyShapeStyle(Theme.solid) : AnyShapeStyle(Theme.card), in: .capsule) }.accessibilityIdentifier("chip-" + id)
     }
 }
 

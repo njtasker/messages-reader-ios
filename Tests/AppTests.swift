@@ -140,14 +140,13 @@ final class AppTests: XCTestCase {
     }
     /// Find, by app: only where there's more than one (1.11).
     @MainActor func test85FindApp() async throws {
-        start(); open("Priya Raman"); app.buttons["More"].firstMatch.tap(); app.buttons["Search"].firstMatch.tap(); XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: 5)); let chip = app.buttons["By text message"].firstMatch
-        for _ in 0..<6 where !(chip.exists && chip.isHittable) { let y = app.buttons["Anyone"].firstMatch.exists ? app.buttons["Anyone"].firstMatch.frame.midY : app.buttons["Replies"].firstMatch.frame.midY; let w = app.windows.firstMatch, h = w.frame.height; w.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: y / h)).press(forDuration: 0.05, thenDragTo: w.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: y / h))); await rest(0.6) }
-        XCTAssertTrue(chip.isHittable); chip.tap(); await rest(1.2); shot("85-find-app"); XCTAssertTrue(has("2 found"))
+        start(); open("Priya Raman"); app.buttons["More"].firstMatch.tap(); app.buttons["Search"].firstMatch.tap(); XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: 5)); let by = app.buttons["find-app"].firstMatch; XCTAssertTrue(by.waitForExistence(timeout: 8)); await rest(); by.tap(); await rest(0.8); shot("85-apps")
+        app.buttons["By text message"].firstMatch.tap(); await rest(1.2); shot("85-find-app"); XCTAssertTrue(has("2 found"))
     }
     /// The search of everything, by app (1.11).
     @MainActor func test86SearchApp() async throws {
         start(); XCTAssertTrue(chat("Dad").waitForExistence(timeout: 20)); app.searchFields.firstMatch.tap(); let kind = app.buttons["chip-kind"].firstMatch; XCTAssertTrue(kind.waitForExistence(timeout: 8)); await rest(1); kind.tap(); await rest(0.8); shot("86-apps")
-        let by = app.buttons["By text message"].firstMatch; if !by.waitForExistence(timeout: 2) || !by.isHittable { app.swipeUp(); await rest(0.6) }; XCTAssertTrue(by.waitForExistence(timeout: 4)); by.tap(); await rest(1.5); shot("86-by-app"); XCTAssertTrue(has("Messages · ", 5)); XCTAssertTrue(has("Mum says bring a jacket"))
+        app.buttons["By app"].firstMatch.tap(); let by = app.buttons["By text message"].firstMatch; XCTAssertTrue(by.waitForExistence(timeout: 5)); await rest(0.6); shot("86-by"); by.tap(); await rest(1.5); shot("86-by-app"); XCTAssertTrue(has("Messages · ", 5)); XCTAssertTrue(has("Mum says bring a jacket"))
     }
     @MainActor func test17Pick() async throws {
         start(layout: "bubbles"); open("Dad"); await rest()
@@ -727,7 +726,7 @@ final class AppTests: XCTestCase {
         func there() async throws -> Bool? { let p = try JSONSerialization.jsonObject(with: await URLSession.shared.data(from: URL(string: server + "/test/prefs")!).0) as? [String: Any]; return ((p?["mutes"] as? [String: Any])?["Tramping Crew.md"] as? [String: Any])?["on"] as? Bool }
         func until(_ s: Double = 12, _ t: () async throws -> Bool) async throws -> Bool { let end = Date().addingTimeInterval(s); while Date() < end { if try await t() { return true }; await rest(0.4) }; return false }
         try await post("/test/prefs", ["mutes": [String: Any](), "unread": [String: Any]()]); start(); let c = chat("Tramping Crew"); XCTAssertTrue(c.waitForExistence(timeout: 20)); await rest(); XCTAssertFalse(c.label.contains("Muted"), c.label)
-        c.swipeLeft(); await rest(0.6); shot("82-swipe"); app.buttons["Mute"].firstMatch.tap(); let a = try await until { try await there() == true }; XCTAssertTrue(a, "the computer wasn't told"); await rest(); XCTAssertTrue(c.label.contains("Muted"), c.label); shot("82-muted")
+        c.swipeLeft(); if !app.buttons["Mute"].firstMatch.waitForExistence(timeout: 3) { c.swipeLeft() }; await rest(0.6); shot("82-swipe"); app.buttons["Mute"].firstMatch.tap(); let a = try await until { try await there() == true }; XCTAssertTrue(a, "the computer wasn't told"); await rest(); XCTAssertTrue(c.label.contains("Muted"), c.label); shot("82-muted")
         try await post("/test/incoming", ["file": "Tramping Crew.md", "text": "who has the tent"]); let b = try await until { c.label.contains("who has the tent") }; XCTAssertTrue(b, c.label); await rest(); shot("82-quiet")
         try await post("/test/incoming", ["file": "Tramping Crew.md", "text": "Sam do you have it?"]); let d = try await until { c.label.contains("do you have it") }; XCTAssertTrue(d, c.label); await rest(); shot("82-for-you")
         c.press(forDuration: 1.1); let u = app.buttons["Unmute"].firstMatch; XCTAssertTrue(u.waitForExistence(timeout: 5)); shot("82-menu"); u.tap(); let e = try await until { try await there() == false }; XCTAssertTrue(e, "still muted on the computer"); await rest(); XCTAssertFalse(c.label.contains("Muted"), c.label)
