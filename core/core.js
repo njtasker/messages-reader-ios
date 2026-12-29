@@ -570,7 +570,14 @@ const Core = (function () {
   }
   /* The PC's filters: who sent it and what's in it, with words or without. */
   const FIND_KINDS = [['pictures', 'Pictures'], ['videos', 'Videos'], ['voice', 'Voice messages'], ['links', 'Links'], ['files', 'Files'], ['calls', 'Calls'], ['reacted', 'With a reaction'], ['replies', 'Replies'], ['comments', 'With a comment'], ['edited', 'Edited'], ['deleted', 'Deleted']];
+  /** By which app, as on the PC (findApps in actions.js): 'app:Discord'. */
+  const appOf = (c, m) => { const p = D.platOf(c, m) || F.defaultService(c.meta); return /^(SMS|MMS|RCS)$/i.test(p) ? 'Text message' : p; };
+  function appKinds(c) {
+    const n = new Map(); for (const m of c.messages) if (m.sender !== 'System') { const a = appOf(c, m); n.set(a, (n.get(a) || 0) + 1); }
+    return n.size < 2 ? [] : [...n].sort((a, b) => b[1] - a[1]).map(([a]) => ({ id: 'app:' + a, t: 'By ' + (a === 'Text message' ? 'text message' : a) }));
+  }
   function hasKind(c, m, k) {
+    if (k.startsWith('app:')) return m.sender !== 'System' && appOf(c, m) === k.slice(4);
     const at = (x) => m.attachments.some((a) => D.kindOf(a) === x);
     switch (k) {
       case 'pictures': return at('image'); case 'videos': return at('video'); case 'voice': return at('audio') && m.sender !== 'System'; case 'files': return at('file'); case 'links': return /https?:\/\//i.test(m.text || '');
@@ -582,7 +589,7 @@ const Core = (function () {
   function filters(f) {
     const c = get(f); if (!c) return null; const n = new Map();
     for (const m of c.messages) if (m.sender !== 'System' && !c._twinSkip.has(m.uid)) n.set(m.sender, (n.get(m.sender) || 0) + 1);
-    return { who: [...n.keys()].sort((a, b) => (b === 'Me') - (a === 'Me') || n.get(b) - n.get(a)).map((id) => ({ id, t: id === 'Me' ? 'You' : D.who(c, id) })), kinds: FIND_KINDS.filter(([k]) => c.messages.some((m) => hasKind(c, m, k))).map(([id, t]) => ({ id, t })) };
+    return { who: [...n.keys()].sort((a, b) => (b === 'Me') - (a === 'Me') || n.get(b) - n.get(a)).map((id) => ({ id, t: id === 'Me' ? 'You' : D.who(c, id) })), kinds: FIND_KINDS.filter(([k]) => c.messages.some((m) => hasKind(c, m, k))).map(([id, t]) => ({ id, t })).concat(appKinds(c)) };
   }
   function find(f, q, who, kind) {
     const c = get(f), words = bare(q); if (!c || (words.length < 2 && !who && !kind)) return [];

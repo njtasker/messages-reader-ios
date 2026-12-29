@@ -138,6 +138,12 @@ final class AppTests: XCTestCase {
         XCTAssertTrue(app.buttons["Earlier"].exists); app.buttons["Earlier"].tap(); await rest(1.2); shot("18-found-earlier"); app.buttons["Done searching"].tap(); await rest(0.7); XCTAssertTrue(app.buttons["send"].exists)
         app.buttons["More"].firstMatch.tap(); app.buttons["Search"].firstMatch.tap(); let v = app.buttons["Voice messages"].firstMatch; XCTAssertTrue(v.waitForExistence(timeout: 5)); v.tap(); await rest(1.2); shot("18-find-voice"); XCTAssertTrue(app.buttons["find-hit"].firstMatch.exists)
     }
+    /// Find, by app: only where there's more than one (1.11).
+    @MainActor func test85FindApp() async throws {
+        start(); open("Priya Raman"); app.buttons["More"].firstMatch.tap(); app.buttons["Search"].firstMatch.tap(); XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: 5)); let chip = app.buttons["By text message"].firstMatch
+        for _ in 0..<6 where !(chip.exists && chip.isHittable) { let y = app.buttons["Anyone"].firstMatch.exists ? app.buttons["Anyone"].firstMatch.frame.midY : app.buttons["Replies"].firstMatch.frame.midY; let w = app.windows.firstMatch, h = w.frame.height; w.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: y / h)).press(forDuration: 0.05, thenDragTo: w.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: y / h))); await rest(0.6) }
+        XCTAssertTrue(chip.isHittable); chip.tap(); await rest(1.2); shot("85-find-app"); XCTAssertTrue(has("2 found"))
+    }
     @MainActor func test17Pick() async throws {
         start(layout: "bubbles"); open("Dad"); await rest()
         let t = app.collectionViews["thread"], l = t.descendants(matching: .any).matching(identifier: "message").allElementsBoundByIndex.filter { $0.isHittable }
