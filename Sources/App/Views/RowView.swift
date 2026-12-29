@@ -93,7 +93,7 @@ struct MessageView: View {
     /// their boxes: a line of text has more room above its letters than under them.
     private var above: CGFloat { row.ru == -1 ? size * 0.5 : row.first ? max(size * 1.1, style.gap + size * 0.35) : max(2, style.gap) }
     private var time: Text? { style.look.times && !row.first ? row.tm.map { Text($0).font(.system(size: size * 0.66)).foregroundStyle(Theme.dim) } : nil }
-    private var faded: Double { row.gone == 1 ? 0.55 : row.sch == 1 || row.st == "waiting" || row.st == "sending" ? 0.6 : 1 }
+    private var faded: Double { row.gone == 1 ? 0.72 : row.sch == 1 || row.st == "waiting" || row.st == "sending" ? 0.6 : 1 }
 
     /* ------------------------------------------------------------ bubbles */
     private var bubbles: some View {

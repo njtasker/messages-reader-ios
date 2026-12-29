@@ -103,10 +103,12 @@ struct ListScreen: View {
 struct SearchChips: View {
     @Binding var who: String
     @Binding var kind: String
+    @State private var apps: [(String, String)] = []      // 1.11: and by which app
     private static let whose = [("", "Anyone"), ("me", "From you"), ("them", "From others")]
     private static let kinds = [("", "Anything"), ("pictures", "Pictures"), ("videos", "Videos"), ("voice", "Voice messages"), ("links", "Links"), ("files", "Files"), ("calls", "Calls"), ("reacted", "With a reaction"), ("replies", "Replies"), ("comments", "With a comment"), ("edited", "Edited"), ("deleted", "Deleted")]
     var body: some View {
-        HStack(spacing: 8) { chip($who, Self.whose, "from"); chip($kind, Self.kinds, "kind"); if !who.isEmpty || !kind.isEmpty { Button("Clear") { who = ""; kind = "" }.font(.subheadline).foregroundStyle(Theme.accent).padding(.leading, 4) }; Spacer(minLength: 0) }.buttonStyle(.plain)
+        HStack(spacing: 8) { chip($who, Self.whose, "from"); chip($kind, Self.kinds + apps, "kind"); if !who.isEmpty || !kind.isEmpty { Button("Clear") { who = ""; kind = "" }.font(.subheadline).foregroundStyle(Theme.accent).padding(.leading, 4) }; Spacer(minLength: 0) }.buttonStyle(.plain)
+            .task { let l: [MenuItem] = await Core.shared.ask("apps") ?? []; apps = l.map { ($0.id, $0.t) } }
     }
     private func chip(_ v: Binding<String>, _ l: [(String, String)], _ id: String) -> some View {
         let on = !v.wrappedValue.isEmpty

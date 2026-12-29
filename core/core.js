@@ -576,6 +576,11 @@ const Core = (function () {
     const n = new Map(); for (const m of c.messages) if (m.sender !== 'System') { const a = appOf(c, m); n.set(a, (n.get(a) || 0) + 1); }
     return n.size < 2 ? [] : [...n].sort((a, b) => b[1] - a[1]).map(([a]) => ({ id: 'app:' + a, t: 'By ' + (a === 'Text message' ? 'text message' : a) }));
   }
+  /** Every app there is, for the search of everything: the one with the most conversations first. */
+  function apps() {
+    const n = new Map(); for (const c of S.convs) for (const a of new Set(c.messages.filter((m) => m.sender !== 'System').map((m) => appOf(c, m)))) n.set(a, (n.get(a) || 0) + 1);
+    return n.size < 2 ? [] : [...n].sort((a, b) => b[1] - a[1]).map(([a]) => ({ id: 'app:' + a, t: 'By ' + (a === 'Text message' ? 'text message' : a) }));
+  }
   function hasKind(c, m, k) {
     if (k.startsWith('app:')) return m.sender !== 'System' && appOf(c, m) === k.slice(4);
     const at = (x) => m.attachments.some((a) => D.kindOf(a) === x);
@@ -821,7 +826,7 @@ const Core = (function () {
     const c = get(x.file), raw = String((left && left[0] ? left[0].text : x.text) || ''), t = c.meta.type === 'group' ? null : F.theirTime(c.meta, new Date(+x.at));
     return { id, f: x.file, app: x.app, l: WAYS[x.app].label, t: Markup.toPlain(x.md || x.app === 'discord' ? raw : Markup.escape(raw)).replace(/\s+/g, ' ').trim(), raw, md: x.md ? 1 : 0, at: +x.at, hold: x.hold ? 1 : 0, st: String(x.state || ''), why: String(x.why || ''), th: t ? D.time(t.hm) : '', ref: String(x.ref || ''), reply: x.reply || null, draft: +x.draft || 0, gone: +x.gone || 0, of: steps ? steps.length : 0, n: left ? left.length : 1, steps };
   }).sort((a, b) => a.at - b.at);
-  const api = { mute, unseen, told, untold, lookFor, timed, around, amended, loadMe, you, reminders, refOf, atRef, page, pageCount, loadTalk, dropTalk, talk, latest, thereIs, setPrefs, setLayout, look, load, drop, loadDraft, dropDraft, ready, setSend, setRead, setEmoji, list, draftList, seen, tidyRead, replyMenu, mark, hide, open, newAt, rows, shown, onDate, dayAt, days, info, custom, spell, spellDraft, emojis, oneEmoji, review, settle, pending, search, find, filters, copy, details, pics, links, files, media, activity, draft, excerpt, escapeMd, ref, widget, people, past, comments, bring, everyone, browse, whereIs };
+  const api = { apps, mute, unseen, told, untold, lookFor, timed, around, amended, loadMe, you, reminders, refOf, atRef, page, pageCount, loadTalk, dropTalk, talk, latest, thereIs, setPrefs, setLayout, look, load, drop, loadDraft, dropDraft, ready, setSend, setRead, setEmoji, list, draftList, seen, tidyRead, replyMenu, mark, hide, open, newAt, rows, shown, onDate, dayAt, days, info, custom, spell, spellDraft, emojis, oneEmoji, review, settle, pending, search, find, filters, copy, details, pics, links, files, media, activity, draft, excerpt, escapeMd, ref, widget, people, past, comments, bring, everyone, browse, whereIs };
   /** The one way in for Swift: a name and its arguments as JSON. → JSON */
   function call(name, args) { const r = api[name].apply(null, args ? JSON.parse(args) : []); return r === undefined ? 'null' : JSON.stringify(r); }
   return Object.assign({ call, blocksOf }, api);

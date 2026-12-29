@@ -103,7 +103,7 @@ if (!real) {
     { // Find, by app
       ctx.Core.load('Zed.md', '---\ntype: contact\nfirst_name: Zed\ndefault_service: iMessage\n---\n\n## 2026-12-01 (Tuesday)\n\n**Zed** 10:00\n> one\n\n**Me** 10:01 · SMS\n> two\n\n**Zed** 10:02 · via Discord\n> three\n\n**Zed** 10:03\n> four\n'); ctx.Core.ready();
       const k = call('filters', 'Zed.md').kinds.filter((x) => /^app:/.test(x.id)); ok('by app, most used first', k.map((x) => x.t).join() === 'By iMessage,By text message,By Discord', k);
-      ok('and only those', ['iMessage', 'Text message', 'Discord'].map((a) => call('find', 'Zed.md', '', '', 'app:' + a).length).join() === '2,1,1'); ctx.Core.drop('Zed.md'); ctx.Core.ready(); }
+      ok('and only those', ['iMessage', 'Text message', 'Discord'].map((a) => call('find', 'Zed.md', '', '', 'app:' + a).length).join() === '2,1,1'); const all = call('apps'); ok('and everywhere: every app there is', all.length > 2 && all.some((x) => x.id === 'app:Discord'), all); ok('the search of everything, by app', call('search', '', '', 'app:Text message').hits.some((x) => x.f === 'Zed.md' && /two/.test(x.x || JSON.stringify(x))) && !call('search', 'three', '', 'app:Text message').hits.some((x) => x.f === 'Zed.md')); ctx.Core.drop('Zed.md'); ctx.Core.ready(); }
     { // an iMessage group: written to through the computer when it can, else in Apple's window
       ctx.Core.load('Zed group.md', '---\ntype: group\nname: Zed group\nparticipants: Zed, Yan\ndefault_service: iMessage\n---\n\n## 2026-12-01 (Tuesday)\n\n**Zed** 10:00\n> hi\n'); ctx.Core.ready();
       const w = (o) => { ctx.Core.setSend(JSON.stringify(o)); return call('open', 'Zed group.md').way; }, all = { imessage: true, sms: true, discord: true, instagram: true };
