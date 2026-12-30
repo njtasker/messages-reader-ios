@@ -21,6 +21,8 @@ import WidgetKit
     var toast: Toast? = nil
     var path: [Place] = []                  // what's open
     var ways: [String: Bool]? = nil
+    /// Can the computer send pictures that way? (By iMessage since 2.18, through the add-on in OpenBubbles.)
+    func pictures(by way: String?) -> Bool { ways?[way == "discord" ? "pictures" : way == "instagram" ? "igpictures" : way == "imessage" ? "obpictures" : ""] == true }
     /// Claude on the computer: "ok", "none" (it isn’t there), "out" (not signed in) or "" (not known).
     var claude = ""
 

@@ -9,6 +9,9 @@ import SwiftUI
         var id = "", f = "", app = "", l = "", t = "", raw = "", md = 0, at = 0.0, hold = 0, st = "", why = "", th = "", ref = "", reply: Point? = nil
         /// A draft: which version, how much of it has gone of how much, how many messages are left, and all of it as the computer has it.
         var draft = 0, gone = 0, of = 0, n = 1, steps: JSONValue? = nil
+        /// Its pictures: on the computers ("Later/…"), or here, just set ("out/…").
+        var pics: [String] = []
+        var words: String { t.isEmpty && !pics.isEmpty ? pics.count == 1 ? "1 picture" : "\(pics.count) pictures" : n > 1 ? "\(n) messages: \(t)" : t }
         var late: Bool { st.isEmpty && Date() > date }
         var date: Date { Date(timeIntervalSince1970: at / 1000) }
         /// What's said about it.
@@ -29,6 +32,8 @@ import SwiftUI
     /// The same words again after an answer got lost: the same id, so it's there once.
     @ObservationIgnored private var tried: [String: String] = [:]
     var can: Bool { Net.shared.can.contains("later") }
+    /// With pictures too (Messages Phone 2.18).
+    var canPics: Bool { can && Net.shared.can.contains("laterpics") }
 
     func of(_ f: String) -> [One] { (there.filter { $0.f == f && gone[$0.id] == nil } + mine.values.map(\.x).filter { m in m.f == f && !there.contains { $0.id == m.id } }).sorted { $0.at < $1.at } }
     /// Whenever news has come from the computers.
@@ -40,10 +45,17 @@ import SwiftUI
 
     /// → whether the computer has it. instead: the one it takes the place of.
     func set(_ x: One, instead: String = "") async -> Bool {
-        let key = [x.f, x.app, x.raw, instead].joined(separator: "\n"), id = tried[key] ?? Outbox.newID(); tried[key] = id
+        let key = ([x.f, x.app, x.raw, instead] + x.pics).joined(separator: "\n"), id = tried[key] ?? Outbox.newID(); tried[key] = id
         var body: [String: JSONValue] = ["what": .str("later"), "id": .str(id), "value": .obj(["file": .str(x.f), "app": .str(x.app), "text": .str(x.raw), "md": .bool(x.md == 1), "at": .num(x.at.rounded()), "hold": .bool(x.hold == 1), "ref": .str(x.ref), "reply": x.reply.map { .of($0) } ?? .null])]
         if let s = x.steps, case .obj(var v)? = body["value"] { v["steps"] = s; v["draft"] = .num(Double(x.draft)); v["gone"] = .num(Double(x.gone)); body["value"] = .obj(v) }
         if !instead.isEmpty { body["instead"] = .str(instead) }
+        if !x.pics.isEmpty, case .obj(var v)? = body["value"] {
+            if !instead.isEmpty { v["keep"] = .bool(true) } else {      // (another time: the computer has them)
+                v["pics"] = .num(Double(x.pics.count))
+                do { for (n, p) in x.pics.enumerated() { try await Net.shared.picture(Pics.at(p), id, n + 1, to: Net.shared.server) } } catch NetError.said(let s) { Store.shared.say(s); return false } catch { Store.shared.say("Can’t reach your computer, and that’s what sends it. Try again when you’re connected."); return false }
+            }
+            body["value"] = .obj(v)
+        }
         guard await tell(body) else { return false }
         tried[key] = nil; if !instead.isEmpty { mine[instead] = nil; gone[instead] = Date() }
         if there.contains(where: { $0.id == id }) { return true }
@@ -96,7 +108,7 @@ struct WhenView: View {
     @AppStorage("timedHold") private var hold = true
     var body: some View {
         List {
-            if let moving { Section { Text(moving.t).lineLimit(3).foregroundStyle(Theme.dim) } }
+            if let moving { Section { Text(moving.words).lineLimit(3).foregroundStyle(Theme.dim) } }
             Section { ForEach(GoodTime.all(morning: morning, around: around)) { x in Button { done(x.when, hold && !group) } label: { HStack(spacing: 14) { Image(systemName: x.i).foregroundStyle(Theme.accent).frame(width: 26); Text(x.t).foregroundStyle(Theme.text); Spacer(); Text(x.said).font(.subheadline).foregroundStyle(Theme.dim) }.contentShape(.rect) } } }
             Section { DatePicker("Another time", selection: $d, in: Date()...); Button("Send it then") { done(d, hold && !group) }.accessibilityIdentifier("when-then") }
             if !group { Section { Toggle("Not if \(name) writes first", isOn: $hold).tint(Theme.toggle) } footer: { Text("Then it waits here, and you decide.") } }
@@ -121,7 +133,8 @@ struct TimedRow: View {
         } label: {
             HStack(spacing: 10) {
                 Image(systemName: x.st.isEmpty ? "clock" : x.st == "held" ? "hand.raised" : "exclamationmark.circle.fill").foregroundStyle(x.st.isEmpty || x.st == "held" ? Theme.accent : Theme.red)
-                VStack(alignment: .leading, spacing: 1) { Text(!title.isEmpty ? title : x.n > 1 ? "\(x.n) messages: \(x.t)" : x.t).font(.subheadline).foregroundStyle(Theme.text).lineLimit(1); TimelineView(.periodic(from: .now, by: 20)) { _ in Text(x.said).font(.caption).foregroundStyle(x.st.isEmpty || x.st == "held" ? Theme.dim : Theme.red).lineLimit(2).multilineTextAlignment(.leading) } }
+                if let p = x.pics.first { PicThumb(name: p, side: 38) }
+                VStack(alignment: .leading, spacing: 1) { Text(!title.isEmpty ? title : x.words).font(.subheadline).foregroundStyle(Theme.text).lineLimit(1); TimelineView(.periodic(from: .now, by: 20)) { _ in Text(x.said).font(.caption).foregroundStyle(x.st.isEmpty || x.st == "held" ? Theme.dim : Theme.red).lineLimit(2).multilineTextAlignment(.leading) } }
                 Spacer(minLength: 0); Image(systemName: "ellipsis").foregroundStyle(Theme.dim)
             }.padding(.horizontal, 15).padding(.vertical, 9).frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
         }.menuOrder(.fixed).buttonStyle(.plain).glassEffect(.regular.interactive(), in: .rect(cornerRadius: 20, style: .continuous)).accessibilityIdentifier("timed")

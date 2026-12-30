@@ -17,7 +17,8 @@ enum News {
         One(icon: "textformat.size", t: "Pinch a conversation", d: "The text gets bigger or smaller."),
     ]
     static let all: [(v: String, l: [One])] = [
-        ("1.12", [One(icon: "heart", t: "Mark anyone as close", d: "Close people are at the top of the list, and anyone can have the response time outline, without being online only. In their details: tap the name at the top, then About."),
+        ("1.12", [One(icon: "clock", t: "Photos in messages for later", d: "Choose photos, then hold the send button. They can also go by iMessage from the message box, sent by your computer."),
+                  One(icon: "heart", t: "Mark anyone as close", d: "Close people are at the top of the list, and anyone can have the response time outline, without being online only. In their details: tap the name at the top, then About."),
                   One(icon: "square.on.circle", t: "Squares, or circles", d: "Profile pictures have the shapes you choose on the computer, in Settings → Profile pictures there.")]),
         ("1.11", [One(icon: "magnifyingglass", t: "Find by app", d: "In a conversation that’s on more than one app, its search can show only what was said by Discord, iMessage and so on. So can the search of everything."),
                  One(icon: "trash", t: "Deleted messages are easier to read", d: "Still paler than the rest, but not so faint.")]),

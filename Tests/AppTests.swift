@@ -742,6 +742,25 @@ final class AppTests: XCTestCase {
         await flip("timer"); shot("87-two"); app.buttons["save-about"].firstMatch.tap(); await rest(2); let a = try await sent(); XCTAssertEqual(a?["on"] as? Bool, true); XCTAssertEqual(a?["close"] as? Bool, true); XCTAssertEqual(a?["timer"] as? Bool, false)
         start(); await rest(1); shot("87-list"); await about("Tramping Crew"); XCTAssertFalse(app.switches["online-only"].firstMatch.exists); await flip("close"); shot("87-group"); app.buttons["save-about"].firstMatch.tap(); await rest(2); let b = try await sent(); XCTAssertEqual(b?["close"] as? Bool, true); XCTAssertNil(b?["timer"] as? Bool)
     }
+    /// Pictures wait for their time too: chosen here, kept by the computer, moved, taken back into the box, and sent.
+    @MainActor func test89LaterPics() async throws {
+        func there() async throws -> [[String: Any]] { (((try JSONSerialization.jsonObject(with: await URLSession.shared.data(from: URL(string: server + "/test/prefs")!).0) as? [String: Any])?["later"] as? [String: [String: Any]]) ?? [:]).map(\.value) }
+        func until(_ s: Double = 20, _ f: () async throws -> Bool) async throws -> Bool { let t = Date(); while Date().timeIntervalSince(t) < s { if try await f() { return true }; await rest(0.4) }; return false }
+        func el(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
+        func choose(_ t: String) { app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", t)).firstMatch.tap() }
+        func later() async { app.buttons["send"].press(forDuration: 0.8); let l = app.buttons["Send later…"].firstMatch; XCTAssertTrue(l.waitForExistence(timeout: 5)); l.tap(); await rest(1.2) }
+        try await post("/test/prefs", ["later": [String: Any]()]); try await post("/test/set", ["send": ["imessage": true, "discord": true, "pictures": true, "obpictures": true]])
+        start(); open("Dad"); await rest(2); app.buttons["ways"].tap(); await rest(); app.buttons["Send photos or videos"].tap(); await rest(4)
+        let l = app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo'")); XCTAssertTrue(l.firstMatch.waitForExistence(timeout: 25), "no photos to choose"); for _ in 0..<12 where !l.firstMatch.isHittable { await rest(1) }
+        for k in 0..<2 { l.element(boundBy: k).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap(); await rest(0.6) }; app.buttons["Add"].firstMatch.tap()
+        let xs = app.buttons.matching(NSPredicate(format: "label == 'Take this picture out'")); XCTAssertTrue(xs.firstMatch.waitForExistence(timeout: 30), "by iMessage they go from the message box now"); await rest(1.5); shot("89b-chosen")
+        await later(); choose("In an hour"); XCTAssertTrue(el("timed").waitForExistence(timeout: 25)); await rest(1.5); shot("89b-waiting"); XCTAssertFalse(xs.firstMatch.exists); XCTAssertTrue(el("timed").label.contains("2 pictures"), el("timed").label)
+        let a = try await until { try await (there().first?["pics"] as? [String])?.count == 2 }; XCTAssertTrue(a, "the computer hasn’t got them"); let was = try await there().first?["pics"] as? [String]
+        el("timed").tap(); await rest(); app.buttons["Another time"].firstMatch.tap(); await rest(1); choose("Tomorrow morning"); let b = try await until { let x = try await there(); return x.count == 1 && (x[0]["at"] as? Double ?? 0) > (Date().timeIntervalSince1970 + 3 * 3600) * 1000 && x[0]["pics"] as? [String] == was }; XCTAssertTrue(b, "moved, with the same pictures"); await rest(1)
+        el("timed").tap(); await rest(); app.buttons["Edit"].firstMatch.tap(); XCTAssertTrue(xs.firstMatch.waitForExistence(timeout: 15), "they’re not back"); await rest(); XCTAssertEqual(xs.count, 2); let c = try await until { try await there().isEmpty }; XCTAssertTrue(c); shot("89b-back")
+        await later(); choose("In a moment"); XCTAssertTrue(el("timed").waitForExistence(timeout: 25)); let went = try await until(40) { try await there().isEmpty }; XCTAssertTrue(went, "they didn’t go"); await rest(3); shot("89b-went"); XCTAssertFalse(el("timed").exists)
+        let n = try await log().filter { $0["p"] as? String == "/test/went" && (($0["b"] as? [String: Any])?["pics"] as? [String])?.count == 2 }.count; XCTAssertEqual(n, 1)
+    }
     /// The shapes chosen on the computer.
     @MainActor func test88Shapes() async throws {
         try await post("/test/prefs", ["pfpSmall": "rounded", "pfpSmallR": 24, "pfpLarge": "square"]); start(); XCTAssertTrue(chat("Jonas Weber").waitForExistence(timeout: 20)); await rest(1.5); shot("88-rounded")

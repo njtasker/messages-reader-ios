@@ -203,9 +203,9 @@ struct Composer: View {
         .fullScreenCover(isPresented: $taking) { CameraView { i in taking = false; if let i, let u = Outgoing.photo(i) { Task { try? await Task.sleep(for: .milliseconds(500)); give([u]) } } }.ignoresSafeArea() }
         .overlay(alignment: .top) { if getting { Label { Text("Getting them ready…") } icon: { ProgressView() }.font(.footnote.weight(.semibold)).padding(.horizontal, 16).padding(.vertical, 10).glassEffect(.regular, in: .capsule).offset(y: -44) } }
     }
-    /// By Discord and Instagram the computer sends them, with what's written. It can't by the others, or videos (or a moving picture by Instagram), so the iPhone does: in Apple's own message window for iMessage, otherwise by sharing them to the app. Either way you press Send.
+    /// By Discord, Instagram and (with its add-on in OpenBubbles) iMessage the computer sends them, with what's written. It can't by the others, or videos (or a moving picture by Instagram), so the iPhone does: in Apple's own message window for iMessage, otherwise by sharing them to the app. Either way you press Send.
     private func give(_ u: [URL]) {
-        if way?.id == "discord" && Store.shared.ways?["pictures"] == true || way?.id == "instagram" && Store.shared.ways?["igpictures"] == true && !u.contains(where: { $0.pathExtension.lowercased() == "gif" }), u.allSatisfy(Pics.still) {
+        if Store.shared.pictures(by: way?.id), way?.id != "instagram" || !u.contains(where: { $0.pathExtension.lowercased() == "gif" }), u.allSatisfy(Pics.still) {
             getting = true
             Task {
                 let small = await !Wire.known().free, l = await Task.detached(priority: .userInitiated) { u.compactMap { Pics.take($0, small: small) } }.value, room = max(0, Pics.most - pics.count)
@@ -246,7 +246,7 @@ struct Composer: View {
                     if UIImagePickerController.isSourceTypeAvailable(.camera) { Button("Take a photo to send", systemImage: "camera") { taking = true } }
                     if UIPasteboard.general.hasImages { Button("Paste the picture", systemImage: "doc.on.clipboard") { if let i = UIPasteboard.general.image, let u = Outgoing.png(i) { give([u]) } else { Store.shared.say("There’s no picture to paste") } } }
                     Divider()
-                    if Timed.shared.can { Button("Send later…", systemImage: "clock") { m.sheet = .when(nil) }.disabled(empty || !pics.isEmpty) }
+                    if Timed.shared.can { Button("Send later…", systemImage: "clock") { m.sheet = .when(nil) }.disabled(bare || !pics.isEmpty && !Timed.shared.canPics) }
                     Button("Save as a draft", systemImage: "tray.and.arrow.down") { Task { await m.keepDraft() } }.disabled(empty)
                     if m.info?.draft != nil { Button("See the draft", systemImage: "square.and.pencil") { m.sheet = .draft } }
                 } label: { Image(systemName: "plus").font(.system(size: 19, weight: .medium)).foregroundStyle(Theme.text).frame(width: 44, height: 44) }.glassEffect(.regular.interactive(), in: .circle).accessibilityLabel("More ways to send").accessibilityIdentifier("ways")
@@ -265,7 +265,7 @@ struct Composer: View {
                         TextField(way?.l ?? "Message", text: Binding { typed.t } set: { box[m.file].t = $0 }, axis: .vertical).lineLimit(1...8).font(.system(size: max(16, prefs.size))).focused($on).padding(.leading, 16).padding(.vertical, 11).accessibilityIdentifier("box")
                         if on, let w = way?.id, !Mark.of(w).isEmpty { Button { Buzz.tick(); withAnimation(.snappy(duration: 0.2)) { marking.toggle() } } label: { Image(systemName: "textformat").font(.system(size: 17)).foregroundStyle(marking ? Theme.accent : Theme.dim).frame(width: 34, height: 44).contentShape(.rect) }.buttonStyle(.plain).accessibilityLabel("Bold, italic and more").accessibilityIdentifier("marks") }
                         if way?.id == "discord", !own.isEmpty { Button { Buzz.tick(); withAnimation(.snappy(duration: 0.2)) { picking.toggle() } } label: { Image(systemName: picking ? "face.smiling.inverse" : "face.smiling").font(.system(size: 20)).foregroundStyle(picking ? Theme.accent : Theme.dim).frame(width: 34, height: 44).contentShape(.rect) }.buttonStyle(.plain).accessibilityLabel("Discord emoji").accessibilityIdentifier("own-emoji") }
-                        SendButton(later: Timed.shared.can && pics.isEmpty && !bare ? { m.sheet = .when(nil) } : nil) { Task { await m.send(); if empty { marking = false } } } label: { Image(systemName: "arrow.up").font(.system(size: 16, weight: .bold)).foregroundStyle(bare ? Theme.dim : Color(hex: way?.p.t ?? "#ffffff")).frame(width: 34, height: 34).background(bare ? AnyShapeStyle(Theme.dim.opacity(0.18)) : AnyShapeStyle(LinearGradient(colors: [Color(hex: way?.p.c2 ?? "#4f46e5"), Color(hex: way?.p.c ?? "#4f46e5")], startPoint: .top, endPoint: .bottom)), in: .circle) }
+                        SendButton(later: Timed.shared.can && (pics.isEmpty || Timed.shared.canPics) && !bare ? { m.sheet = .when(nil) } : nil) { Task { await m.send(); if empty { marking = false } } } label: { Image(systemName: "arrow.up").font(.system(size: 16, weight: .bold)).foregroundStyle(bare ? Theme.dim : Color(hex: way?.p.t ?? "#ffffff")).frame(width: 34, height: 34).background(bare ? AnyShapeStyle(Theme.dim.opacity(0.18)) : AnyShapeStyle(LinearGradient(colors: [Color(hex: way?.p.c2 ?? "#4f46e5"), Color(hex: way?.p.c ?? "#4f46e5")], startPoint: .top, endPoint: .bottom)), in: .circle) }
                             .buttonStyle(.plain).disabled(bare).padding(5).accessibilityLabel("Send by \(way?.l ?? "")").accessibilityIdentifier("send").animation(.snappy(duration: 0.18), value: bare)
                     }
                     if on, marking, let w = way?.id, !Mark.of(w).isEmpty { MarkRow(way: w) { if let t = $0.put(), box[m.file].t != t { box[m.file].t = t } } }

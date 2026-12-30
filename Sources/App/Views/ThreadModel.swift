@@ -230,7 +230,7 @@ import SwiftUI
         if !r.long.isEmpty { store.say(r.long); return .no }
         if r.online == 0 && r.cost == 0 { return .send }
         await closed()
-        return await withCheckedContinuation { c in var told = false; review = Reviewing(r: r, pics: pics, only: texts.isEmpty && pics.isEmpty, way: way, quick: quick, hasDraft: info?.draft != nil, go: go, later: !quick && pics.isEmpty && !texts.isEmpty && go != "Change it", check: go != "Change it" && r.online == 1 && !quick && !texts.isEmpty && store.claude == "ok" && Net.shared.can.contains("claude") && !Asker.shared.going(file)) { [weak self, file] a in
+        return await withCheckedContinuation { c in var told = false; review = Reviewing(r: r, pics: pics, only: texts.isEmpty && pics.isEmpty, way: way, quick: quick, hasDraft: info?.draft != nil, go: go, later: !quick && (pics.isEmpty ? !texts.isEmpty : Timed.shared.canPics) && go != "Change it", check: go != "Change it" && r.online == 1 && !quick && !texts.isEmpty && store.claude == "ok" && Net.shared.can.contains("claude") && !Asker.shared.going(file)) { [weak self, file] a in
             if a == .later { self?.dawn = r.there?.morning }; if a == .check, !told { self?.check(r.texts) }; if !told { told = true; if a == .wait, let t = r.there { Task { _ = await Reminders.shared.set(file, r.short, key: "", at: t.morning) } }; c.resume(returning: a == .wait || a == .check ? .no : a) } } }
     }
     /// What's in the box stays there; Claude says what it thinks beside it.
@@ -246,13 +246,13 @@ import SwiftUI
     func send(at: Date? = nil, hold: Bool = true) async {
         guard !sending else { return }; sending = true; defer { sending = false }; var at = at, hold = hold
         let t = box[file], text = t.t.trimmingCharacters(in: .whitespacesAndNewlines); let pics = t.pics ?? []; guard !text.isEmpty || !pics.isEmpty, let way = info?.way, !way.isEmpty else { return }
-        if !pics.isEmpty, way != "discord", way != "instagram" || store.ways?["igpictures"] != true { store.say("Pictures only go by Discord and Instagram from here: choose one of them, or take them out"); return }
-        if at != nil, !pics.isEmpty { store.say("Pictures can’t wait for later yet: send them now, or take them out"); return }
+        if !pics.isEmpty, way != "discord", !store.pictures(by: way) { store.say("Pictures can’t go that way from here: choose another, or take them out"); return }
+        if at != nil, !pics.isEmpty, !Timed.shared.canPics { store.say("Pictures can’t wait for later until Messages on your computer is newer: send them now, or take them out"); return }
         switch await ask(text.isEmpty ? [] : [text], way: way, md: false, reacts: [], quick: false, pics: pics, go: at == nil ? "" : "Send it then") { case .send: break; case .later: at = dawn; hold = info?.g != 1; default: return }
         let words = way == "discord" ? (await core.ask("spell", .str(text), .str(way)) ?? text) : text      // (:name: is one of Discord's own emoji)
         if let at {
-            guard await Timed.shared.set(Timed.One(f: file, app: way, l: info?.current?.l ?? "", t: text, raw: words, at: at.timeIntervalSince1970 * 1000, hold: hold ? 1 : 0, reply: t.re?.to)) else { Buzz.bad(); return }
-            if box[file].t == t.t { box[file] = Typed(way: box[file].way) } else { box[file].re = nil }
+            guard await Timed.shared.set(Timed.One(f: file, app: way, l: info?.current?.l ?? "", t: text, raw: words, at: at.timeIntervalSince1970 * 1000, hold: hold ? 1 : 0, reply: t.re?.to, pics: pics)) else { Buzz.bad(); return }
+            if box[file].t == t.t { box[file] = Typed(way: box[file].way) } else { box[file].re = nil; box[file].pics = nil }
             Buzz.good(); return
         }
         box.add(file, [words], way: way, md: false, reply: t.re, refs: [], count: count, pics: pics)
@@ -263,12 +263,14 @@ import SwiftUI
     func timed(_ x: Timed.One, _ a: String) {
         if a == "when" { sheet = .when(x); return }
         if a == "edit", x.steps != nil, info?.draft != nil { sheet = .draft; return }      // (it still goes as it is, unless it's changed there)
-        if a == "now", x.steps != nil { moved(x, Date(), false); return }      // a draft goes the same way as it would have then
+        if a == "now", x.steps != nil || !x.pics.isEmpty { moved(x, Date(), false); return }      // a draft goes the same way as it would have then, and so do pictures: the computer has them
         Task {
-            guard await Timed.shared.off(x) else { Buzz.bad(); return }
+            var back: [String] = []
+            if a == "edit", !x.pics.isEmpty { guard let l = await Pics.back(x.pics) else { store.say("Its pictures couldn’t be fetched. Try again when you’re connected."); Buzz.bad(); return }; back = l }
+            guard await Timed.shared.off(x) else { Pics.drop(back); Buzz.bad(); return }
             switch a {
             case "now": box.add(file, [x.raw], way: x.app, md: x.md == 1, reply: x.reply.map { ReplyTo(to: $0, who: "", words: "", way: x.app, i: -1) }, refs: [x.ref.isEmpty ? nil : x.ref], count: count); await draw(); list?.toEnd(true)
-            case "edit": box.put(file, x.t); if box[file].way != x.app { box[file].way = x.app; await refresh() }; if let r = x.reply { box[file].re = ReplyTo(to: r, who: r.sender == "Me" ? "You" : r.sender, words: r.text, way: x.app, i: -1) }; NotificationCenter.default.post(name: .write, object: file)
+            case "edit": box.put(file, x.t); if !back.isEmpty { box[file].pics = Array(((box[file].pics ?? []) + back).prefix(Pics.most)) }; if box[file].way != x.app { box[file].way = x.app; await refresh() }; if let r = x.reply { box[file].re = ReplyTo(to: r, who: r.sender == "Me" ? "You" : r.sender, words: r.text, way: x.app, i: -1) }; NotificationCenter.default.post(name: .write, object: file)
             default: store.say(x.st.isEmpty ? "Called off" : "Removed")
             }
             Buzz.tap()

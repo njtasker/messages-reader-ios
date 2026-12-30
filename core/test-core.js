@@ -121,6 +121,10 @@ if (!real) {
     ctx.Core.drop('Zed.md'); ctx.Core.ready();
     ctx.Core.setPrefs(JSON.stringify(Object.assign({}, pf, { pfpSmall: 'rounded', pfpSmallR: 30, pfpLarge: 'square' }))); const k = call('look'); ok('shapes', k.small === 30 && k.large === 0 && call('widget').round === 30, k); ctx.Core.setPrefs(JSON.stringify(pf)); const k2 = call('look'); ok('circles unless chosen', k2.small === 50 && k2.large === 50);
   }
+  {      // pictures of a message for later (1.12)
+    const pf = JSON.parse(fs.readFileSync(path.join(root, 'prefs.json'), 'utf8')); ctx.Core.setPrefs(JSON.stringify(Object.assign({}, pf, { later: { aaaaaaaaaaaaaaaaaaaa: { file: 'Maya Lindqvist.md', app: 'discord', text: '', at: Date.now() + 9e6, pics: ['Later/aaaaaaaaaaaaaaaaaaaa/01.jpg', '../x.jpg'] } } })));
+    const t = call('timed'); ok('pictures for later', t.length === 1 && t[0].pics.join() === 'Later/aaaaaaaaaaaaaaaaaaaa/01.jpg' && t[0].t === ''); ctx.Core.setPrefs(JSON.stringify(pf));
+  }
   ok('online people first', list.online.length === 3 && list.online[0].n === 'Jonas Weber'); ok('hidden after 90 days', list.away.length === 1); ok('unread', list.unread === 3); ok('nudge', list.nudge && list.nudge.f === 'Jonas Weber.md');
   const j = call('rows', 'Jonas Weber.md', 0, 99, -1).filter((r) => r.k === 'm');
   ok('heading, list, spoiler, quote', JSON.stringify(j[0].b.map((b) => b.k)) === '["h1","li","li","li","p","q","p"]' || JSON.stringify(j[0].b.map((b) => b.k)) === '["h1","li","li","li","q","p"]'); ok('spoiler', j[0].b[3].r[0].sp === 1); ok('code', j.some((r) => r.b && r.b[0].k === 'code' && r.b[0].lang === 'js')); ok('link', j.some((r) => r.b && r.b.some((b) => b.r && b.r.some((x) => x.a === 'https://example.com/boat-game'))));

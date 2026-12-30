@@ -10,7 +10,7 @@ const PORT = +(process.argv[2] || 8799), ROOT = process.argv[3] || fs.mkdtempSyn
 make(ROOT);
 const DRAFT = { p: path.join(ROOT, 'data/Drafts/Maya Lindqvist.md') }; DRAFT.t = fs.readFileSync(DRAFT.p, 'utf8');
 const KEY = 'test-key', asks = new Map(), log = [];
-let can = ['small', 'end', 'shots', 'claude', 'look', 'remind', 'effort', 'later', 'amend', 'me', 'reads', 'mute', 'unsend', 'still']; const got = [];
+let can = ['small', 'end', 'shots', 'claude', 'look', 'remind', 'effort', 'later', 'amend', 'me', 'reads', 'mute', 'unsend', 'still', 'laterpics']; const got = [];
 let send = { imessage: true, sms: true, discord: true, instagram: true, pictures: true, igpictures: true, obgroups: true }, waiters = [], pictures = new Map(), answer = 'sent', replies = true, off = false;
 const TYPES = { '.md': 'text/markdown; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.gif': 'image/gif', '.mp4': 'video/mp4', '.caf': 'audio/x-caf', '.ogg': 'audio/ogg', '.json': 'application/json' };
 
@@ -167,7 +167,11 @@ const talk = (first) => (q, r) => {
     if (p === '/api/seen') { const x = prefs(); delete x.unread[b.file]; savePrefs(x); return json({ ok: true }); }
     if (p === '/api/set' && b.what === 'remind') { const x = prefs(); x.reminders = x.reminders || {}; if (b.value) x.reminders[b.file] = b.value; else delete x.reminders[b.file]; savePrefs(x); return json({ ok: true }); }
     if (p === '/api/set' && b.what === 'later') {      // (sent at its time by this pretend computer too)
-      const x = prefs(), on = (id) => (prefs().later || {})[id]; x.later = x.later || {}; if (b.instead) delete x.later[b.instead]; if (!b.value) delete x.later[b.id]; else x.later[b.id] = Object.assign({ set: Date.now(), by: 'laptop' }, b.value); savePrefs(x); changed();
+      const x = prefs(), on = (id) => (prefs().later || {})[id]; x.later = x.later || {}; if (b.instead) delete x.later[b.instead]; if (!b.value) delete x.later[b.id]; else {
+        const v = x.later[b.id] = Object.assign({ set: Date.now(), by: 'laptop' }, b.value), had = b.instead && (prefs().later || {})[b.instead];
+        if (v.keep && had && had.pics) v.pics = had.pics; else if (v.pics > 0) v.pics = (pictures.get(b.id) || []).map((d, k) => { const rel = 'Later/' + b.id + '/0' + (k + 1) + (d[0] === 0xFF ? '.jpg' : '.png'), to = path.join(ROOT, 'data', rel); fs.mkdirSync(path.dirname(to), { recursive: true }); fs.writeFileSync(to, d); return rel; }); else delete v.pics;
+        delete v.keep; if (v.pics) pictures.set(b.id, v.pics.map((p) => fs.readFileSync(path.join(ROOT, 'data', p))));
+      } savePrefs(x); changed();
       if (b.value) { const at = b.value.at, wait = () => { const y = on(b.id); if (!y || y.at !== at || y.state) return; if (Date.now() < at) return setTimeout(wait, 300); const z = prefs(); delete z.later[b.id]; savePrefs(z); log.push({ p: '/test/went', b: y }); (async () => { for (const s of y.steps ? y.steps.slice(y.gone || 0) : [y]) { act(Object.assign({ kind: 'send', id: b.id, on: true }, s, { file: y.file })); changed(); await new Promise((f) => setTimeout(f, 700)); } })(); }; setTimeout(wait, 100); }
       return json({ ok: true });
     }

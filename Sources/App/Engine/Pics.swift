@@ -13,6 +13,12 @@ enum Pics {
     }()
     static func at(_ n: String) -> URL { dir.appendingPathComponent((n as NSString).lastPathComponent) }
     static func still(_ u: URL) -> Bool { UTType(filenameExtension: u.pathExtension)?.conforms(to: .image) == true }
+    /// The computer's own copies, back here to be sent another way or changed. nil: one of them couldn't be had.
+    static func back(_ l: [String]) async -> [String]? {
+        var r: [String] = []
+        for p in l { guard let u = try? await Media.shared.file(p) else { drop(r); return nil }; let n = "out/" + UUID().uuidString.lowercased() + "." + u.pathExtension; do { try FileManager.default.copyItem(at: u, to: at(n)); r.append(n) } catch { drop(r); return nil } }
+        return r
+    }
     static func drop(_ l: [String]) { for n in l { try? FileManager.default.removeItem(at: at(n)) } }
     /// Whatever no message has any more.
     static func tidy(_ keep: Set<String>) { for u in (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [] where !keep.contains("out/" + u.lastPathComponent) { try? FileManager.default.removeItem(at: u) } }
