@@ -119,13 +119,19 @@ actor Media {
         guard kept(name) == nil, going[name] == nil, Wire.now.free, (Keeper.size(name) ?? .max) < 60_000_000 else { return }
         Task { try? await Task.sleep(for: .seconds(6)); if Wire.now.free { _ = try? await file(name) } }
     }
-    /// A video's first picture: only the start of the video is fetched for it (and not on mobile data, where even that's a lot).
+    /// A video's first picture: the computer makes one (1.12), small enough for mobile data too. An older one can't: then only the start of the video is
+    /// fetched for it, and not on mobile data, where even that's a lot.
     func still(_ name: String) async -> UIImage? {
         if let i = ready(name, 1) { return i }
         let to = place(name + "/still.jpg")
         var i = UIImage(contentsOfFile: to.path)
         if i == nil {
-            let had = kept(name); if had == nil, await !Self.may(name) { return nil }
+            let had = kept(name)
+            let free = await Wire.known().free, tap = UserDefaults.standard.string(forKey: "mobile") == "tap"
+            if had == nil, Net.shared.can.contains("still"), free || !tap {
+                if let u = try? await fetch(name + "/still.jpg", to, { try await Net.shared.download(Self.real(name), small: 900) }), let j = UIImage(contentsOfFile: u.path) { seen.setObject(j, forKey: "\(name)|1" as NSString, cost: Int(j.size.width * j.size.height * 4)); return j }
+            }
+            if had == nil, await !Self.may(name) { return nil }
             guard let v = had.map({ AVURLAsset(url: $0) }) ?? (try? stream(name)) else { return nil }
             let g = AVAssetImageGenerator(asset: v); g.appliesPreferredTrackTransform = true; g.maximumSize = CGSize(width: 900, height: 900)
             guard let c = try? await g.image(at: CMTime(seconds: 0.05, preferredTimescale: 600)).image else { return nil }

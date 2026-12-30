@@ -102,5 +102,5 @@ function make(root) {
   fs.writeFileSync(path.join(root, 'prefs.json'), JSON.stringify({ myName: 'Sam', myPhoto: 'Avatars/Me/_me.png', myPhotoV: 1766800000000, layout: 'transcript', messageGap: 105, msgLines: true, msgLineOpacity: 8, dateLineExtra: 20, theme: 'system', emojiStyle: 'match', nameColors: 'plain', clock: '12', autoHideDays: 90, avoidSms: true, voiceRate: 1.25, nudges: true, unread: { 'Maya Lindqvist.md': { n: 2 }, 'Aroha Ngata.md': { n: 2 }, 'Tramping Crew.md': { n: 3 } }, hiddenConvs: {}, replyMarks: {} }));
   return soon;
 }
-module.exports = { make, iso, pad };
+module.exports = { make, iso, pad, still: () => png(900, 506, scene([250, 180, 120], [120, 150, 210], [40, 90, 70], [0.7, 0.3, 0.6])) };
 if (require.main === module) { const r = process.argv[2]; make(r); console.log('made', r); }

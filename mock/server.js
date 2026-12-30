@@ -10,7 +10,7 @@ const PORT = +(process.argv[2] || 8799), ROOT = process.argv[3] || fs.mkdtempSyn
 make(ROOT);
 const DRAFT = { p: path.join(ROOT, 'data/Drafts/Maya Lindqvist.md') }; DRAFT.t = fs.readFileSync(DRAFT.p, 'utf8');
 const KEY = 'test-key', asks = new Map(), log = [];
-let can = ['small', 'end', 'shots', 'claude', 'look', 'remind', 'effort', 'later', 'amend', 'me', 'reads', 'mute', 'unsend']; const got = [];
+let can = ['small', 'end', 'shots', 'claude', 'look', 'remind', 'effort', 'later', 'amend', 'me', 'reads', 'mute', 'unsend', 'still']; const got = [];
 let send = { imessage: true, sms: true, discord: true, instagram: true, pictures: true, igpictures: true, obgroups: true }, waiters = [], pictures = new Map(), answer = 'sent', replies = true, off = false;
 const TYPES = { '.md': 'text/markdown; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.gif': 'image/gif', '.mp4': 'video/mp4', '.caf': 'audio/x-caf', '.ogg': 'audio/ogg', '.json': 'application/json' };
 
@@ -192,6 +192,7 @@ const talk = (first) => (q, r) => {
     // only what's after the part that hasn't changed, as Messages Phone does
     const sha = (x) => crypto.createHash('sha256').update(x).digest('hex'), have = can.includes('end') && String(q.headers['x-have'] || '').split(',').map((x) => x.split(':')).filter((x) => +x[0] > 0 && +x[0] <= all.length).sort((x, y) => y[0] - x[0]).find((x) => sha(all.subarray(0, +x[0])) === x[1]);
     if (have) { const z = all.subarray(+have[0]); r.writeHead(200, { 'Content-Type': type, 'X-From': have[0], 'X-Hash': sha(all), 'Content-Length': z.length }); return r.end(z); }
+    if (u.searchParams.get('small') && can.includes('still') && /\.(mp4|mov)$/i.test(f)) { const z = require('./data.js').still(); r.writeHead(200, { 'Content-Type': 'image/png', 'Content-Length': z.length }); return r.end(z); }      // (a picture of the video)
     const n = +u.searchParams.get('small'); if (n && can.includes('small') && /\.(png|jpe?g)$/i.test(f)) { const to = path.join(os.tmpdir(), 'small-' + n + '-' + crypto.createHash('md5').update(f).digest('hex') + '.jpg'); if (!fs.existsSync(to)) require('child_process').spawnSync('sips', ['-Z', n, '-s', 'format', 'jpeg', f, '--out', to]); if (fs.existsSync(to)) { const z = fs.readFileSync(to); r.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': z.length }); return r.end(z); } }
     r.writeHead(200, { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Content-Length': all.length, ETag: '"' + all.length + '"' }); r.end(all);
   });
