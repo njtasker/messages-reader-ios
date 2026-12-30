@@ -79,8 +79,8 @@
     for (const a of p.aliases || []) PLATFORM_INDEX.set(a, p.name);
   }
   const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-  const CONTACT_KEYS = ['format', 'type', 'first_name', 'surname', 'nickname', 'phone', 'email', 'accounts', 'birthday', 'photo', 'photos', 'default_service', 'views_on', 'time_zone', 'online_only', 'reply_within', 'send_wait', 'added_from', 'enough_details', 'notes'];
-  const GROUP_KEYS = ['format', 'type', 'name', 'participants', 'members', 'created', 'owner', 'admins', 'member_log', 'accounts', 'photo', 'photos', 'default_service', 'online_only', 'reply_within', 'notes'];
+  const CONTACT_KEYS = ['format', 'type', 'first_name', 'surname', 'nickname', 'phone', 'email', 'accounts', 'birthday', 'photo', 'photos', 'default_service', 'views_on', 'time_zone', 'online_only', 'close', 'response_time', 'reply_within', 'send_wait', 'added_from', 'enough_details', 'notes'];
+  const GROUP_KEYS = ['format', 'type', 'name', 'participants', 'members', 'created', 'owner', 'admins', 'member_log', 'accounts', 'photo', 'photos', 'default_service', 'online_only', 'close', 'reply_within', 'notes'];
   const ATTACHMENT_KINDS = ['photo', 'video', 'live photo', 'audio', 'voice memo', 'gif', 'sticker', 'memoji', 'link', 'location', 'contact', 'file', 'document', 'other'];
   const TAPBACK_WORDS = {
     loved: '❤️', love: '❤️', heart: '❤️', hearted: '❤️',
@@ -726,6 +726,15 @@
 
   /** Someone I know online only (2.18): extra care with every message, and a reply is due within a time I set. */
   function onlineOnly(meta) { return !!meta && (meta.online_only === true || String(meta.online_only).trim().toLowerCase() === 'true'); }
+  /**
+   * 2.61: what used to be part of that, each on its own: close (at the top of the list) and a response time (the outline that goes
+   * from green to red, and its reminders). Someone online only has both unless their details say false; anyone else only if they say true.
+   */
+  const ownMark = (meta, k) => { const v = String(meta && meta[k] != null ? meta[k] : '').trim().toLowerCase(); return v === 'true' ? true : v === 'false' ? false : null; };
+  function isClose(meta) { const v = ownMark(meta, 'close'); return v === null ? onlineOnly(meta) : v; }
+  function responseTime(meta) { const v = ownMark(meta, 'response_time'); return v === null ? onlineOnly(meta) : v; }
+  /** k: close | response_time. Written only where it isn't what online only (as it is now) brings by itself. */
+  function setMark(meta, k, on) { if (!!on === onlineOnly(meta)) delete meta[k]; else meta[k] = !!on; }
   /** "24h", "2 days", "90m", "36" (hours) → hours (24 if it says nothing). */
   function replyWithin(meta) {
     const x = /^(\d+(?:\.\d+)?)\s*(m|min|minutes?|h|hrs?|hours?|d|days?)?$/i.exec(String((meta && meta.reply_within) || '').trim());
@@ -885,7 +894,7 @@
     for (const k of keys) {
       let v = meta[k];
       if (k === 'online_only') v = onlineOnly(meta);
-      if ((k === 'reply_within' || k === 'send_wait' || k === 'views_on' || k === 'time_zone' || k === 'added_from' || k === 'enough_details' || k === 'created' || k === 'owner' || k === 'admins' || k === 'member_log') && (v == null || String(v).trim() === '')) continue;   // only when it's been set
+      if ((k === 'close' || k === 'response_time' || k === 'reply_within' || k === 'send_wait' || k === 'views_on' || k === 'time_zone' || k === 'added_from' || k === 'enough_details' || k === 'created' || k === 'owner' || k === 'admins' || k === 'member_log') && (v == null || String(v).trim() === '')) continue;   // only when it's been set
       if (k === 'default_service') v = defaultService(meta);
       lines.push(fmValue(k, v == null ? '' : v));
     }
@@ -951,7 +960,7 @@
     parse, serialize, serializeSelection, messageBlock, emptyConversation,
     newNoteGroup, newNote, parseNoteHead, noteHeading, notesBlocks, cleanNoteName,
     newMessage, nextUid, senderKey, ownName, canonService, canonEmoji, normText,
-    contactLabel, displayName, participants, convType, defaultService, snippetOf, accounts, accountsText, photoList, onlineOnly, replyWithin, sendWait, viewsOn, theirTime, offWords,
+    contactLabel, displayName, participants, convType, defaultService, snippetOf, accounts, accountsText, photoList, onlineOnly, isClose, responseTime, setMark, replyWithin, sendWait, viewsOn, theirTime, offWords,
     sortByDate, assignIds, weekday, isValidDate, parseDateHeading
   };
 });

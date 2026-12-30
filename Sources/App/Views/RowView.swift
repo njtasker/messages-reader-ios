@@ -239,7 +239,7 @@ struct Intro: View {
     let row: Row
     var body: some View {
         VStack(spacing: 8) {
-            AvatarView(a: row.a ?? Avatar(), size: 84); Text(row.n ?? "").font(.title2.bold()); Text(row.t ?? "").font(.subheadline).foregroundStyle(Theme.dim)
+            AvatarView(a: row.a ?? Avatar(), size: 84, large: true); Text(row.n ?? "").font(.title2.bold()); Text(row.t ?? "").font(.subheadline).foregroundStyle(Theme.dim)
             if let p = row.ps, !p.isEmpty { HStack(spacing: 12) { ForEach(p, id: \.self) { x in HStack(spacing: 5) { Circle().fill(Color(hex: x.p.c)).frame(width: 7, height: 7); Text("\(x.p.n) \(x.n)") } } }.font(.caption).foregroundStyle(Theme.dim) }
         }.multilineTextAlignment(.center).padding(.top, 36).padding(.bottom, 18).frame(maxWidth: .infinity)
     }

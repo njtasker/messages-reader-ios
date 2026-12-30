@@ -31,6 +31,8 @@ import WidgetKit
         var fixes: Bool { has(46) }
         /// And comment on one message of a draft, say a comment is dealt with, or discard a draft (2.49).
         var drafts: Bool { has(49) }
+        /// And mark somebody close, or with a response time, by itself (2.61).
+        var close: Bool { has(61) }
         /// And change what you've written about yourself (2.50).
         var me: Bool { has(50) && Net.shared.can.contains("me") }
         private func has(_ n: Int) -> Bool { let p = ui.split(separator: ".").compactMap { Int($0) }; return p.count > 1 && (p[0] > 2 || (p[0] == 2 && p[1] >= n)) } }

@@ -113,6 +113,14 @@ if (!real) {
   ok('pictures by month', call('pics', 'Maya Lindqvist.md').every((p) => /^[A-Z][a-z]+ 20\d\d$/.test(p.m)) && call('pics', 'Maya Lindqvist.md').length > 0);
   ok('files', call('files', 'Maya Lindqvist.md').length === 1 && call('details', 'Maya Lindqvist.md').files === 1);
   const text = (r) => r.b.map((b) => (b.b ? b.b : [b]).map((x) => x.r.map((y) => y.t).join('')).join('|')).join('|');
+  {      // close and a response time, each by itself; the shapes (1.12)
+    const pf = JSON.parse(fs.readFileSync(path.join(root, 'prefs.json'), 'utf8')), L = () => { const l = call('list'); return [l.online.map((r) => r.n + (r.o ? '*' : '')).join(), l.rest.map((r) => r.n + (r.o ? '*' : '')).join()]; };
+    const text = '---\nformat: messages/1\ntype: contact\nfirst_name: Zed\nonline_only: false\nX\n---\n\n## 2020-01-02 (Thursday)\n\n**Zed** 09:00\n> hello?\n', put = (x) => { ctx.Core.load('Zed.md', text.replace('X\n', x)); ctx.Core.ready(); };
+    put('close: true\n'); ok('close by itself: at the top, no outline, never quiet', /(^|,)Zed(,|$)/.test(L()[0]), L()); put('response_time: true\n'); ok('a response time by itself: first among everyone else', L()[1].startsWith('Zed*'), L());
+    put('online_only: true\nclose: false\n'.replace('online_only: true\n', '')); ok('neither: hidden for being quiet', !/Zed/.test(L().join())); const d = (put('close: true\n'), call('details', 'Zed.md')); ok('its details say so', d.close === 1 && d.timer === 0 && d.onl === 0, d);
+    ctx.Core.drop('Zed.md'); ctx.Core.ready();
+    ctx.Core.setPrefs(JSON.stringify(Object.assign({}, pf, { pfpSmall: 'rounded', pfpSmallR: 30, pfpLarge: 'square' }))); const k = call('look'); ok('shapes', k.small === 30 && k.large === 0 && call('widget').round === 30, k); ctx.Core.setPrefs(JSON.stringify(pf)); const k2 = call('look'); ok('circles unless chosen', k2.small === 50 && k2.large === 50);
+  }
   ok('online people first', list.online.length === 3 && list.online[0].n === 'Jonas Weber'); ok('hidden after 90 days', list.away.length === 1); ok('unread', list.unread === 3); ok('nudge', list.nudge && list.nudge.f === 'Jonas Weber.md');
   const j = call('rows', 'Jonas Weber.md', 0, 99, -1).filter((r) => r.k === 'm');
   ok('heading, list, spoiler, quote', JSON.stringify(j[0].b.map((b) => b.k)) === '["h1","li","li","li","p","q","p"]' || JSON.stringify(j[0].b.map((b) => b.k)) === '["h1","li","li","li","q","p"]'); ok('spoiler', j[0].b[3].r[0].sp === 1); ok('code', j.some((r) => r.b && r.b[0].k === 'code' && r.b[0].lang === 'js')); ok('link', j.some((r) => r.b && r.b.some((b) => b.r && b.r.some((x) => x.a === 'https://example.com/boat-game'))));

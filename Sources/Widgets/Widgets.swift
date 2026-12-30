@@ -11,13 +11,15 @@ struct Provider: TimelineProvider {
     static let sample: WidgetData = { let n = Date().timeIntervalSince1970 * 1000; func p(_ f: String, _ t: String, _ h: Int, _ r: Double) -> WidgetPerson { WidgetPerson(f: f, n: f, a: Avatar(p: "", t: String(f.prefix(1)), h: h, g: 0), p: t, t: "9:41", at: n, u: 0, k: "theirs", since: n - r * 24 * 3_600_000, limit: 24, z: 0) }; let l = [p("Maya", "How did it go?", 250, 0.8), p("Theo", "Look at this!", 160, 0.4), p("Jonas", "Good night", 20, 0.1)]; return WidgetData(online: l, recent: l) }()
 }
 
+extension EnvironmentValues { @Entry var pictureRound = 50.0 }
 struct Face: View {
     let p: WidgetPerson, size: CGFloat, now: Date
     @Environment(\.widgetRenderingMode) private var mode
+    @Environment(\.pictureRound) private var round
     var body: some View {
-        let line = max(2, size * 0.06), ring = !p.k.isEmpty
-        ZStack { if let i = Shared.picture(p.a) { Image(uiImage: i).resizable().widgetAccentedRenderingMode(.fullColor).scaledToFill().frame(width: ring ? size - line * 4 : size, height: ring ? size - line * 4 : size).clipShape(.circle) } else { Initials(a: p.a, size: ring ? size - line * 4 : size) } }
-            .frame(width: size, height: size).overlay { if ring { Circle().strokeBorder(p.k == "none" ? Color.gray.opacity(0.5) : Ring.color(p.ratio(now)), lineWidth: line).widgetAccentable() } }
+        let shape = Corners(round: round), line = max(2, size * 0.06), ring = !p.k.isEmpty
+        ZStack { if let i = Shared.picture(p.a) { Image(uiImage: i).resizable().widgetAccentedRenderingMode(.fullColor).scaledToFill().frame(width: ring ? size - line * 4 : size, height: ring ? size - line * 4 : size).clipShape(shape) } else { Initials(a: p.a, size: ring ? size - line * 4 : size, round: round) } }
+            .frame(width: size, height: size).overlay { if ring { shape.around(line * 2, size).strokeBorder(p.k == "none" ? Color.gray.opacity(0.5) : Ring.color(p.ratio(now)), lineWidth: line).widgetAccentable() } }
     }
 }
 
@@ -56,5 +58,5 @@ struct RecentView: View {
 @main struct AllWidgets: WidgetBundle { var body: some Widget { Waiting(); Recent(); AskControl() } }
 /// For Control Center, the Lock Screen and the Action button.
 struct AskControl: ControlWidget { var body: some ControlWidgetConfiguration { StaticControlConfiguration(kind: "app.messagesreader.ask") { ControlWidgetButton(action: AskClaude()) { Label("Ask Claude", systemImage: "sparkles") } }.displayName("Ask Claude").description("About anyone, on your own computer.") } }
-struct Waiting: Widget { var body: some WidgetConfiguration { StaticConfiguration(kind: "waiting", provider: Provider()) { WaitingView(e: $0) }.configurationDisplayName("Who’s waiting").description("People you only know online, and how long until you aim to reply.").supportedFamilies([.systemSmall, .systemMedium, .accessoryCircular, .accessoryRectangular, .accessoryInline]) } }
-struct Recent: Widget { var body: some WidgetConfiguration { StaticConfiguration(kind: "recent", provider: Provider()) { RecentView(e: $0) }.configurationDisplayName("Recent messages").description("The latest conversations.").supportedFamilies([.systemMedium, .systemLarge]) } }
+struct Waiting: Widget { var body: some WidgetConfiguration { StaticConfiguration(kind: "waiting", provider: Provider()) { WaitingView(e: $0).environment(\.pictureRound, $0.data.round ?? 50) }.configurationDisplayName("Who’s waiting").description("People with a response time, and how long until you aim to reply.").supportedFamilies([.systemSmall, .systemMedium, .accessoryCircular, .accessoryRectangular, .accessoryInline]) } }
+struct Recent: Widget { var body: some WidgetConfiguration { StaticConfiguration(kind: "recent", provider: Provider()) { RecentView(e: $0).environment(\.pictureRound, $0.data.round ?? 50) }.configurationDisplayName("Recent messages").description("The latest conversations.").supportedFamilies([.systemMedium, .systemLarge]) } }

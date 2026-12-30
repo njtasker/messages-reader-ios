@@ -1,6 +1,6 @@
 /*
  * People you only know online (2.18, `online_only: true` in their details; it replaces pinning). Messages are all there
- * is between you, so:
+ * is between you, so (the first three can also be had by anyone, or left out: isClose and hasTimer, 2.61):
  *  - they're at the top of the list, whoever has waited longest first, with a ring round their picture: green when
  *    you wrote last, then yellow halfway to the time you aim to reply in (`reply_within`, 24 hours unless set), red at it;
  *  - a conversation that ended (goodnight, a call…) isn't waiting for a reply: starting a new one has twice as long,
@@ -12,6 +12,9 @@
 'use strict';
 
 const isOnlineOnly = (c) => !!c && !c.isMe && F.convType(c.meta) !== 'group' && F.onlineOnly(c.meta);
+/** 2.61: at the top of the list; and the outline, with its reminders. Both come with online only, but can be had or left out by themselves. */
+const isClose = (c) => !!c && !c.isMe && F.isClose(c.meta);
+const hasTimer = (c) => !!c && !c.isMe && F.convType(c.meta) !== 'group' && F.responseTime(c.meta);
 const ONL = { sig: '' };
 
 /** Words that end a conversation for now. */
@@ -110,13 +113,13 @@ const convShort = (conv) => conv.meta.nickname || conv.meta.first_name || convNa
 
 /** Their picture, with the ring (the list and People; not in the conversation). */
 function ringAvatar(conv, size) {
-  if (!isOnlineOnly(conv)) return convAvatar(conv, size);
+  if (!hasTimer(conv)) return convAvatar(conv, size);
   const s = replyState(conv);
   return '<span class="ring' + (s.ratio >= 1 && !replySnoozed(conv) ? ' due' : '') + '" style="--rc:' + (s.kind === 'none' ? 'var(--sep2)' : onlColour(s.ratio)) + '" data-tip="' + esc(onlTip(conv, s)) + '">' + convAvatar(conv, size - 8) + '</span>';
 }
 /** The few words beside the date once it's more than half way. */
 function dueChip(conv) {
-  if (!isOnlineOnly(conv)) return '';
+  if (!hasTimer(conv)) return '';
   const s = replyState(conv);
   if (s.ratio < 0.5 || s.kind === 'mine' || s.kind === 'none') return '';
   const left = s.limit * 3600000 * (1 - s.ratio);
@@ -124,20 +127,27 @@ function dueChip(conv) {
 }
 /** Who comes first: the most overdue, whichever kind; those waiting for them last, the latest first. */
 function onlineCompare(a, b) {
-  const x = replyState(a), y = replyState(b);
+  const of = (c) => (hasTimer(c) ? replyState(c) : { kind: 'mine' }), x = of(a), y = of(b);   // without a response time: by when you last talked, after those who are waiting
   const score = (s) => (s.kind === 'none' ? -2 : s.kind === 'mine' ? -1 : s.ratio + (s.kind === 'theirs' ? 0.0001 : 0));
   const d = score(y) - score(x);
   return Math.abs(d) > 1e-9 ? d : sortKey(a) < sortKey(b) ? 1 : -1;
 }
 
+/** Has a response time, and it's up (not put off). */
+function isOverdue(c) {
+  if (!hasTimer(c) || replySnoozed(c)) return false;
+  const s = replyState(c);
+  return s.ratio >= 1 && s.kind !== 'mine' && s.kind !== 'none';
+}
+
 /** Top of the list, when someone's overdue. */
 function nudgeHTML() {
   if (S.settings.nudges === false) return '';
-  const due = S.convs.filter(isOnlineOnly).map((c) => ({ c, s: replyState(c) })).filter((x) => x.s.ratio >= 1 && x.s.kind !== 'mine' && !replySnoozed(x.c)).sort((a, b) => b.s.ratio - a.s.ratio);
+  const due = S.convs.filter(hasTimer).map((c) => ({ c, s: replyState(c) })).filter((x) => x.s.ratio >= 1 && x.s.kind !== 'mine' && !replySnoozed(x.c)).sort((a, b) => b.s.ratio - a.s.ratio);
   if (!due.length) return '';
   const { c, s } = due[0], n = esc(convShort(c)), ago = onlDur(Date.now() - s.since);
   const text = s.kind === 'theirs'
-    ? (s.ratio >= 2 ? '<b>' + n + ' has been waiting ' + ago + '.</b> Even a short reply now is better than a long one later.' : '<b>' + n + ' has been waiting ' + ago + '.</b> Messages are nearly all you two have: write back soon.')
+    ? (s.ratio >= 2 ? '<b>' + n + ' has been waiting ' + ago + '.</b> Even a short reply now is better than a long one later.' : '<b>' + n + ' has been waiting ' + ago + '.</b> ' + (isOnlineOnly(c) ? 'Messages are nearly all you two have: write' : 'Write') + ' back soon.')
     : '<b>You and ' + n + ' last talked ' + ago + ' ago.</b> Ask how they are, or pick something up from last time.';
   return '<div class="nudge' + (s.ratio >= 2 ? ' late' : '') + '" data-nudge="' + esc(c.file) + '"><div>' + text + (due.length > 1 ? ' <span class="muted">+' + (due.length - 1) + ' more</span>' : '') + '</div>' +
     '<div class="nudge-b"><button type="button" class="btn small primary" data-nact="reply">' + (s.kind === 'theirs' ? 'Reply' : 'Say hi') + '</button><button type="button" class="btn small" data-nact="later">Later…</button></div></div>';
@@ -155,7 +165,7 @@ function nudgeClick(e) {
 }
 /** Right-click someone in the list, or "Later…". */
 function replyItems(conv, later) {
-  if (!isOnlineOnly(conv)) return [];
+  if (!hasTimer(conv)) return [];
   const s = replyState(conv), mark = replyMark(conv), out = [];
   const tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate() + 1); tomorrow.setHours(9, 0, 0, 0);
   if ((s.kind === 'theirs' || s.kind === 'open') && s.ratio >= 0.5) {
@@ -169,35 +179,64 @@ function replyItems(conv, later) {
 }
 function lastTalker(conv) { for (let i = conv.messages.length - 1; i >= 0; i--) if (conv.messages[i].sender !== 'System') return conv.messages[i].sender; return ''; }
 
+/** On brings the other two with it (each can be turned off again); off leaves them as they are: someone you've met can still matter. */
 function setOnlineOnly(conv, on) {
-  conv.meta.online_only = !!on;
-  if (on) delete S.settings.hiddenConvs[conv.file];   // out of "Hidden"
+  const meta = conv.meta, close = F.isClose(meta), timer = F.responseTime(meta);
+  meta.online_only = !!on;
+  if (on) { delete meta.close; delete meta.response_time; } else { F.setMark(meta, 'close', close); F.setMark(meta, 'response_time', timer); }
+  onlSave(conv);
+  toast(on ? convShort(conv) + ' is marked online only: at the top of the list, with a response time, and a pause before you send'
+    : convShort(conv) + ' isn’t marked online only any more' + (close || timer ? ', but ' + (close && timer ? 'stays close, with a response time' : close ? 'stays close' : 'keeps the response time') : ''), { key: 'online' });
+}
+function setClose(conv, on) {
+  F.setMark(conv.meta, 'close', on); onlSave(conv);
+  toast((isGroup(conv) ? convName(conv) : convShort(conv)) + (on ? ' is at the top of the list, and is never hidden for being quiet' : ' is with everyone else in the list'), { key: 'online' });
+}
+function setTimer(conv, on) {
+  F.setMark(conv.meta, 'response_time', on); onlSave(conv);
+  toast(on ? 'The outline shows how long ' + convShort(conv) + ' has been waiting: red after ' + onlDur(F.replyWithin(conv.meta) * 3600000) : 'No response time for ' + convShort(conv) + ' any more', { key: 'online' });
+}
+function onlSave(conv) {
+  if (isClose(conv)) delete S.settings.hiddenConvs[conv.file];   // out of "Hidden"
   saveConv(conv); saveSettings(); renderSidebar();
-  toast(on ? convShort(conv) + ' is marked online only: at the top of the list, and a pause before you send' : convShort(conv) + ' isn’t marked online only any more', { key: 'online' });
+}
+/** For right-clicking someone in the list. */
+function onlineItems(conv) {
+  const close = isClose(conv), timer = hasTimer(conv), online = isOnlineOnly(conv);
+  return [{ label: close ? 'Not close / important' : 'Close / important', icon: close ? 'x' : 'pin', act: () => setClose(conv, !close) },
+    isGroup(conv) ? null : { label: timer ? 'No response time' : 'Show response time', icon: timer ? 'x' : 'clock', act: () => setTimer(conv, !timer) },
+    isGroup(conv) ? null : { label: online ? 'Not online only' : 'Primarily online only', icon: online ? 'x' : 'chat', act: () => setOnlineOnly(conv, !online) }].filter(Boolean);
 }
 const ONL_WITHIN = [['6h', '6 hours'], ['12h', '12 hours'], ['24h', '24 hours'], ['2 days', '2 days'], ['3 days', '3 days'], ['7 days', '1 week']];
 const ONL_WAIT = [['0', 'No wait'], ['0.05', '0.05 seconds a word'], ['0.1', '0.1 seconds a word'], ['0.15', '0.15 seconds a word'], ['0.2', '0.2 seconds a word'], ['0.3', '0.3 seconds a word'], ['0.4', '0.4 seconds a word'], ['0.6', '0.6 seconds a word']];
 /** The settings in someone's details (peopleui.js, dialogs.js). */
 function onlineFieldsHTML(meta) {
-  const now = F.replyWithin(meta), on = F.onlineOnly(meta);
+  const box = (k, on, title, note) => '<label class="check"><input type="checkbox" data-onl="' + k + '"' + (on ? ' checked' : '') + '> <b>' + title + '</b></label><p class="st-note">' + note + '</p>';
+  const closeBox = box('close', F.isClose(meta), 'Close / important', 'At the top of your list, never hidden for being quiet, and Windows tells you when they write.');
+  if (F.convType(meta) === 'group') return '<div class="onl-f">' + closeBox + '</div>';
+  const now = F.replyWithin(meta), on = F.onlineOnly(meta), timer = F.responseTime(meta);
   const opts = ONL_WITHIN.slice();
   if (!opts.some(([v]) => F.replyWithin({ reply_within: v }) === now)) opts.push([String(meta.reply_within), onlDur(now * 3600000)]);
   const wait = F.sendWait(meta), waits = ONL_WAIT.slice();
   if (!waits.some(([v]) => +v === wait)) { waits.push([String(wait), wait + ' seconds a word']); waits.sort((a, b) => a[0] - b[0]); }
-  return '<div class="onl-f"><label class="check"><input type="checkbox" data-onl="on"' + (on ? ' checked' : '') + '> <b>Primarily online only (very important)</b></label><p class="st-note">You don’t see each other in person, so messages are nearly all they have to go on. They stay at the top of your list, Claude takes extra care over how things could be read, and you read each message again before it’s sent.</p>' +
-    '<div class="field onl-w"' + (on ? '' : ' hidden') + '><label>Aim to reply within</label><select class="inp" data-onl="within">' + opts.map(([v, l]) => '<option value="' + esc(v) + '"' + (F.replyWithin({ reply_within: v }) === now ? ' selected' : '') + '>' + esc(l) + '</option>').join('') +
-    '</select><span class="hint">The ring round their picture goes from green to yellow to red over this time. After a goodnight or a call you have twice as long to start a new conversation.</span></div>' +
-    '<div class="field onl-w"' + (on ? '' : ' hidden') + '><label>Wait before sending</label><select class="inp" data-onl="wait">' + waits.map(([v, l]) => '<option value="' + esc(v) + '"' + (+v === wait ? ' selected' : '') + '>' + esc(l + (+v ? ' (' + onlSecs(20, +v) + ' s for 20 words)' : '')) + '</option>').join('') +
-    '</select><span class="hint">Your message is shown once more, and Send unlocks after this. Longer messages wait longer.</span></div></div>';
+  return '<div class="onl-f">' + box('on', on, 'Primarily online only', 'You don’t see each other in person, so messages are nearly all they have to go on. Claude takes extra care over how things could be read, and you read each message again before it’s sent. Ticking this ticks the two below as well; untick either if you’d rather not.') +
+    '<div class="field onl-w" data-for="on"' + (on ? '' : ' hidden') + '><label>Wait before sending</label><select class="inp" data-onl="wait">' + waits.map(([v, l]) => '<option value="' + esc(v) + '"' + (+v === wait ? ' selected' : '') + '>' + esc(l + (+v ? ' (' + onlSecs(20, +v) + ' s for 20 words)' : '')) + '</option>').join('') +
+    '</select><span class="hint">Your message is shown once more, and Send unlocks after this. Longer messages wait longer.</span></div>' +
+    closeBox + box('timer', timer, 'Response time indicator', 'A coloured outline round their picture shows how long they’ve been waiting, you’re reminded when it’s time, and whoever has waited longest comes first.') +
+    '<div class="field onl-w" data-for="timer"' + (timer ? '' : ' hidden') + '><label>Aim to reply within</label><select class="inp" data-onl="within">' + opts.map(([v, l]) => '<option value="' + esc(v) + '"' + (F.replyWithin({ reply_within: v }) === now ? ' selected' : '') + '>' + esc(l) + '</option>').join('') +
+    '</select><span class="hint">The outline goes from green to yellow to red over this time. After a goodnight or a call you have twice as long to start a new conversation.</span></div></div>';
 }
 function onlineCollect(el, meta) {
-  const on = $('[data-onl="on"]', el), w = $('[data-onl="within"]', el);
-  if (!on) return;
+  const on = $('[data-onl="on"]', el), w = $('[data-onl="within"]', el), close = $('[data-onl="close"]', el), timer = $('[data-onl="timer"]', el);
+  if (!close) return;
+  if (!on) { F.setMark(meta, 'close', close.checked); return; }   // a group
+  if (on.checked && !F.onlineOnly(meta)) close.checked = timer.checked = true;   // just ticked: these come with it
   meta.online_only = on.checked;
-  if (on.checked && F.replyWithin({ reply_within: w.value }) !== 24) meta.reply_within = w.value; else if (on.checked) delete meta.reply_within;
+  F.setMark(meta, 'close', close.checked); F.setMark(meta, 'response_time', timer.checked);
+  if (timer.checked && F.replyWithin({ reply_within: w.value }) !== 24) meta.reply_within = w.value; else if (timer.checked) delete meta.reply_within;
   const p = $('[data-onl="wait"]', el);
   if (on.checked) { if (+p.value !== F.sendWait({})) meta.send_wait = p.value; else delete meta.send_wait; }
-  for (const f of $$('.onl-w', el)) f.hidden = !on.checked;
+  for (const f of $$('.onl-w', el)) f.hidden = !(f.dataset.for === 'on' ? on : timer).checked;
 }
 
 /* ---------------------------------------------------------------- reminders */
@@ -210,7 +249,7 @@ function onlineTick() {
   if (S.loading) return;
   if (typeof remindTick === 'function') { remindTick(); laterTick(); }   // remind.js, later.js
   if (!document.hidden) renderTheirTime();
-  const list = S.convs.filter(isOnlineOnly);
+  const list = S.convs.filter(hasTimer);
   const sig = list.map((c) => { const s = replyState(c); return c.file + s.kind + Math.round(Math.min(1.02, s.ratio) * 60) + onlDur(Math.abs(s.limit * 3600000 * (1 - s.ratio))) + replySnoozed(c); }).join('|');
   if (sig !== ONL.sig && !document.hidden && !S.sbQuery.trim() && !sbFiltered()) renderSidebar();
   ONL.sig = sig;

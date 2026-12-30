@@ -61,7 +61,7 @@ function act(b) {
   else if (b.kind === 'comment' && b.words) change(b.file, (c) => { const m = pick(c, b.to), w = b.words; if (!m) return; if (w.what === 'summary') { m.summary = { source: 'Sam', edited: false, text: b.text }; return; } const a = m.attachments.find((x) => x.file === w.file); if (a) a[w.what] = Object.assign({ source: 'Sam' }, a[w.what], { edited: true, text: b.text }); });
   else if (b.kind === 'comment' && b.was) change(b.file, (c) => { const m = pick(c, b.to), i = m ? m.comments.findIndex((x) => x.by === b.was.by && x.at === b.was.at && x.text === b.was.text) : -1; if (i < 0) return; if (b.remove) m.comments.splice(i, 1); else m.comments[i].text = b.text; });
   else if (b.kind === 'comment') change(b.file, (c) => { const m = pick(c, b.to), d = new Date(); if (m) m.comments.push({ by: 'Sam', at: iso(d) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()), text: b.text }); });
-  else if (b.kind === 'note' && b.about) change(b.file, (c) => { for (const k of ['notes', 'birthday', 'time_zone']) if (k in b.about) c.meta[k] = b.about[k]; if (b.about.online) { c.meta.online_only = b.about.online.on; if (b.about.online.on) c.meta.reply_within = b.about.online.within; } });
+  else if (b.kind === 'note' && b.about) change(b.file, (c) => { for (const k of ['notes', 'birthday', 'time_zone']) if (k in b.about) c.meta[k] = b.about[k]; if (b.about.online) { c.meta.online_only = b.about.online.on; if (b.about.online.on || b.about.online.timer) c.meta.reply_within = b.about.online.within; if ('close' in b.about.online) c.meta.close = b.about.online.close; if ('timer' in b.about.online) c.meta.response_time = b.about.online.timer; } });
   else if (b.kind === 'note' && b.was) change(b.file, (c) => {
     const g = c.notes.find((x) => x.name === b.was.group), i = g ? g.entries.findIndex((e) => (e.date || '') === b.was.date && e.title === b.was.title && e.text === b.was.text) : -1; if (i < 0) return;
     if (b.remove) g.entries.splice(i, 1); else g.entries[i] = F.newNote({ date: b.date || null, time: b.time || null, title: b.title || '', text: b.text });
@@ -161,7 +161,7 @@ const talk = (first) => (q, r) => {
       const have = u.searchParams.get('have'), wait = Math.min(50, +(u.searchParams.get('wait') || 0)), t0 = Date.now(); let l = list(), w = JSON.stringify([send, claude]);
       while (have && l.rev === have && Date.now() - t0 < wait * 1000 && !r.destroyed && w === JSON.stringify([send, claude])) { await new Promise((f) => { waiters.push(f); setTimeout(f, 1000); }); l = list(); }
       const text = l.files.filter((e) => u.searchParams.get('all') === '1' || /^data\/(Conversations|Drafts|Claude)\/(?!Old\/)|^data\/(Me\.md|prefs\.json)$/.test(e.p));
-      return isDown() ? q.socket.destroy() : json({ rev: l.rev, files: have === l.rev ? null : text, can, sync: { at: Date.now() - 60000, ui: '2.57.0', laptop: true, other: true, linked: true, running: true, send }, now: Date.now(), version: 'mock', claude });
+      return isDown() ? q.socket.destroy() : json({ rev: l.rev, files: have === l.rev ? null : text, can, sync: { at: Date.now() - 60000, ui: '2.61.0', laptop: true, other: true, linked: true, running: true, send }, now: Date.now(), version: 'mock', claude });
     }
     if (p === '/api/claude') return json(q.method === 'POST' ? claudeAsk(b) : await claudeHow(u.searchParams, r), b.id && b.id.length < 16 ? 400 : 200);
     if (p === '/api/seen') { const x = prefs(); delete x.unread[b.file]; savePrefs(x); return json({ ok: true }); }

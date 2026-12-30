@@ -62,7 +62,7 @@ struct ListScreen: View {
         if Signed.soon { SignedCard().listRowSeparator(.hidden).listRowInsets(EdgeInsets(top: 4, leading: 14, bottom: 8, trailing: 14)) }
         if News.due, !store.list.rest.isEmpty || !store.list.online.isEmpty { NewsCard { news = News.Open(l: News.fresh) }.listRowSeparator(.hidden).listRowInsets(EdgeInsets(top: 4, leading: 14, bottom: 8, trailing: 14)) }
         if let n = store.list.nudge { NudgeCard(n: n, later: (store.list.online + store.list.rest).first { $0.f == n.f }?.m ?? []) { store.open(n.f) }.listRowSeparator(.hidden).listRowInsets(EdgeInsets(top: 4, leading: 14, bottom: 8, trailing: 14)) }
-        if !store.list.online.isEmpty { head("Online only"); ForEach(store.list.online) { row($0) } }
+        if !store.list.online.isEmpty { head("Close"); ForEach(store.list.online) { row($0) } }
         if !store.list.rest.isEmpty { if !store.list.online.isEmpty { head("Everyone else") }; ForEach(store.list.rest) { row($0) } }
         if !store.list.away.isEmpty { Section { Button { withAnimation(.snappy) { hiddenOpen.toggle() } } label: { HStack { Text("Hidden · \(store.list.away.count)"); Spacer(); Image(systemName: "chevron.right").rotationEffect(.degrees(hiddenOpen ? 90 : 0)) }.font(.subheadline.weight(.semibold)).foregroundStyle(Theme.dim) }.listRowSeparator(.hidden); if hiddenOpen { ForEach(store.list.away) { row($0) } } } }
     }

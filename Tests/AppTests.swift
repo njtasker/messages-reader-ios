@@ -733,6 +733,21 @@ final class AppTests: XCTestCase {
         try await post("/test/prefs", ["mutes": ["Tramping Crew.md": ["on": true, "at": 1, "by": "dc"]]]); let g = try await until { c.label.contains("Muted") }; XCTAssertTrue(g, "muted on a computer, but not here"); shot("82-there")
         try await post("/test/prefs", ["mutes": [String: Any](), "unread": ["Maya Lindqvist.md": ["n": 2], "Aroha Ngata.md": ["n": 2], "Tramping Crew.md": ["n": 3]]])
     }
+    /// Close, and a response time, each by itself; a group can only be close.
+    @MainActor func test87Close() async throws {
+        func sent() async throws -> [String: Any]? { try await log().compactMap { ($0["b"] as? [String: Any])?["about"] as? [String: Any] }.compactMap { $0["online"] as? [String: Any] }.last }
+        func about(_ n: String) async { open(n); await rest(1.5); app.navigationBars.buttons.matching(NSPredicate(format: "label CONTAINS %@", String(n.prefix(5)))).firstMatch.tap(); await rest(1.5); app.buttons["edit-about"].firstMatch.tap(); await rest(1.2) }
+        func flip(_ id: String) async { let t = app.switches[id].firstMatch; for _ in 0..<3 where !t.isHittable { app.swipeUp(velocity: .slow); await rest(0.6) }; XCTAssertTrue(t.waitForExistence(timeout: 5), id); t.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap(); await rest(0.7) }
+        start(); await about("Priya Raman"); await flip("online-only"); XCTAssertEqual(app.switches["close"].firstMatch.value as? String, "1"); XCTAssertEqual(app.switches["timer"].firstMatch.value as? String, "1"); shot("87-all")
+        await flip("timer"); shot("87-two"); app.buttons["save-about"].firstMatch.tap(); await rest(2); let a = try await sent(); XCTAssertEqual(a?["on"] as? Bool, true); XCTAssertEqual(a?["close"] as? Bool, true); XCTAssertEqual(a?["timer"] as? Bool, false)
+        start(); await rest(1); shot("87-list"); await about("Tramping Crew"); XCTAssertFalse(app.switches["online-only"].firstMatch.exists); await flip("close"); shot("87-group"); app.buttons["save-about"].firstMatch.tap(); await rest(2); let b = try await sent(); XCTAssertEqual(b?["close"] as? Bool, true); XCTAssertNil(b?["timer"] as? Bool)
+    }
+    /// The shapes chosen on the computer.
+    @MainActor func test88Shapes() async throws {
+        try await post("/test/prefs", ["pfpSmall": "rounded", "pfpSmallR": 24, "pfpLarge": "square"]); start(); XCTAssertTrue(chat("Jonas Weber").waitForExistence(timeout: 20)); await rest(1.5); shot("88-rounded")
+        open("Maya Lindqvist"); await rest(1.5); shot("88-chat"); app.navigationBars.buttons.matching(NSPredicate(format: "label CONTAINS 'Maya'")).firstMatch.tap(); await rest(1.5); shot("88-large")
+        try await post("/test/prefs", ["pfpSmall": "circle", "pfpLarge": "circle"]); start(); await rest(2); shot("88-circle")
+    }
     @MainActor func test14Settings() async throws { start(); XCTAssertTrue(chat("Dad").waitForExistence(timeout: 20)); app.buttons["settings"].tap(); await rest(); shot("16-settings"); app.swipeUp(); await rest(0.7); shot("16-settings-down")
         // with nothing new, it waits: it doesn't keep asking
         func polls() async throws -> Int { ((try JSONSerialization.jsonObject(with: await post("/test/polls", [:]))) as? [String: Any])?["n"] as? Int ?? 999 }

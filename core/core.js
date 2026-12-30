@@ -84,7 +84,8 @@ const Core = (function () {
   function look() {
     const num = (v, d, lo, hi) => Math.max(lo, Math.min(hi, isFinite(+v) && v != null && v !== '' ? +v : d)), hex = (v) => (/^#[0-9a-f]{6}$/i.test(v || '') ? v : '');
     const theirs = ['transcript', 'aligned', 'classic'].includes(prefs.layout) ? prefs.layout : 'transcript';
-    return { layout: layout || theirs, theirs, gap: num(prefs.messageGap, 45, 0, 400), lines: prefs.msgLines === true, lineOpacity: num(prefs.msgLineOpacity, 5, 0, 100), dateLine: num(prefs.dateLineExtra, 7, 0, 100), names: ['two', 'each'].includes(prefs.nameColors) ? prefs.nameColors : 'plain', meName: hex(prefs.meNameColor), themName: hex(prefs.themNameColor), theme: prefs.theme || 'system', reads: ['look', 'open', 'hand'].includes(prefs.markRead) ? prefs.markRead : 'look', rate: num(prefs.voiceRate, 1, 0.5, 3), times: !!prefs.showTimes, links: prefs.linkPreviews !== false, even: prefs.voiceLevel !== false, tones: prefs.trDetail !== false, model: ['sonnet', 'haiku'].includes(prefs.claudeModel) ? prefs.claudeModel : 'opus', effort: ['low', 'medium', 'high', 'xhigh', 'max'].includes(prefs.claudeEffort) ? prefs.claudeEffort : '', myName: myName() };
+    const round = (k, r, d) => (k === 'square' ? 0 : k === 'rounded' ? num(r, d, 2, 48) : 50);      // 1.12: how round the corners of a profile picture are, in % of its side (50: a circle)
+    return { small: round(prefs.pfpSmall, prefs.pfpSmallR, 22), large: round(prefs.pfpLarge, prefs.pfpLargeR, 12), layout: layout || theirs, theirs, gap: num(prefs.messageGap, 45, 0, 400), lines: prefs.msgLines === true, lineOpacity: num(prefs.msgLineOpacity, 5, 0, 100), dateLine: num(prefs.dateLineExtra, 7, 0, 100), names: ['two', 'each'].includes(prefs.nameColors) ? prefs.nameColors : 'plain', meName: hex(prefs.meNameColor), themName: hex(prefs.themNameColor), theme: prefs.theme || 'system', reads: ['look', 'open', 'hand'].includes(prefs.markRead) ? prefs.markRead : 'look', rate: num(prefs.voiceRate, 1, 0.5, 3), times: !!prefs.showTimes, links: prefs.linkPreviews !== false, even: prefs.voiceLevel !== false, tones: prefs.trDetail !== false, model: ['sonnet', 'haiku'].includes(prefs.claudeModel) ? prefs.claudeModel : 'opus', effort: ['low', 'medium', 'high', 'xhigh', 'max'].includes(prefs.claudeEffort) ? prefs.claudeEffort : '', myName: myName() };
   }
   function load(file, text) {
     let r; try { r = F.parse(text, { myName: prefs.myName || '' }); } catch (_) { return false; }
@@ -117,7 +118,7 @@ const Core = (function () {
     }
     if (birthday(c) === 1) return false;      // (a reason to write to someone it's been quiet with)
     const days = +prefs.autoHideDays || 0;
-    return !!days && !F.onlineOnly(c.meta) && !!c.last && !!c.last.date && c.last.date < D.addDays(D.today(), -days);
+    return !!days && !isClose(c) && !hasTimer(c) && !!c.last && !!c.last.date && c.last.date < D.addDays(D.today(), -days);
   }
   /** 1: their birthday is today, 2: tomorrow. */
   const birthday = (c) => (D.isGroup(c) ? 0 : Bring.birthday(c.meta, D.today()));
@@ -136,7 +137,7 @@ const Core = (function () {
   const hushed = (c, u) => muted(c) && !forYou(c, u);
   function mute(f, on) { const c = get(f); if (!c) return null; const v = { on: !!on, at: Date.now() }; (prefs.mutes = prefs.mutes || {})[f] = Object.assign({ by: 'phone' }, v); return { what: 'mute', file: f, value: v }; }
   function ring(c) {
-    if (!isOnl(c)) return null;
+    if (!hasTimer(c)) return null;
     const s = replyState(c), left = s.limit * 3600000 * (1 - s.ratio), snooze = replySnoozed(c);
     const chip = s.ratio < 0.5 || s.kind === 'mine' || s.kind === 'none' ? '' : left > 0 ? onlDur(left) + ' left' : s.kind === 'theirs' ? 'Reply now' : 'Say hi';
     return { k: s.kind, r: Math.min(9, s.ratio), since: s.since, limit: s.limit, chip, tip: onlTip(c, s), z: snooze ? 1 : 0 };
@@ -148,15 +149,15 @@ const Core = (function () {
   }
   function nudge() {
     if (prefs.nudges === false) return null;
-    const due = S.convs.filter(isOnl).map((c) => ({ c, s: replyState(c) })).filter((x) => x.s.ratio >= 1 && x.s.kind !== 'mine' && !replySnoozed(x.c) && !muted(x.c)).sort((a, b) => b.s.ratio - a.s.ratio);
+    const due = S.convs.filter(hasTimer).map((c) => ({ c, s: replyState(c) })).filter((x) => x.s.ratio >= 1 && x.s.kind !== 'mine' && !replySnoozed(x.c) && !muted(x.c)).sort((a, b) => b.s.ratio - a.s.ratio);
     if (!due.length) return null;
     const html = nudgeHTML(), t = /<div>([\s\S]*?)<\/div>/.exec(html), b = /<b>([\s\S]*?)<\/b>\s*([\s\S]*?)(?: <span|<\/div>)/.exec(html);
     return { f: due[0].c.file, title: b ? unent(b[1]) : '', text: b ? unent(b[2]) : t ? unent(t[1]) : '', more: due.length - 1, late: due[0].s.ratio >= 2 ? 1 : 0, go: due[0].s.kind === 'theirs' ? 'Reply' : 'Say hi' };
   }
   function list() {
     const all = S.convs.filter((c) => c.messages.length || !c.meta.added_from).sort(newest), online = [], rest = [], away = [];
-    for (const c of all) (hidden(c) && !unread(c) ? away : F.onlineOnly(c.meta) && !D.isGroup(c) ? online : rest).push(c);
-    online.sort(onlineCompare);
+    for (const c of all) (hidden(c) && !unread(c) ? away : isClose(c) ? online : rest).push(c);
+    online.sort(onlineCompare); { const late = rest.filter(isOverdue).sort(onlineCompare); if (late.length) { const others = rest.filter((c) => !late.includes(c)); rest.length = 0; rest.push(...late, ...others); } }      // 1.12: overdue first, among everyone else too
     return { nudge: nudge(), online: online.map(row), rest: rest.map(row), away: away.map(row), unread: all.filter((c) => { const u = unread(c); return u && !hushed(c, u); }).length, total: convs.size };
   }
   /** What a message is called from one reading of the file to the next (uids are new each time). Worked out when it's first asked for: it takes a while. */
@@ -184,7 +185,7 @@ const Core = (function () {
 
   /* ------------------------------------------------------------ reply marks and hiding: what to tell the computer */
   function replyMenu(f) {
-    const c = get(f); if (!c || !isOnl(c)) return [];
+    const c = get(f); if (!c || !hasTimer(c)) return [];
     const s = replyState(c), out = [];
     if ((s.kind === 'theirs' || s.kind === 'open') && s.ratio >= 0.5) { if (replySnoozed(c)) out.push({ id: 'now', t: 'Remind me again now' }); else out.push({ id: '3h', t: 'Remind me in 3 hours' }, { id: 'am', t: 'Remind me tomorrow morning' }); }
     if (s.kind === 'theirs') out.push({ id: 'done', t: 'It doesn’t need a reply' }); else if (s.kind === 'open' && lastTalker(c) !== 'Me') out.push({ id: 'needs', t: 'It does need a reply' });
@@ -240,7 +241,7 @@ const Core = (function () {
   function open(f, picked) {
     const c = get(f); if (!c) return null;
     let sub = '';
-    if (isOnl(c)) { const s = replyState(c), left = s.limit * 3600000 * (1 - s.ratio); if (s.kind === 'theirs') sub = 'Waiting ' + onlDur(Date.now() - s.since) + (left > 0 ? ' · ' + onlDur(left) + ' left' : ' · overdue'); else if (s.kind !== 'none') sub = (s.kind === 'mine' ? 'You wrote ' : 'Last talked ') + onlDur(Date.now() - s.since) + ' ago'; }
+    if (hasTimer(c)) { const s = replyState(c), left = s.limit * 3600000 * (1 - s.ratio); if (s.kind === 'theirs') sub = 'Waiting ' + onlDur(Date.now() - s.since) + (left > 0 ? ' · ' + onlDur(left) + ' left' : ' · overdue'); else if (s.kind !== 'none') sub = (s.kind === 'mine' ? 'You wrote ' : 'Last talked ') + onlDur(Date.now() - s.since) + ' ago'; }
     else if (D.isGroup(c)) sub = F.participants(c.meta).map((n) => D.who(c, n).split(' ')[0]).join(', ');
     const th = there(c); if (th) sub = (/^Waiting/.test(sub) ? sub.replace(/ · .*$/, '') + ' · ' : '') + th.t + ' there';      // (there isn't room for all of it; the ring says the rest)
     const l = ways(c), w = way(c, picked), d = draftOf(c);
@@ -621,7 +622,7 @@ const Core = (function () {
     if (g) { add('Made', m.created && when(m.created)); add('Owner', m.owner); add('Admins', m.admins); }
     const f1 = c.messages.find((x) => x.date); add('Messages', c.messages.length.toLocaleString('en-NZ') + (f1 ? ' since ' + new Date(f1.date + 'T12:00').toLocaleDateString('en-NZ', { month: 'long', year: 'numeric' }) : ''));
     return { f, n: D.nameOf(c), a: avatarOf(c), o: ring(c), g: g ? 1 : 0, kv, about: m.notes ? text(m.notes) : [], people: g ? F.participants(m).map((n) => { const p = D.member(c, n); return { n: D.who(c, n), was: p && D.nameOf(p) !== n ? n : '', a: avatarIn(c, n), f: p ? p.file : '' }; }) : [], log: String(m.member_log || '').split('\n').filter((x) => x.trim()).reverse().map(when),
-      photos: F.photoList(m), groups: c.notes.map((n) => n.name), notes: noteGroups(c), aboutT: String(m.notes || ''), born: String(m.birthday || ''), zone: String(m.time_zone || ''), onl: F.onlineOnly(m) ? 1 : 0, within: F.replyWithin(m), pics: pics(f).length, links: links(f).length, files: files(f).length };
+      photos: F.photoList(m), groups: c.notes.map((n) => n.name), notes: noteGroups(c), aboutT: String(m.notes || ''), born: String(m.birthday || ''), zone: String(m.time_zone || ''), onl: F.onlineOnly(m) ? 1 : 0, close: F.isClose(m) ? 1 : 0, timer: F.responseTime(m) ? 1 : 0, within: F.replyWithin(m), pics: pics(f).length, links: links(f).length, files: files(f).length };
   }
   const noteGroups = (c) => c.notes.filter((n) => n.entries.length || n.desc).map((n) => ({ n: n.name, d: n.desc || '', e: n.entries.map((e) => ({ t: e.title || (e.date ? D.day(e.date) : 'Note'), d: e.title && e.date ? D.day(e.date) : '', b: text(e.text), was: { group: n.name, date: e.date || '', time: e.time || '', title: e.title || '', text: e.text || '' } })) }));
   /** What you've written about yourself (Data/Me.md; me.js on the computer). */
@@ -650,7 +651,7 @@ const Core = (function () {
     const all = new Map(), now = Date.now(), put = (f, k, a) => { if (!f) return; const x = all.get(f); if (!x) all.set(f, { f, k, a: Math.round(a * 10) / 10 }); else if (a < x.a) x.a = Math.round(a * 10) / 10; };
     if (prefs.myPhoto) put(prefs.myPhoto, 'p', 0);
     for (const c of S.convs) {
-      const much = isOnl(c) ? 0.4 : D.isGroup(c) ? 1.4 : 1, days = (m) => (m.date ? Math.max(0, now - Date.parse(m.date + 'T12:00')) / 86400000 : 900) * much, last = c.last ? days(c.last) : 400, away = hidden(c) ? 200 : 0;
+      const much = isOnl(c) || isClose(c) ? 0.4 : D.isGroup(c) ? 1.4 : 1, days = (m) => (m.date ? Math.max(0, now - Date.parse(m.date + 'T12:00')) / 86400000 : 900) * much, last = c.last ? days(c.last) : 400, away = hidden(c) ? 200 : 0;
       put(c.meta.photo, 'p', Math.min(3, last / 20) + away / 10); for (const f of F.photoList(c.meta)) put(f, 'p', 120 + last + away);
       for (const m of c.messages) {
         const d = days(m) + away;
@@ -816,7 +817,7 @@ const Core = (function () {
   /* ------------------------------------------------------------ for the widgets */
   function widget() {
     const o = (c) => { const r = ring(c); return { f: c.file, n: convShort(c), a: avatarOf(c), p: previewOf(c, unread(c)).map((x) => x.t).join('').slice(0, 90), t: D.short(c.last), at: c.last && c.last.date ? Date.parse(c.last.date + 'T' + (c.last.time || '00:00')) : 0, u: unread(c) ? 1 : 0, k: r ? r.k : '', since: r ? r.since : 0, limit: r ? r.limit : 0, z: r && replyMark(c) ? replyMark(c).until || 0 : 0 }; };
-    return { online: S.convs.filter(isOnl).sort(onlineCompare).slice(0, 8).map(o), recent: S.convs.filter((c) => c.messages.length && !(hidden(c) && !unread(c))).sort(newest).slice(0, 8).map(o) };
+    return { round: look().small, online: S.convs.filter(hasTimer).sort(onlineCompare).slice(0, 8).map(o), recent: S.convs.filter((c) => c.messages.length && !(hidden(c) && !unread(c))).sort(newest).slice(0, 8).map(o) };
   }
   const people = () => S.convs.filter((c) => c.messages.length && !hidden(c)).sort(newest).map((c) => ({ f: c.file, n: D.nameOf(c), a: avatarOf(c), w: way(c) ? 1 : 0, k: [c.meta.nickname, c.meta.first_name, c.meta.surname].filter(Boolean).join(' ') }));
 

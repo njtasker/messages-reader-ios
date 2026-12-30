@@ -15,7 +15,7 @@ struct DetailsPage: View {
         List {
             if let d {
                 VStack(spacing: 10) {
-                    Button { show(d, d.photos.firstIndex(of: d.a.p) ?? 0) } label: { RingAvatar(a: d.a, o: d.o, size: 104) }.buttonStyle(.plain).disabled(d.a.p.isEmpty).accessibilityLabel("See the picture")
+                    Button { show(d, d.photos.firstIndex(of: d.a.p) ?? 0) } label: { RingAvatar(a: d.a, o: d.o, size: 104, large: true) }.buttonStyle(.plain).disabled(d.a.p.isEmpty).accessibilityLabel("See the picture")
                     Text(d.n).font(.title.bold()).multilineTextAlignment(.center)
                     if let o = d.o, !o.tip.isEmpty { Text(o.tip).font(.subheadline).foregroundStyle(Theme.dim).multilineTextAlignment(.center) }
                     if d.g == 0, !reach(d).isEmpty {
@@ -43,7 +43,7 @@ struct DetailsPage: View {
         .fullScreenCover(item: $look) { v in ViewerView(pics: v.pics, at: v.at, go: nil) }
         .task(id: Store.shared.tick(file)) { d = await Core.shared.ask("details", .str(file)) ?? d }
         .sheet(item: $changing) { e in NoteView(file: file, groups: d?.groups ?? [], was: e.was) }
-        .sheet(isPresented: $about) { AboutView(file: file, name: d?.n ?? "", was: d?.aboutT ?? "", born: d?.born ?? "", group: d?.g == 1, zone: d?.zone ?? "", online: d?.onl == 1, within: d?.within ?? 24) }
+        .sheet(isPresented: $about) { AboutView(file: file, name: d?.n ?? "", was: d?.aboutT ?? "", born: d?.born ?? "", group: d?.g == 1, zone: d?.zone ?? "", online: d?.onl == 1, near: d?.close == 1, timed: d?.timer == 1, within: d?.within ?? 24) }
         .sheet(isPresented: $noting) { NoteView(file: file, groups: d?.groups ?? []) }
     }
     /// Ways to reach them that are other apps' to do: a call, or their chat there.

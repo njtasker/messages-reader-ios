@@ -45,7 +45,7 @@ struct WidgetPerson: Codable, Hashable, Identifiable {
         return left > 0 ? Ring.long(left) + " left" : k == "theirs" ? "Reply now" : "Say hi"
     }
 }
-struct WidgetData: Codable { var online: [WidgetPerson] = [], recent: [WidgetPerson] = [] }
+struct WidgetData: Codable { var online: [WidgetPerson] = [], recent: [WidgetPerson] = [], round: Double? = nil }
 
 /// Somebody to share something with, and what was shared: it waits in their message box.
 struct SharePerson: Codable, Hashable, Identifiable { var f = "", n = "", a = Avatar(), w = 1, k = ""; var id: String { f } }
@@ -83,12 +83,22 @@ enum Ring {
     }
 }
 
+/// The shape of a profile picture, as chosen on the computer: how round its corners are, in % of its side (50 is a circle, 0 a square).
+struct Corners: InsettableShape {
+    var round: Double, inset: CGFloat = 0
+    var animatableData: Double { get { round } set { round = newValue } }
+    func path(in r: CGRect) -> Path { Path(roundedRect: r.insetBy(dx: inset, dy: inset), cornerRadius: max(0, min(r.width, r.height) * round / 100 - inset), style: .circular) }
+    func inset(by d: CGFloat) -> Corners { var c = self; c.inset += d; return c }
+    /// The outline's, d further out than the picture's: round the same centre (but a square's stay square). size: the outline's own side.
+    func around(_ d: CGFloat, _ size: CGFloat) -> Corners { Corners(round: Double(((size - 2 * d) * round / 100 + d * min(1, round / 10)) / size) * 100) }
+}
 /// A picture, or somebody's initials when there isn't one.
 struct Initials: View {
     let a: Avatar, size: CGFloat
+    var round = 50.0
     var body: some View {
         ZStack {
-            Circle().fill(Color(hue: Double(a.h) / 360, saturation: 0.55, brightness: 0.64).gradient)
+            Corners(round: round).fill(Color(hue: Double(a.h) / 360, saturation: 0.55, brightness: 0.64).gradient)
             if a.g == 1 { Image(systemName: "person.2.fill").font(.system(size: size * 0.36, weight: .medium)) } else { Text(a.t).font(.system(size: size * 0.38, weight: .semibold, design: .rounded)) }
         }.foregroundStyle(.white).frame(width: size, height: size)
     }

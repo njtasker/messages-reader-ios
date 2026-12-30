@@ -150,31 +150,34 @@ actor Media {
 
 struct AvatarView: View {
     let a: Avatar, size: CGFloat
+    var large = false      // on its own, in the shape of the computer's large picture
+    private var round: Double { large ? Store.shared.theirs.large : Store.shared.theirs.small }
     @Environment(\.displayScale) private var scale
     @State private var image: UIImage? = nil
     var body: some View {
         ZStack {
-            if let i = image ?? (a.p.isEmpty ? nil : Media.shared.ready(a.p, size * scale)) { Image(uiImage: i).resizable().scaledToFill().frame(width: size, height: size).clipShape(.circle) } else { Initials(a: a, size: size) }
+            if let i = image ?? (a.p.isEmpty ? nil : Media.shared.ready(a.p, size * scale)) { Image(uiImage: i).resizable().scaledToFill().frame(width: size, height: size).clipShape(Corners(round: round)) } else { Initials(a: a, size: size, round: round) }
         }.frame(width: size, height: size).accessibilityHidden(true)
         .onChange(of: Store.shared.link) { _, l in if l == .ok, image == nil, !a.p.isEmpty { Task { image = await Media.shared.image(a.p, size * scale) } } }
         .task(id: a.p) { image = nil; if !a.p.isEmpty { image = await Media.shared.image(a.p, size * scale) } }
     }
 }
 
-/// Their picture, with the ring for someone you only know online.
+/// Their picture, with the outline for someone with a response time.
 struct RingAvatar: View {
     let a: Avatar, o: RingState?, size: CGFloat
+    var large = false
     @Environment(\.accessibilityReduceMotion) private var reduce
     private var still: Bool { reduce || Testing.still }
     @State private var glow = false
     var body: some View {
         if let o {
-            let line = max(2, size * 0.05), c = o.k == "none" ? Color(.systemGray4) : Ring.color(o.r), due = o.r >= 1 && o.k != "mine" && o.z == 0
-            AvatarView(a: a, size: size - line * 4)
+            let line = max(2, size * 0.05), c = o.k == "none" ? Color(.systemGray4) : Ring.color(o.r), due = o.r >= 1 && o.k != "mine" && o.z == 0, edge = Corners(round: large ? Store.shared.theirs.large : Store.shared.theirs.small).around(line * 2, size)
+            AvatarView(a: a, size: size - line * 4, large: large)
                 .frame(width: size, height: size)
-                .overlay { Circle().strokeBorder(c, lineWidth: line) }
-                .background { if due { Circle().fill(c.opacity(0.28)).padding(-line * 1.6).opacity(still ? 0.6 : glow ? 1 : 0).animation(still ? nil : .easeInOut(duration: 1.3).repeatForever(), value: glow).onAppear { glow = true } } }
-        } else { AvatarView(a: a, size: size) }
+                .overlay { edge.strokeBorder(c, lineWidth: line) }
+                .background { if due { edge.around(line * 1.6, size + line * 3.2).fill(c.opacity(0.28)).padding(-line * 1.6).opacity(still ? 0.6 : glow ? 1 : 0).animation(still ? nil : .easeInOut(duration: 1.3).repeatForever(), value: glow).onAppear { glow = true } } }
+        } else { AvatarView(a: a, size: size, large: large) }
     }
 }
 

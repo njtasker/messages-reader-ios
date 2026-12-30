@@ -248,39 +248,52 @@ struct ZoneView: View {
 }
 
 struct AboutView: View {
-    let file: String, name: String, was: String, born: String, group: Bool, zone: String, online: Bool, within: Double
+    let file: String, name: String, was: String, born: String, group: Bool, zone: String, online: Bool, near: Bool, timed: Bool, within: Double
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
     @State private var known = false
     @State private var began = false
     @State private var place = ""
     @State private var only = false
+    @State private var close = false
+    @State private var timer = false
     @State private var hours = 24.0
     private var asksOnline: Bool { !group && Store.shared.sync.fixes }
+    /// The two that come with it, by themselves; an older computer only knows them together.
+    private var asksClose: Bool { Store.shared.sync.close }
+    private var waits: Bool { asksClose ? timer : only }
+    private var marked: Bool { asksOnline && (only != online || (waits && hours != within)) || asksClose && (close != near || (!group && timer != timed)) }
+    private var onlyOn: Binding<Bool> { Binding { only } set: { v in withAnimation { only = v; if v { close = true; timer = true } } } }
     private static func said(_ h: Double) -> String { h != h.rounded() ? "\(Int((h * 60).rounded()))m" : h < 48 || h.truncatingRemainder(dividingBy: 24) != 0 ? "\(Int(h))h" : "\(Int(h / 24)) days" }
     private static func words(_ h: Double) -> String { h != h.rounded() ? "\(Int((h * 60).rounded())) minutes" : h == 168 ? "1 week" : h < 48 || h.truncatingRemainder(dividingBy: 24) != 0 ? "\(Int(h)) hours" : "\(Int(h / 24)) days" }
     private var choices: [Double] { let l = [6.0, 12, 24, 48, 72, 168]; return l.contains(within) ? l : (l + [within]).sorted() }
     @State private var date = Date()
     @State private var busy = false
     private var day: String { let c = Calendar.current.dateComponents([.year, .month, .day], from: date); return known ? String(format: "%04d-%02d-%02d", c.year ?? 2000, c.month ?? 1, c.day ?? 1) : "" }
-    private var written: Bool { text != was || (!group && day != born) || (asksOnline && (place != zone || only != online || (only && hours != within))) }
+    private var written: Bool { text != was || (!group && day != born) || (asksOnline && place != zone) || marked }
     var body: some View {
         Form {
             Section { TextField("Who they are and how you know them", text: $text, axis: .vertical).lineLimit(5...16).accessibilityIdentifier("about-text") } footer: { Text("Claude reads this first when helping with a reply.") }
             if !group { Section { Toggle("I know their birthday", isOn: $known).tint(Theme.toggle); if known { DatePicker("Birthday", selection: $date, in: ...Date(), displayedComponents: .date) } } }
             if asksOnline { Section { NavigationLink { ZoneView(zone: $place) } label: { LabeledContent("Where they are", value: place.isEmpty ? "Not set" : ZoneView.city(place)) }.accessibilityIdentifier("zone") } footer: { Text("If that’s another time zone, their time is shown beside their name.") } }
-            if asksOnline { Section { Toggle("I know them mainly online", isOn: $only.animation()).tint(Theme.toggle).accessibilityIdentifier("online-only"); if only { Picker("Aim to reply within", selection: $hours) { ForEach(choices, id: \.self) { Text(Self.words($0)).tag($0) } } } } footer: { Text("They’re at the top of the list with how long they’ve waited, and you see each message once more before it goes. The same on your computers.") } }
+            if asksOnline { Section { Toggle("I know them mainly online", isOn: onlyOn).tint(Theme.toggle).accessibilityIdentifier("online-only") } footer: { Text(asksClose ? "You see each message once more before it goes. Turning this on turns on the two below; either can be off." : "They’re at the top of the list with how long they’ve waited, and you see each message once more before it goes. The same on your computers.") } }
+            if asksClose { Section { Toggle("Close / important", isOn: $close).tint(Theme.toggle).accessibilityIdentifier("close"); if !group { Toggle("Response time indicator", isOn: $timer.animation()).tint(Theme.toggle).accessibilityIdentifier("timer") }; if waits, !group { within_ } } footer: { Text(group ? "At the top of the list, here and on your computers." : "Close people are at the top of the list. The outline shows how long they’ve waited. The same on your computers.") } } else if asksOnline, only { Section { within_ } }
             Section { BigButton(t: "Save", busy: busy) { save() }.disabled(!written).listRowInsets(EdgeInsets()).listRowBackground(Color.clear).accessibilityIdentifier("save-about") }
         }.bar("About \(name)", written: written).onAppear {
             guard !began else { return }; began = true      // (coming back from choosing a place)
-            text = was; place = zone; only = online; hours = within; let p = born.split(separator: "-").compactMap { Int($0) }; known = p.count == 3
+            text = was; place = zone; only = online; close = near; timer = timed; hours = within; let p = born.split(separator: "-").compactMap { Int($0) }; known = p.count == 3
             date = Calendar.current.date(from: DateComponents(year: known ? p[0] : 2000, month: known ? p[1] : 1, day: known ? p[2] : 1, hour: 12)) ?? date
         }
     }
+    private var within_: some View { Picker("Aim to reply within", selection: $hours) { ForEach(choices, id: \.self) { Text(Self.words($0)).tag($0) } } }
     private func save() {
         var a: [String: JSONValue] = ["notes": .str(text)], w: [String: JSONValue] = ["notes": .str(was)]; if !group { a["birthday"] = .str(day); w["birthday"] = .str(born) }
         if asksOnline, place != zone { a["time_zone"] = .str(place); w["time_zone"] = .str(zone) }
-        if asksOnline, only != online || (only && hours != within) { a["online"] = .obj(["on": .bool(only), "within": .str(Self.said(hours))]); w["online"] = .obj(["on": .bool(online), "within": .str(Self.said(within))]) }
+        if marked {
+            var x: [String: JSONValue] = ["on": .bool(only), "within": .str(Self.said(hours))], y: [String: JSONValue] = ["on": .bool(online), "within": .str(Self.said(within))]
+            if asksClose { x["close"] = .bool(close); y["close"] = .bool(near); if !group { x["timer"] = .bool(timer); y["timer"] = .bool(timed) } }
+            a["online"] = .obj(x); w["online"] = .obj(y)
+        }
         a["was"] = .obj(w)
         busy = true; Task { if await Saver.go("note", file, ["about": .obj(a), "title": .str("About")], done: "Saved") { dismiss() }; busy = false }
     }
