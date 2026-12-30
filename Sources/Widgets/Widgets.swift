@@ -11,7 +11,8 @@ struct Provider: TimelineProvider {
     static let sample: WidgetData = { let n = Date().timeIntervalSince1970 * 1000; func p(_ f: String, _ t: String, _ h: Int, _ r: Double) -> WidgetPerson { WidgetPerson(f: f, n: f, a: Avatar(p: "", t: String(f.prefix(1)), h: h, g: 0), p: t, t: "9:41", at: n, u: 0, k: "theirs", since: n - r * 24 * 3_600_000, limit: 24, z: 0) }; let l = [p("Maya", "How did it go?", 250, 0.8), p("Theo", "Look at this!", 160, 0.4), p("Jonas", "Good night", 20, 0.1)]; return WidgetData(online: l, recent: l) }()
 }
 
-extension EnvironmentValues { @Entry var pictureRound = 50.0 }
+private struct RoundKey: EnvironmentKey { static let defaultValue = 50.0 }
+extension EnvironmentValues { var pictureRound: Double { get { self[RoundKey.self] } set { self[RoundKey.self] = newValue } } }
 struct Face: View {
     let p: WidgetPerson, size: CGFloat, now: Date
     @Environment(\.widgetRenderingMode) private var mode

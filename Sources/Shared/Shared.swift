@@ -87,10 +87,16 @@ enum Ring {
 struct Corners: InsettableShape {
     var round: Double, inset: CGFloat = 0
     var animatableData: Double { get { round } set { round = newValue } }
-    func path(in r: CGRect) -> Path { Path(roundedRect: r.insetBy(dx: inset, dy: inset), cornerRadius: max(0, min(r.width, r.height) * round / 100 - inset), style: .circular) }
+    func path(in r: CGRect) -> Path {
+        let whole = min(r.width, r.height) * CGFloat(round / 100)
+        return Path(roundedRect: r.insetBy(dx: inset, dy: inset), cornerRadius: max(0, whole - inset), style: .circular)
+    }
     func inset(by d: CGFloat) -> Corners { var c = self; c.inset += d; return c }
     /// The outline's, d further out than the picture's: round the same centre (but a square's stay square). size: the outline's own side.
-    func around(_ d: CGFloat, _ size: CGFloat) -> Corners { Corners(round: Double(((size - 2 * d) * round / 100 + d * min(1, round / 10)) / size) * 100) }
+    func around(_ d: CGFloat, _ size: CGFloat) -> Corners {
+        let own = Double(size - 2 * d) * round / 100, more = Double(d) * min(1, round / 10)
+        return Corners(round: (own + more) / Double(size) * 100)
+    }
 }
 /// A picture, or somebody's initials when there isn't one.
 struct Initials: View {
