@@ -8,7 +8,9 @@ struct CheckView: View {
     struct Part: Identifiable { var t: String, l: [Line]; var id: String { t } }
     /// What one computer says about itself.
     private struct Says: Decodable {
-        struct Sync: Decodable { var at: Double?, ui: String?, laptop: Bool?, other: Bool?, linked: Bool?, running: Bool?, send: [String: Bool]? }
+        struct Sync: Decodable { var at: Double?, ui: String?, laptop: Bool?, other: Bool?, linked: Bool?, running: Bool?, send: [String: Bool]?, health: [Ill]? }
+        /// What a computer says is wrong with itself (health.js, 2.65). other: it's about the other one.
+        struct Ill: Decodable { var how: String?, t: String?, d: String?, other: Bool? }
         var rev = "", sync: Sync? = nil, version: String? = nil, claude: String? = nil
         enum CodingKeys: String, CodingKey { case rev, sync, version, claude }
     }
@@ -49,7 +51,7 @@ struct CheckView: View {
     private func run() async {
         going = true; let servers = Net.shared.servers
         let got = await withTaskGroup(of: (Int, Part).self) { g in
-            for (i, s) in servers.enumerated() { g.addTask { (i, await Self.computer(s)) } }
+            for (i, s) in servers.enumerated() { g.addTask { (i, await Self.computer(s, alone: servers.count == 1)) } }
             var l: [(Int, Part)] = []; for await x in g { l.append(x) }; return l.sorted { $0.0 < $1.0 }
         }
         let phone = await here(servers.count)
@@ -59,7 +61,7 @@ struct CheckView: View {
         withAnimation(.snappy) { parts = l + [phone]; going = false }
     }
     private static func older(_ a: String, _ b: String) -> Bool { a.compare(b, options: .numeric) == .orderedAscending }
-    private static func computer(_ s: Server) async -> Part {
+    private static func computer(_ s: Server, alone: Bool) async -> Part {
         let t0 = Date(); var l: [Line] = []
         do {
             let d = try await Net.shared.get("/api/list", timeout: 12, to: s), took = Date().timeIntervalSince(t0)
@@ -75,6 +77,8 @@ struct CheckView: View {
             }
             if let a = y.at, a > 0 { let at = Date(timeIntervalSince1970: a / 1000), late = at.timeIntervalSinceNow < -3 * 3600; l.append(Line(how: late ? .look : .ok, t: "Checked for new messages " + at.formatted(.relative(presentation: .named)), d: late ? "It usually does by itself. Is it asleep, or signed out of something?" : "")) }
             if y.linked == true { l.append(y.other == true ? Line(how: .ok, t: "In touch with your other computer") : Line(how: .look, t: "It can’t reach your other computer", d: "What changes on one reaches the other when both are on.")) }
+            // (with both connected, each says it about itself)
+            for h in y.health ?? [] where alone || h.other != true { if let t = h.t, !t.isEmpty { l.append(Line(how: h.how == "bad" ? .bad : .look, t: t + (h.other == true ? " on the other computer" : ""), d: h.d ?? "")) } }
             let c = x.claude ?? ""
             l.append(c == "ok" ? Line(how: .ok, t: "Claude is signed in", d: "With your own plan.")
                 : c == "key" ? Line(how: .look, t: "Claude is signed in, but not with your plan", d: "It isn’t used like that, as it would cost extra. Sign in again there with your Claude account.")

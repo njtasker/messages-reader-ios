@@ -278,8 +278,10 @@ struct AboutView: View {
             if asksOnline { Section { NavigationLink { ZoneView(zone: $place) } label: { LabeledContent("Where they are", value: place.isEmpty ? "Not set" : ZoneView.city(place)) }.accessibilityIdentifier("zone") } footer: { Text("If that’s another time zone, their time is shown beside their name.") } }
             if asksOnline { Section { Toggle("I know them mainly online", isOn: onlyOn).tint(Theme.toggle).accessibilityIdentifier("online-only") } footer: { Text(asksClose ? "You see each message once more before it goes. Turning this on turns on the two below; either can be off." : "They’re at the top of the list with how long they’ve waited, and you see each message once more before it goes. The same on your computers.") } }
             if asksClose { Section { Toggle("Close / important", isOn: $close).tint(Theme.toggle).accessibilityIdentifier("close"); if !group { Toggle("Response time indicator", isOn: $timer.animation()).tint(Theme.toggle).accessibilityIdentifier("timer") }; if waits, !group { within_ } } footer: { Text(group ? "At the top of the list, here and on your computers." : "Close people are at the top of the list. The outline shows how long they’ve waited. The same on your computers.") } } else if asksOnline, only { Section { within_ } }
-            Section { BigButton(t: "Save", busy: busy) { save() }.disabled(!written).listRowInsets(EdgeInsets()).listRowBackground(Color.clear).accessibilityIdentifier("save-about") }
-        }.bar("About \(name)", written: written).onAppear {
+        }
+        // at the top: the form is longer than the screen
+        .toolbar { ToolbarItem(placement: .confirmationAction) { if busy { ProgressView() } else { Button("Save") { save() }.disabled(!written).accessibilityIdentifier("save-about") } } }
+        .bar("About \(name)", written: written).onAppear {
             guard !began else { return }; began = true      // (coming back from choosing a place)
             text = was; place = zone; only = online; close = near; timer = timed; hours = within; let p = born.split(separator: "-").compactMap { Int($0) }; known = p.count == 3
             date = Calendar.current.date(from: DateComponents(year: known ? p[0] : 2000, month: known ? p[1] : 1, day: known ? p[2] : 1, hour: 12)) ?? date
