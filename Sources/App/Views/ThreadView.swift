@@ -170,6 +170,7 @@ struct Composer: View {
     @Bindable var m: ThreadModel
     @FocusState private var on: Bool
     @State private var choosing = false
+    @State private var filing = false
     @State private var taking = false
     @State private var chosen: [PhotosPickerItem] = []
     @State private var getting = false
@@ -178,12 +179,13 @@ struct Composer: View {
     @State private var picking = false
     /// Bold and so on.
     @State private var marking = false
-    private let box = Outbox.shared, prefs = Prefs.shared
+    private let box = Outbox.shared, prefs = Prefs.shared, rec = Recorder.shared
+    private var recording: Bool { rec.file == m.file && !m.file.isEmpty }
     private var typed: Typed { box[m.file] }
     private var empty: Bool { typed.t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     private var pics: [String] { typed.pics ?? [] }
     /// Nothing to send: no words and no pictures.
-    private var bare: Bool { empty && pics.isEmpty }
+    private var bare: Bool { empty && pics.isEmpty && !recording }
     private var way: Way? { m.info?.current }
 
     var body: some View {
@@ -197,20 +199,22 @@ struct Composer: View {
         .padding(.horizontal, 10).padding(.top, 6).padding(.bottom, on ? 8 : 2)
         .onReceive(NotificationCenter.default.publisher(for: .write)) { if $0.object as? String == m.file { on = true } }
         .photosPicker(isPresented: $choosing, selection: $chosen, maxSelectionCount: 10, matching: .any(of: [.images, .videos]), preferredItemEncoding: .compatible)
+        .fileImporter(isPresented: $filing, allowedContentTypes: [.data], allowsMultipleSelection: true) { r in guard let l = try? r.get(), !l.isEmpty else { return }; let u = Outgoing.picked(l); if u.isEmpty { Store.shared.say("Those couldn’t be read") } else { Task { try? await Task.sleep(for: .milliseconds(500)); give(u) } } }
         .onChange(of: chosen) { _, l in guard !l.isEmpty else { return }; chosen = []; getting = true; Task { let u = await Outgoing.files(l); try? await Task.sleep(for: .milliseconds(600)); getting = false; if u.isEmpty { Store.shared.say("Those couldn’t be read") } else { give(u) } } }
         .onChange(of: m.info != nil && box.given[m.file] != nil, initial: true) { _, y in if y, let u = box.given.removeValue(forKey: m.file) { Task { try? await Task.sleep(for: .milliseconds(500)); give(u) } } }
         .task(id: way?.id) { if way?.id == "discord" { own = await Core.shared.ask("custom") ?? [] } }
         .fullScreenCover(isPresented: $taking) { CameraView { i in taking = false; if let i, let u = Outgoing.photo(i) { Task { try? await Task.sleep(for: .milliseconds(500)); give([u]) } } }.ignoresSafeArea() }
         .overlay(alignment: .top) { if getting { Label { Text("Getting them ready…") } icon: { ProgressView() }.font(.footnote.weight(.semibold)).padding(.horizontal, 16).padding(.vertical, 10).glassEffect(.regular, in: .capsule).offset(y: -44) } }
     }
-    /// By Discord, Instagram and (with its add-on in OpenBubbles) iMessage the computer sends them, with what's written. It can't by the others, or videos (or a moving picture by Instagram), so the iPhone does: in Apple's own message window for iMessage, otherwise by sharing them to the app. Either way you press Send.
+    /// By Discord, Instagram and (with its add-on in OpenBubbles) iMessage the computer sends them, with what's written. It can't by the others, or files, videos and moving pictures by Instagram, so the iPhone does: in Apple's own message window for iMessage, otherwise by sharing them to the app. Either way you press Send.
     private func give(_ u: [URL]) {
-        if Store.shared.pictures(by: way?.id), way?.id != "instagram" || !u.contains(where: { $0.pathExtension.lowercased() == "gif" }), u.allSatisfy(Pics.still) {
+        let files = !u.allSatisfy(Pics.still); Testing.note("given \(u.count), files \(files), by \(way?.id ?? "nothing"), can \(Store.shared.files(by: way?.id)), \(pics.count) there")
+        if files ? Store.shared.files(by: way?.id) : Store.shared.pictures(by: way?.id) && (way?.id != "instagram" || !u.contains(where: { $0.pathExtension.lowercased() == "gif" })) {
             getting = true
             Task {
-                let small = await !Wire.known().free, l = await Task.detached(priority: .userInitiated) { u.compactMap { Pics.take($0, small: small) } }.value, room = max(0, Pics.most - pics.count)
-                getting = false; withAnimation(.snappy(duration: 0.25)) { box[m.file].pics = pics + l.prefix(room) }; Pics.drop(Array(l.dropFirst(room)))
-                if l.count > room { Store.shared.say("\(Pics.most) pictures in a message at most") } else if l.count < u.count { Store.shared.say(u.count == 1 ? "That picture couldn’t be read" : "Some of those couldn’t be read") }
+                let small = await !Wire.known().free, l = await Task.detached(priority: .userInitiated) { var l: [String] = []; for x in u { if let n = Pics.still(x) ? Pics.take(x, small: small) : await Pics.take(file: x, small: small) { l.append(n) } }; return l }.value, room = max(0, Pics.most - pics.count)
+                Testing.note("ready \(l.count)"); getting = false; withAnimation(.snappy(duration: 0.25)) { box[m.file].pics = pics + l.prefix(room) }; Pics.drop(Array(l.dropFirst(room)))
+                if l.count > room { Store.shared.say("\(Pics.most) in a message at most") } else if l.count < u.count { Store.shared.say((u.count == 1 ? files ? "That" : "That picture" : "Some of those") + " couldn’t be read" + (files ? ", or too big (over 100 MB)" : "")) }
                 if !l.isEmpty { on = true }
             }
             return
@@ -243,10 +247,11 @@ struct Composer: View {
                     Button(empty ? "Ask Claude" : "Ask Claude about this", systemImage: "sparkles") { if !empty { Asker.shared.typed[m.file] = "What do you think of this?\n\n" + typed.t }; m.sheet = .claude }
                     Button("Things to bring up", systemImage: "lightbulb") { m.sheet = .bring }
                     Button("Send photos or videos", systemImage: "photo.on.rectangle.angled") { choosing = true }
+                    Button("Send files", systemImage: "doc") { if Testing.still { Task { give(await Testing.files()) } } else { filing = true } }
                     if UIImagePickerController.isSourceTypeAvailable(.camera) { Button("Take a photo to send", systemImage: "camera") { taking = true } }
                     if UIPasteboard.general.hasImages { Button("Paste the picture", systemImage: "doc.on.clipboard") { if let i = UIPasteboard.general.image, let u = Outgoing.png(i) { give([u]) } else { Store.shared.say("There’s no picture to paste") } } }
                     Divider()
-                    if Timed.shared.can { Button("Send later…", systemImage: "clock") { m.sheet = .when(nil) }.disabled(bare || !pics.isEmpty && !Timed.shared.canPics) }
+                    if Timed.shared.can { Button("Send later…", systemImage: "clock") { m.sheet = .when(nil) }.disabled(bare || !Timed.shared.canTake(pics)) }
                     Button("Save as a draft", systemImage: "tray.and.arrow.down") { Task { await m.keepDraft() } }.disabled(empty)
                     if m.info?.draft != nil { Button("See the draft", systemImage: "square.and.pencil") { m.sheet = .draft } }
                 } label: { Image(systemName: "plus").font(.system(size: 19, weight: .medium)).foregroundStyle(Theme.text).frame(width: 44, height: 44) }.glassEffect(.regular.interactive(), in: .circle).accessibilityLabel("More ways to send").accessibilityIdentifier("ways")
@@ -262,10 +267,13 @@ struct Composer: View {
                     if !pics.isEmpty { PicRow(l: pics) { n in withAnimation(.snappy(duration: 0.2)) { let l = pics.filter { $0 != n }; box[m.file].pics = l.isEmpty ? nil : l }; Pics.drop([n]) } }
                     if way?.id == "discord" { emojiRow }
                     HStack(alignment: .bottom, spacing: 4) {
+                        if recording { RecordBar() } else {
                         TextField(way?.l ?? "Message", text: Binding { typed.t } set: { box[m.file].t = $0 }, axis: .vertical).lineLimit(1...8).font(.system(size: max(16, prefs.size))).focused($on).padding(.leading, 16).padding(.vertical, 11).accessibilityIdentifier("box")
                         if on, let w = way?.id, !Mark.of(w).isEmpty { Button { Buzz.tick(); withAnimation(.snappy(duration: 0.2)) { marking.toggle() } } label: { Image(systemName: "textformat").font(.system(size: 17)).foregroundStyle(marking ? Theme.accent : Theme.dim).frame(width: 34, height: 44).contentShape(.rect) }.buttonStyle(.plain).accessibilityLabel("Bold, italic and more").accessibilityIdentifier("marks") }
                         if way?.id == "discord", !own.isEmpty { Button { Buzz.tick(); withAnimation(.snappy(duration: 0.2)) { picking.toggle() } } label: { Image(systemName: picking ? "face.smiling.inverse" : "face.smiling").font(.system(size: 20)).foregroundStyle(picking ? Theme.accent : Theme.dim).frame(width: 34, height: 44).contentShape(.rect) }.buttonStyle(.plain).accessibilityLabel("Discord emoji").accessibilityIdentifier("own-emoji") }
-                        SendButton(later: Timed.shared.can && (pics.isEmpty || Timed.shared.canPics) && !bare ? { m.sheet = .when(nil) } : nil) { Task { await m.send(); if empty { marking = false } } } label: { Image(systemName: "arrow.up").font(.system(size: 16, weight: .bold)).foregroundStyle(bare ? Theme.dim : Color(hex: way?.p.t ?? "#ffffff")).frame(width: 34, height: 34).background(bare ? AnyShapeStyle(Theme.dim.opacity(0.18)) : AnyShapeStyle(LinearGradient(colors: [Color(hex: way?.p.c2 ?? "#4f46e5"), Color(hex: way?.p.c ?? "#4f46e5")], startPoint: .top, endPoint: .bottom)), in: .circle) }
+                        if bare, Store.shared.files(by: way?.id) { Button { Task { await rec.start(m.file) } } label: { Image(systemName: "mic").font(.system(size: 18)).foregroundStyle(Theme.dim).frame(width: 34, height: 44).contentShape(.rect) }.buttonStyle(.plain).accessibilityLabel("Record a voice message").accessibilityIdentifier("mic") }
+                        }
+                        SendButton(key: "\(way?.id ?? "") \(way?.p.c ?? "") \(bare) \(Timed.shared.can && Timed.shared.canTake(pics) && !recording)", later: Timed.shared.can && Timed.shared.canTake(pics) && !bare && !recording ? { m.sheet = .when(nil) } : nil) { Task { if recording { guard await rec.done() else { return } }; await m.send(); if empty { marking = false } } } label: { Image(systemName: "arrow.up").font(.system(size: 16, weight: .bold)).foregroundStyle(bare ? Theme.dim : Color(hex: way?.p.t ?? "#ffffff")).frame(width: 34, height: 34).background(bare ? AnyShapeStyle(Theme.dim.opacity(0.18)) : AnyShapeStyle(LinearGradient(colors: [Color(hex: way?.p.c2 ?? "#4f46e5"), Color(hex: way?.p.c ?? "#4f46e5")], startPoint: .top, endPoint: .bottom)), in: .circle) }.equatable()
                             .buttonStyle(.plain).disabled(bare).padding(5).accessibilityLabel("Send by \(way?.l ?? "")").accessibilityIdentifier("send").animation(.snappy(duration: 0.18), value: bare)
                     }
                     if on, marking, let w = way?.id, !Mark.of(w).isEmpty { MarkRow(way: w) { if let t = $0.put(), box[m.file].t != t { box[m.file].t = t } } }
@@ -276,8 +284,12 @@ struct Composer: View {
 }
 
 /// A tap sends; held, it offers to send later.
-struct SendButton<L: View>: View {
+/// key: what it looks like, and whether it offers that. Only that makes it anew: a menu that's open would otherwise be replaced under your finger whenever anything else changed
+/// (a message arriving), and the tap lost. Both actions look at what's there when they're used.
+struct SendButton<L: View>: View, Equatable {
+    let key: String
     let later: (() -> Void)?, act: () -> Void
+    nonisolated static func == (a: Self, b: Self) -> Bool { a.key == b.key }
     @ViewBuilder let label: () -> L
     var body: some View { if let later { Menu { Button("Send later…", systemImage: "clock") { later() } } label: { label() } primaryAction: { act() } } else { Button(action: act, label: label) } }
 }

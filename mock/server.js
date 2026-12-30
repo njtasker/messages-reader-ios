@@ -10,7 +10,7 @@ const PORT = +(process.argv[2] || 8799), ROOT = process.argv[3] || fs.mkdtempSyn
 make(ROOT);
 const DRAFT = { p: path.join(ROOT, 'data/Drafts/Maya Lindqvist.md') }; DRAFT.t = fs.readFileSync(DRAFT.p, 'utf8');
 const KEY = 'test-key', asks = new Map(), log = [];
-let can = ['small', 'end', 'shots', 'claude', 'look', 'remind', 'effort', 'later', 'amend', 'me', 'reads', 'mute', 'unsend', 'still', 'laterpics']; const got = [];
+let can = ['small', 'end', 'shots', 'claude', 'look', 'remind', 'effort', 'later', 'amend', 'me', 'reads', 'mute', 'unsend', 'still', 'laterpics', 'files']; const got = [];
 let send = { imessage: true, sms: true, discord: true, instagram: true, pictures: true, igpictures: true, obgroups: true }, waiters = [], pictures = new Map(), answer = 'sent', health = [], replies = true, off = false;
 const TYPES = { '.md': 'text/markdown; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.gif': 'image/gif', '.mp4': 'video/mp4', '.caf': 'audio/x-caf', '.ogg': 'audio/ogg', '.json': 'application/json' };
 
@@ -37,6 +37,7 @@ function incoming(file, text, n) {
 }
 /** What a photo's hidden details would give away: the camera, the day, the place. */
 function tells(b) {
+  if (b.includes('-36.8485')) return ['place'];
   const at = b.indexOf('Exif\0\0'); if (at < 0) return []; const t = b.subarray(at + 6), le = t[0] === 0x49, u16 = (o) => (le ? t.readUInt16LE(o) : t.readUInt16BE(o)), u32 = (o) => (le ? t.readUInt32LE(o) : t.readUInt32BE(o)), out = [], SAY = { 0x010f: 'camera', 0x0110: 'camera', 0x0132: 'day', 0x9003: 'day', 0x8825: 'place' };
   const ifd = (o) => { for (let i = 0; i < u16(o); i++) { const e = o + 2 + i * 12, tag = u16(e); if (SAY[tag]) out.push(SAY[tag]); if (tag === 0x8769) ifd(u32(e + 8)); } }; try { ifd(u32(4)); } catch (_) { out.push('unreadable'); } return out;
 }
@@ -52,7 +53,7 @@ function act(b) {
   if (b.file === 'Me.md') return changeMe(b);
   if (b.kind === 'amend') { change(b.file, (c) => { const m = pick(c, b.to), d = new Date(), t = pad(d.getHours()) + ':' + pad(d.getMinutes()); if (b.gone) { if (b.app === 'imessage') m.unsent = true; else m.deleted = true; } else { m.history = (m.history || []).concat({ when: m.editedAt || m.time, text: m.text }); m.text = b.text; m.edited = true; m.editedAt = t; } }); return; }
   if (b.kind === 'send') {
-    change(b.file, (c) => { const m = nowMsg({ sender: 'Me', text: b.text, service: PLAT[b.app] }); for (const [k, x] of (b.pics ? pictures.get(b.id) || [] : []).entries()) { const rel = 'Attachments/' + b.file.replace(/\.md$/, '') + '/sent ' + b.id.slice(0, 6) + ' ' + (k + 1) + (x[0] === 0xFF ? '.jpg' : x[0] === 0x47 ? '.gif' : '.png'), to = path.join(ROOT, 'data', rel); fs.mkdirSync(path.dirname(to), { recursive: true }); fs.writeFileSync(to, x); m.attachments.push({ kind: 'photo', desc: '', file: rel }); } if (b.reply) { const o = pick(c, b.reply); if (o) m.replyTo = o.uid; } c.messages.push(m); });
+    change(b.file, (c) => { const m = nowMsg({ sender: 'Me', text: b.text, service: PLAT[b.app] }); for (const [k, x] of (b.pics ? pictures.get(b.id) || [] : []).entries()) { const rel = 'Attachments/' + b.file.replace(/\.md$/, '') + '/sent ' + b.id.slice(0, 6) + ' ' + (k + 1) + (x.ext || (x[0] === 0xFF ? '.jpg' : x[0] === 0x47 ? '.gif' : '.png')), to = path.join(ROOT, 'data', rel); fs.mkdirSync(path.dirname(to), { recursive: true }); fs.writeFileSync(to, x); m.attachments.push(x.ext ? { kind: /mp4|mov/.test(x.ext) ? 'video' : 'document', desc: (b.names || [])[k] || '', file: rel } : { kind: 'photo', desc: '', file: rel }); } if (b.reply) { const o = pick(c, b.reply); if (o) m.replyTo = o.uid; } c.messages.push(m); });
     // like Messages: a draft whose last message has gone is put away
     const dp = path.join(ROOT, 'data', 'Drafts', path.basename(b.file));
     if (fs.existsSync(dp)) { const v = require('../core/lib/drafts.js').parse(fs.readFileSync(dp, 'utf8')).versions.pop(), l = v && v.messages[v.messages.length - 1]; if (l && l.trim() === b.text.trim()) setTimeout(() => { try { fs.unlinkSync(dp); changed(); } catch (_) { /* gone */ } }, 3000); }
@@ -148,9 +149,9 @@ const talk = (first) => (q, r) => {
     if (p === '/test/polls') return json({ n: polls });
     if (p === '/test/log') return json(log);
     if (down) { q.socket.destroy(); return; }
-    if (q.method === 'POST' && (!/^(application\/json|image\/(jpeg|png|gif))/.test(q.headers['content-type'] || '') || (!q.headers.origin && q.headers['x-messages'] !== '1'))) return json({ error: 'Not allowed' }, 403);
+    if (q.method === 'POST' && (!(p === '/api/picture' && q.headers['x-file']) && !/^(application\/json|image\/(jpeg|png|gif))/.test(q.headers['content-type'] || '') || (!q.headers.origin && q.headers['x-messages'] !== '1'))) return json({ error: 'Not allowed' }, 403);
     if (p === '/api/pair') return String(b.code).replace(/\D/g, '') === '12345678' ? json({ ok: true }, 200, { 'Set-Cookie': 'mp_key=' + KEY + '; Path=/; Max-Age=34560000; HttpOnly; SameSite=Strict' }) : json({ error: 'That’s not the code.' }, 403);
-    if (p === '/api/picture' && q.headers.authorization === 'Bearer ' + KEY) { log.push({ p, b: { id: q.headers['x-id'], n: +q.headers['x-n'], type: q.headers['content-type'], size: raw.length, tells: tells(raw) } }); if (!pictures.has(q.headers['x-id'])) pictures.set(q.headers['x-id'], []); pictures.get(q.headers['x-id'])[+q.headers['x-n'] - 1] = raw; return json({ ok: true }); }
+    if (p === '/api/picture' && q.headers.authorization === 'Bearer ' + KEY) { log.push({ p, b: { id: q.headers['x-id'], n: +q.headers['x-n'], type: q.headers['content-type'], size: raw.length, tells: tells(raw), name: decodeURIComponent(q.headers['x-file'] || '') } }); if (q.headers['x-file']) raw.ext = '.' + decodeURIComponent(q.headers['x-file']).split('.').pop().toLowerCase(); if (!pictures.has(q.headers['x-id'])) pictures.set(q.headers['x-id'], []); pictures.get(q.headers['x-id'])[+q.headers['x-n'] - 1] = raw; return json({ ok: true }); }
     if (p === '/api/shot' && q.headers.authorization === 'Bearer ' + KEY) { log.push({ p, b: { to: decodeURIComponent(q.headers['x-to'] || ''), id: q.headers['x-id'], n: +q.headers['x-n'], at: q.headers['x-at'], type: q.headers['content-type'], size: +q.headers['content-length'] } }); return json({ ok: true }); }
     if (q.headers.authorization !== 'Bearer ' + KEY && !(q.headers.cookie || '').includes('mp_key=' + KEY)) return json({ error: 'This device isn’t connected' }, 401);
     if (q.method === 'POST') log.push({ p, b, t: Date.now() });
@@ -169,8 +170,8 @@ const talk = (first) => (q, r) => {
     if (p === '/api/set' && b.what === 'later') {      // (sent at its time by this pretend computer too)
       const x = prefs(), on = (id) => (prefs().later || {})[id]; x.later = x.later || {}; if (b.instead) delete x.later[b.instead]; if (!b.value) delete x.later[b.id]; else {
         const v = x.later[b.id] = Object.assign({ set: Date.now(), by: 'laptop' }, b.value), had = b.instead && (prefs().later || {})[b.instead];
-        if (v.keep && had && had.pics) v.pics = had.pics; else if (v.pics > 0) v.pics = (pictures.get(b.id) || []).map((d, k) => { const rel = 'Later/' + b.id + '/0' + (k + 1) + (d[0] === 0xFF ? '.jpg' : '.png'), to = path.join(ROOT, 'data', rel); fs.mkdirSync(path.dirname(to), { recursive: true }); fs.writeFileSync(to, d); return rel; }); else delete v.pics;
-        delete v.keep; if (v.pics) pictures.set(b.id, v.pics.map((p) => fs.readFileSync(path.join(ROOT, 'data', p))));
+        if (v.keep && had && had.pics) v.pics = had.pics; else if (v.pics > 0) v.pics = (pictures.get(b.id) || []).map((d, k) => { const rel = 'Later/' + b.id + '/0' + (k + 1) + (d.ext || (d[0] === 0xFF ? '.jpg' : '.png')), to = path.join(ROOT, 'data', rel); fs.mkdirSync(path.dirname(to), { recursive: true }); fs.writeFileSync(to, d); return rel; }); else delete v.pics;
+        delete v.keep; if (v.pics) pictures.set(b.id, v.pics.map((p) => { const d = fs.readFileSync(path.join(ROOT, 'data', p)); if (!/\.(jpg|png)$/.test(p)) d.ext = path.extname(p); return d; }));
       } savePrefs(x); changed();
       if (b.value) { const at = b.value.at, wait = () => { const y = on(b.id); if (!y || y.at !== at || y.state) return; if (Date.now() < at) return setTimeout(wait, 300); const z = prefs(); delete z.later[b.id]; savePrefs(z); log.push({ p: '/test/went', b: y }); (async () => { for (const s of y.steps ? y.steps.slice(y.gone || 0) : [y]) { act(Object.assign({ kind: 'send', id: b.id, on: true }, s, { file: y.file })); changed(); await new Promise((f) => setTimeout(f, 700)); } })(); }; setTimeout(wait, 100); }
       return json({ ok: true });

@@ -10,7 +10,7 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     SWIFT_STRICT_CONCURRENCY: minimal
-    MARKETING_VERSION: "1.12.0"
+    MARKETING_VERSION: "1.13.0"
     CURRENT_PROJECT_VERSION: "1"
     TARGETED_DEVICE_FAMILY: "1"
     ENABLE_USER_SCRIPT_SANDBOXING: YES
@@ -43,6 +43,7 @@ targets:
         NSAppTransportSecurity: { NSAllowsLocalNetworking: true }
         NSCameraUsageDescription: To take a photo to send, and to scan the code on your computer that says where it is.
         NSFaceIDUsageDescription: To unlock Messages.
+        NSMicrophoneUsageDescription: To record a voice message to send.
         NSPhotoLibraryAddUsageDescription: To save a photo you choose.
         ITSAppUsesNonExemptEncryption: false
         UIBackgroundModes: [fetch, audio]

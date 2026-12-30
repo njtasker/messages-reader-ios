@@ -98,6 +98,7 @@ struct Found1: View {
 /// Who you've talked with most, and how much there was.
 struct EveryoneView: View {
     @State private var days = 365
+    @State private var by = "most"
     @State private var e: Everyone? = nil
     private struct Bar: Identifiable { var d: Date, who: String, n: Int; var id: String { who + d.description } }
     private let mine = Theme.solid, theirs = Color(light: "#0f9488", dark: "#2fb8aa")
@@ -109,10 +110,17 @@ struct EveryoneView: View {
             if let e {
                 Section { HStack { big(e.me, "You", mine); Divider(); big(e.them, "Them", theirs) }.padding(.vertical, 6); ForEach(e.facts, id: \.self) { LabeledContent($0.k, value: $0.v) } }
                 if !bars.isEmpty { Section(days == 30 ? "Messages each day" : "Messages each month") { chart } }
-                if !e.people.isEmpty { Section("Most messages") { ForEach(e.people, id: \.f) { p in person(p, e.people.first.map { $0.me + $0.them } ?? 1) } } }
+                if !e.people.isEmpty {
+                    let l = by == "quiet" ? e.quiet ?? [] : by == "slow" ? e.slow ?? [] : e.people, most = l.map { $0.me + $0.them }.max() ?? 1
+                    Section {
+                        Picker("Show", selection: $by) { Text("Most").tag("most"); if days > 0 { Text("Quieter lately").tag("quiet") }; Text("Slowest replies").tag("slow") }.pickerStyle(.segmented).listRowSeparator(.hidden)
+                        ForEach(l, id: \.f) { p in person(p, most) }
+                        if l.isEmpty { Text(by == "quiet" ? "Nobody’s much quieter than before." : "Not enough replies to say.").foregroundStyle(Theme.dim) }
+                    } header: { Text(by == "quiet" ? "Quieter than before" : by == "slow" ? "Who waits longest for your reply" : "Who you’ve talked with most") }
+                }
             }
-        }.contentMargins(.top, 6, for: .scrollContent).navigationTitle("Activity with everyone").navigationBarTitleDisplayMode(.inline)
-        .task(id: days) { await Core.shared.all(); if let x: Everyone = await Core.shared.ask("everyone", .num(Double(days))) { withAnimation(e == nil ? nil : .snappy) { e = x } } }
+        }.contentMargins(.top, 6, for: .scrollContent).overlay { if e == nil { ProgressView().accessibilityLabel("Counting") } }.navigationTitle("Activity with everyone").navigationBarTitleDisplayMode(.inline)
+        .task(id: days) { if days == 0, by == "quiet" { by = "most" }; await Core.shared.all(); if let x: Everyone = await Core.shared.ask("everyone", .num(Double(days))) { withAnimation(e == nil ? nil : .snappy) { e = x } } }
     }
     private var chart: some View {
         Chart(bars) { b in BarMark(x: .value("When", b.d, unit: unit), y: .value("Messages", b.n)).foregroundStyle(by: .value("Who", b.who)) }
@@ -125,9 +133,10 @@ struct EveryoneView: View {
                 VStack(alignment: .leading, spacing: 5) {
                     HStack { Text(p.n).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text).lineLimit(1); Spacer(); Text((p.me + p.them).formatted()).font(.subheadline).monospacedDigit().foregroundStyle(Theme.dim) }
                     GeometryReader { g in let w = g.size.width / CGFloat(max(1, most)); HStack(spacing: 1.5) { Rectangle().fill(mine).frame(width: max(1, w * CGFloat(p.me))); Rectangle().fill(theirs).frame(width: max(1, w * CGFloat(p.them))) }.clipShape(.capsule) }.frame(height: 6)
+                    if let s = p.s, !s.isEmpty { Text(s).font(.caption).foregroundStyle(Theme.dim).multilineTextAlignment(.leading) }
                 }
             }.contentShape(.rect)
-        }.buttonStyle(.plain).accessibilityElement(children: .ignore).accessibilityLabel("\(p.n), \(p.me) from you, \(p.them) from them").accessibilityAddTraits(.isButton)
+        }.buttonStyle(.plain).accessibilityElement(children: .ignore).accessibilityLabel("\(p.n), \(p.me) from you, \(p.them) from them. \(p.s ?? "")").accessibilityAddTraits(.isButton)
     }
     private func big(_ n: Int, _ t: String, _ c: Color) -> some View { VStack(spacing: 2) { Text(n.formatted()).font(.title.bold()).monospacedDigit().contentTransition(.numericText()); HStack(spacing: 5) { Circle().fill(c).frame(width: 8, height: 8); Text(t) }.font(.subheadline).foregroundStyle(Theme.dim) }.frame(maxWidth: .infinity) }
 }

@@ -106,7 +106,9 @@ struct ReplyTo: Codable, Equatable { var to: Point, who: String, words: String, 
                 do {
                     // its pictures first: until they're all there, nothing has been asked
                     if let l = x.pics, !x.known, out.first(where: { $0.id == x.id })?.up != true { for (n, p) in l.enumerated() { try await Net.shared.picture(Pics.at(p), x.id, n + 1, to: to) }; change(x.id) { $0.up = true } }
-                    let r = try await Asking.once(to: to, x.known ? ["id": .str(x.id), "known": .bool(true)] : ["id": .str(x.id), "kind": .str("send"), "file": .str(x.file), "app": .str(x.app), "text": .str(x.text), "md": .bool(x.md), "reply": x.reply.map { .of($0) } ?? .null, "ref": x.ref.map { .str($0) } ?? .null, "pics": .num(Double(x.pics?.count ?? 0))])
+                    // before a draft's first message goes, the computer checks that every reply after it can be made (Messages 2.68.2)
+                    let then: [JSONValue] = out[..<k].contains { $0.batch == x.batch } ? [] : out[(k + 1)...].filter { $0.batch == x.batch }.compactMap { $0.ref.map { .str($0) } }
+                    let r = try await Asking.once(to: to, x.known ? ["id": .str(x.id), "known": .bool(true)] : ["id": .str(x.id), "kind": .str("send"), "file": .str(x.file), "app": .str(x.app), "text": .str(x.text), "md": .bool(x.md), "reply": x.reply.map { .of($0) } ?? .null, "ref": x.ref.map { .str($0) } ?? .null, "then": .arr(then), "pics": .num(Double(x.pics?.count ?? 0)), "names": .arr((x.pics ?? []).map { .str(Pics.called($0)) })])
                     change(x.id) { $0.since = now }
                     if r.state == "going" { change(x.id) { $0.known = true; $0.state = "sending" }; continue }
                     if r.state == "sent", !r.why.isEmpty { Store.shared.say("Sent, but " + r.why) }

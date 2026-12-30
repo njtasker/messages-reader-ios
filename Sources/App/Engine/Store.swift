@@ -23,6 +23,8 @@ import WidgetKit
     var ways: [String: Bool]? = nil
     /// Can the computer send pictures that way? (By iMessage since 2.18, through the add-on in OpenBubbles.)
     func pictures(by way: String?) -> Bool { ways?[way == "discord" ? "pictures" : way == "instagram" ? "igpictures" : way == "imessage" ? "obpictures" : ""] == true }
+    /// Files and videos too (Messages 2.38, Messages Phone 2.20). Instagram only takes photos.
+    func files(by way: String?) -> Bool { way != "instagram" && pictures(by: way) && ways?["files"] == true && Net.shared.can.contains("files") }
     /// Claude on the computer: "ok", "none" (it isn’t there), "out" (not signed in) or "" (not known).
     var claude = ""
 

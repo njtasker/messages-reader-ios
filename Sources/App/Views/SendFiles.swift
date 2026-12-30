@@ -19,6 +19,8 @@ enum Outgoing {
     }
     static func photo(_ i: UIImage) -> URL? { fresh(); let u = dir.appendingPathComponent("Photo.jpg"); do { try i.jpegData(compressionQuality: 0.88)?.write(to: u); return u } catch { return nil } }
     static func png(_ i: UIImage) -> URL? { fresh(); let u = dir.appendingPathComponent("Messages.png"); do { try i.pngData()?.write(to: u); return u } catch { return nil } }
+    /// From Files, which lends them only for a moment.
+    static func picked(_ l: [URL]) -> [URL] { fresh(); return l.compactMap { u in let y = u.startAccessingSecurityScopedResource(); defer { if y { u.stopAccessingSecurityScopedResource() } }; return try? keep(u) } }
     static func keep(_ u: URL) throws -> URL {
         var to = dir.appendingPathComponent(u.lastPathComponent); let b = to.deletingPathExtension().lastPathComponent, e = to.pathExtension; var n = 2
         while FileManager.default.fileExists(atPath: to.path) { to = dir.appendingPathComponent("\(b) \(n)").appendingPathExtension(e); n += 1 }

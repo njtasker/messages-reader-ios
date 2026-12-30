@@ -92,8 +92,8 @@ struct You: Codable, Hashable { var fields: [YouField] = [], groups: [String] = 
 struct Pic: Codable, Hashable, Identifiable { var f = "", i = 0, v = 0, who = "", t = "", d = "", m: String? = nil /* its month */, c: String? = nil /* its conversation, when looking through all of them */; var id: String { "\(i)|\(f)" } }
 /// This day in an earlier year.
 struct Past: Codable, Hashable { var y = "", d = "", l: [Hit] = [], p: [Pic] = [] }
-struct Talked: Codable, Hashable { var f = "", n = "", a = Avatar(), me = 0, them = 0 }
-struct Everyone: Codable, Hashable { var me = 0, them = 0, months: [MonthCount] = [], hours: [Int] = [], facts: [KV] = [], people: [Talked] = [] }
+struct Talked: Codable, Hashable { var f = "", n = "", a = Avatar(), me = 0, them = 0, s: String? = nil /* compared with before, and how soon you each reply */ }
+struct Everyone: Codable, Hashable { var me = 0, them = 0, months: [MonthCount] = [], hours: [Int] = [], facts: [KV] = [], people: [Talked] = [], quiet: [Talked]? = nil, slow: [Talked]? = nil }
 /// Things to bring up with somebody.
 /// Something put aside to say later (an idea, beside the draft on the computer).
 struct Idea: Codable, Hashable, Identifiable { var id = 0, raw = "", t = "", by = "", at = "" }

@@ -11,7 +11,9 @@ import SwiftUI
         var draft = 0, gone = 0, of = 0, n = 1, steps: JSONValue? = nil
         /// Its pictures: on the computers ("Later/…"), or here, just set ("out/…").
         var pics: [String] = []
-        var words: String { t.isEmpty && !pics.isEmpty ? pics.count == 1 ? "1 picture" : "\(pics.count) pictures" : n > 1 ? "\(n) messages: \(t)" : t }
+        /// What they're called, when there are files among them (1.13).
+        var names: [String]? = nil
+        var words: String { t.isEmpty && !pics.isEmpty ? Pics.said(pics) : n > 1 ? "\(n) messages: \(t)" : t }
         var late: Bool { st.isEmpty && Date() > date }
         var date: Date { Date(timeIntervalSince1970: at / 1000) }
         /// What's said about it.
@@ -34,6 +36,7 @@ import SwiftUI
     var can: Bool { Net.shared.can.contains("later") }
     /// With pictures too (Messages Phone 2.18).
     var canPics: Bool { can && Net.shared.can.contains("laterpics") }
+    func canTake(_ l: [String]) -> Bool { l.isEmpty || canPics && (l.allSatisfy(Pics.picture) || Net.shared.can.contains("files")) }
 
     func of(_ f: String) -> [One] { (there.filter { $0.f == f && gone[$0.id] == nil } + mine.values.map(\.x).filter { m in m.f == f && !there.contains { $0.id == m.id } }).sorted { $0.at < $1.at } }
     /// Whenever news has come from the computers.
@@ -51,7 +54,7 @@ import SwiftUI
         if !instead.isEmpty { body["instead"] = .str(instead) }
         if !x.pics.isEmpty, case .obj(var v)? = body["value"] {
             if !instead.isEmpty { v["keep"] = .bool(true) } else {      // (another time: the computer has them)
-                v["pics"] = .num(Double(x.pics.count))
+                v["pics"] = .num(Double(x.pics.count)); if !x.pics.allSatisfy(Pics.picture) { v["names"] = .arr(x.pics.map { .str(Pics.called($0)) }) }
                 do { for (n, p) in x.pics.enumerated() { try await Net.shared.picture(Pics.at(p), id, n + 1, to: Net.shared.server) } } catch NetError.said(let s) { Store.shared.say(s); return false } catch { Store.shared.say("Can’t reach your computer, and that’s what sends it. Try again when you’re connected."); return false }
             }
             body["value"] = .obj(v)
@@ -133,7 +136,7 @@ struct TimedRow: View {
         } label: {
             HStack(spacing: 10) {
                 Image(systemName: x.st.isEmpty ? "clock" : x.st == "held" ? "hand.raised" : "exclamationmark.circle.fill").foregroundStyle(x.st.isEmpty || x.st == "held" ? Theme.accent : Theme.red)
-                if let p = x.pics.first { PicThumb(name: p, side: 38) }
+                if let p = x.pics.first { PicThumb(name: p, side: 38, called: x.names?.first) }
                 VStack(alignment: .leading, spacing: 1) { Text(!title.isEmpty ? title : x.words).font(.subheadline).foregroundStyle(Theme.text).lineLimit(1); TimelineView(.periodic(from: .now, by: 20)) { _ in Text(x.said).font(.caption).foregroundStyle(x.st.isEmpty || x.st == "held" ? Theme.dim : Theme.red).lineLimit(2).multilineTextAlignment(.leading) } }
                 Spacer(minLength: 0); Image(systemName: "ellipsis").foregroundStyle(Theme.dim)
             }.padding(.horizontal, 15).padding(.vertical, 9).frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)

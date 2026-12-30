@@ -1,4 +1,5 @@
 import SwiftUI
+import AVFoundation
 import BackgroundTasks
 import LocalAuthentication
 
@@ -175,6 +176,32 @@ struct LockScreen: View {
     nonisolated static var still2: Bool { ProcessInfo.processInfo.environment["TEST_LAYOUT"] != nil }
     /// Something for the test's own log.
     static func note(_ t: String) { if still { Task { _ = try? await Net.shared.post("/test/note", ["t": .str(t)]) } } }
+    /// A made-up voice message (a simulated iPhone has no microphone to rely on): a steady note.
+    static func sound(_ to: URL, _ secs: Double) async {
+        #if DEBUG && targetEnvironment(simulator)
+        guard let f = try? AVAudioFile(forWriting: to, settings: [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 48000, AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 96000]) else { return }
+        let n = AVAudioFrameCount(max(1, secs) * 48000); guard let b = AVAudioPCMBuffer(pcmFormat: f.processingFormat, frameCapacity: n), let c = b.floatChannelData else { return }
+        b.frameLength = n; for i in 0..<Int(n) { c[0][i] = 0.3 * sinf(Float(i) * 2 * .pi * 440 / 48000) }; try? f.write(from: b)
+        #endif
+    }
+    /// Two to send, as if chosen in Files: a PDF, and a video that says where it was taken.
+    static func files() async -> [URL] {
+        #if DEBUG && targetEnvironment(simulator)
+        let d = FileManager.default.temporaryDirectory.appendingPathComponent("made-up", isDirectory: true); try? FileManager.default.removeItem(at: d); try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        let a = d.appendingPathComponent("Trip notes, März.pdf"), b = d.appendingPathComponent("clip.mov"); try? Data("%PDF-1.7 made up".utf8).write(to: a)
+        guard let w = try? AVAssetWriter(outputURL: b, fileType: .mov) else { return [a] }
+        let i = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 320, AVVideoHeightKey: 240]), p = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: i, sourcePixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
+        let m = AVMutableMetadataItem(); m.identifier = .quickTimeMetadataLocationISO6709; m.value = "-36.8485+174.7633+012.000/" as NSString; m.dataType = kCMMetadataBaseDataType_UTF8 as String; w.metadata = [m]; w.add(i); w.startWriting(); w.startSession(atSourceTime: .zero)
+        for k in 0..<20 {
+            var x: CVPixelBuffer?; CVPixelBufferCreate(nil, 320, 240, kCVPixelFormatType_32BGRA, nil, &x); guard let x else { continue }
+            CVPixelBufferLockBaseAddress(x, []); memset(CVPixelBufferGetBaseAddress(x), Int32(60 + k * 8), CVPixelBufferGetDataSize(x)); CVPixelBufferUnlockBaseAddress(x, [])
+            while !i.isReadyForMoreMediaData { try? await Task.sleep(for: .milliseconds(10)) }; p.append(x, withPresentationTime: CMTime(value: CMTimeValue(k), timescale: 10))
+        }
+        i.markAsFinished(); await w.finishWriting(); note("place before: \(((try? Data(contentsOf: b)) ?? Data()).range(of: Data("-36.8485".utf8)) != nil)"); return [a, b]
+        #else
+        return []
+        #endif
+    }
     /// A file the app made, put with the test's pictures.
     static func keep(_ u: URL) {
         #if DEBUG && targetEnvironment(simulator)

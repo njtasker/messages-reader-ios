@@ -121,8 +121,10 @@ final class Net: @unchecked Sendable {
     /// One picture that goes with a message: the message is asked for afterwards, with the same id.
     func picture(_ u: URL, _ id: String, _ n: Int, to: Server?) async throws {
         var r = try request("/api/picture", 120, to: to); r.httpMethod = "POST"; let e = u.pathExtension
-        r.setValue("image/" + (e == "jpg" ? "jpeg" : e), forHTTPHeaderField: "Content-Type"); r.setValue(id, forHTTPHeaderField: "X-Id"); r.setValue("\(n)", forHTTPHeaderField: "X-N")
-        guard FileManager.default.fileExists(atPath: u.path) else { throw NetError.said("The picture isn’t on this iPhone any more.") }
+        // (a file goes with its name; what it is, the computer looks at)
+        if Pics.picture(u.lastPathComponent) { r.setValue("image/" + (e == "jpg" ? "jpeg" : e), forHTTPHeaderField: "Content-Type") } else { r.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type"); r.setValue(Pics.called(u.lastPathComponent).addingPercentEncoding(withAllowedCharacters: .alphanumerics), forHTTPHeaderField: "X-File") }
+        r.setValue(id, forHTTPHeaderField: "X-Id"); r.setValue("\(n)", forHTTPHeaderField: "X-N")
+        guard FileManager.default.fileExists(atPath: u.path) else { throw NetError.said("It isn’t on this iPhone any more.") }
         do {
             let (d, x) = try await session.upload(for: r, fromFile: u, delegate: Meter.shared); let s = (x as? HTTPURLResponse)?.statusCode ?? 0
             if s == 400 || s == 413 { throw NetError.said(Self.why(d)) }; if s != 200 { throw NetError.lost }
