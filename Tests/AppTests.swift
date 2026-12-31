@@ -119,7 +119,7 @@ final class AppTests: XCTestCase {
     @MainActor func test20SendDraft() async throws {
         let before = try await sent("react", "❤️"); start(); open("Maya Lindqvist"); await rest(1.5); shot("22-before")
         let m = message("soup recipe"); XCTAssertTrue(m.waitForExistence(timeout: 5)); m.press(forDuration: 0.6); await rest(); shot("22-draft-menu"); app.buttons["React ❤️"].firstMatch.tap(); XCTAssertTrue(has("In the draft")); await rest(1.5)
-        let none = try await sent("react", "❤️"); XCTAssertEqual(none, before, "it went at once"); app.buttons["draft"].tap(); await rest(1.5); shot("22-draft-with-reaction"); app.buttons["draft-send"].tap()
+        let none = try await sent("react", "❤️"); XCTAssertEqual(none, before, "it went at once"); app.buttons["draft"].tap(); await rest(1.5); let s0 = app.buttons["draft-send"], fresh = expectation(for: NSPredicate(format: "enabled == true"), evaluatedWith: s0); await fulfillment(of: [fresh], timeout: 20); shot("22-draft-with-reaction"); s0.tap()
         let go = app.buttons["review-send"]; XCTAssertTrue(go.waitForExistence(timeout: 8)); shot("22-draft-review"); let r = expectation(for: NSPredicate(format: "enabled == true"), evaluatedWith: go); await fulfillment(of: [r], timeout: 40); go.tap(); await rest(1.5); XCTAssertFalse(app.buttons["draft"].exists, "the draft could be sent twice"); await rest(6); shot("22-draft-sent"); XCTAssertFalse(app.buttons["draft"].exists)
         let l = try await log().compactMap { $0["b"] as? [String: Any] }.filter { ["send", "react"].contains($0["kind"] as? String) && $0["file"] as? String == "Maya Lindqvist.md" }
         XCTAssertEqual(l.compactMap { $0["kind"] as? String }.suffix(3), ["react", "send", "send"]); XCTAssertEqual(Set(l.compactMap { $0["id"] as? String }).count, 3)
@@ -430,7 +430,7 @@ final class AppTests: XCTestCase {
         open("Dad"); await rest(1.5); await act("Call it off"); let off = try await until { try await there().isEmpty }; XCTAssertTrue(off); await rest(); XCTAssertFalse(el("timed").exists)
         // they wrote first, and one that comes from the computer
         let ms = Date().timeIntervalSince1970 * 1000; try await post("/test/prefs", ["later": ["later-aaaaaaaaaaaaaaaaaaaa": ["file": "Dad.md", "app": "imessage", "text": "did you get *home* ok?", "md": true, "at": ms - 60_000, "set": ms - 9_000_000, "by": "laptop", "hold": true, "state": "held", "why": "They wrote first."]]]); XCTAssertTrue(el("timed").waitForExistence(timeout: 12)); await rest(); shot("91-held"); XCTAssertTrue(el("timed").label.contains("they wrote first"), el("timed").label)
-        await act("Send now"); let now = try await until { try await there().isEmpty }; XCTAssertTrue(now); let sent = try await until(12) { try await self.log().contains { ($0["b"] as? [String: Any])?["text"] as? String == "did you get *home* ok?" && $0["p"] as? String == "/api/ask" } }; XCTAssertTrue(sent, "it wasn’t sent"); await rest(1.5); shot("91-now")
+        await act("Send now"); let now = try await until { try await there().isEmpty }; XCTAssertTrue(now); let sent = try await until(12) { try await log().contains { ($0["b"] as? [String: Any])?["text"] as? String == "did you get *home* ok?" && $0["p"] as? String == "/api/ask" } }; XCTAssertTrue(sent, "it wasn’t sent"); await rest(1.5); shot("91-now")
         // no connection: the computer has to hear of it
         try await post("/test/set", ["down": true]); write("later maybe"); await rest(); app.buttons["send"].press(forDuration: 0.8); app.buttons["Send later…"].firstMatch.tap(); await rest(1.2); choose("Tomorrow evening"); XCTAssertTrue(has("Can’t reach your computer", 45)); XCTAssertEqual(box.value as? String, "later maybe"); try await post("/test/set", ["down": false])
     }
@@ -442,7 +442,7 @@ final class AppTests: XCTestCase {
         el("draft-idea-2").tap(); await rest(); shot("94-menu"); app.buttons["Use it instead"].firstMatch.tap(); await rest(); XCTAssertTrue(has("From this draft")); shot("94-instead")
         await pick("draft-idea-1", "Add to the draft"); XCTAssertTrue(el("draft-2").exists); for _ in 0..<3 where !el("draft-0").isHittable { app.swipeDown(); await rest(0.6) }
         await pick("draft-more-2", "Move up"); await pick("draft-more-0", "Put with the ideas"); shot("94-changed"); XCTAssertFalse(el("draft-2").exists)
-        for _ in 0..<3 where !el("draft-save").isHittable { app.swipeUp(); await rest(0.6) }; el("draft-save").tap(); XCTAssertTrue(has("Version 3", 8)); await rest(); shot("94-saved")
+        for _ in 0..<3 where !el("draft-save").isHittable { app.swipeUp(); await rest(0.6) }; el("draft-save").tap(); XCTAssertTrue(has("Version 3", 20)); await rest(); shot("94-saved")
         let l = try await log().filter { ($0["p"] as? String) == "/api/ask" }.compactMap { $0["b"] as? [String: Any] }.filter { $0["messages"] != nil }, x = try XCTUnwrap(l.last), said = try XCTUnwrap(x["messages"] as? [String])
         XCTAssertEqual(said.count, 2); XCTAssertTrue(said[0].hasPrefix("want to call"), said[0]); XCTAssertTrue(said[1].contains("*all*"), said[1]); XCTAssertEqual((x["used"] as? [[String: Any]])?.count, 2); XCTAssertEqual((x["aside"] as? [[String: Any]])?.count, 2)
     }
@@ -755,6 +755,23 @@ final class AppTests: XCTestCase {
         let notes = String(decoding: try await URLSession.shared.data(from: URL(string: server + "/test/notes")!).0, as: UTF8.self); XCTAssertTrue(notes.contains("place before: true"), "the made-up video never said where")
         await pick(); app.buttons["send"].press(forDuration: 0.8); let l = app.buttons["Send later…"].firstMatch; XCTAssertTrue(l.waitForExistence(timeout: 5)); l.tap(); let hour = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'In an hour'")).firstMatch; if !hour.waitForExistence(timeout: 15) { shot("90-later") }; await rest(1); hour.tap()
         let t = app.descendants(matching: .any)["timed"].firstMatch; XCTAssertTrue(t.waitForExistence(timeout: 25)); await rest(1.5); shot("90-waiting"); XCTAssertTrue(t.label.contains("2 files"), t.label); t.tap(); await rest(); app.buttons["Edit"].firstMatch.tap(); XCTAssertTrue(xs.firstMatch.waitForExistence(timeout: 20)); await rest(1.5); shot("90-back"); XCTAssertEqual(xs.count, 2)
+    }
+    /// A picture in a draft from the computer (1.13): shown, kept when its words are changed, and sent with them.
+    @MainActor func test93DraftPics() async throws {
+        func until(_ s: Double = 20, _ f: () async throws -> Bool) async throws -> Bool { let t = Date(); while Date().timeIntervalSince(t) < s { if try await f() { return true }; await rest(0.4) }; return false }
+        let line = "[file: Drafts/Files/madeup1harbour.png · harbour.png]"
+        try await post("/test/act", ["kind": "draft", "file": "Dad.md", "messages": [line + "\nthe harbour today", "looks *warm*"], "md": true, "by": "Claude", "from": 0])
+        start(); open("Dad"); XCTAssertTrue(app.buttons["draft"].waitForExistence(timeout: 15)); app.buttons["draft"].tap(); let first = app.descendants(matching: .any)["draft-msg-0"].firstMatch; _ = first.waitForExistence(timeout: 10); await rest(1.5); shot("93-draft"); XCTAssertEqual(first.value as? String, "With harbour.png"); XCTAssertTrue(first.label.contains("the harbour today"), first.label); XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'file: '")).firstMatch.exists)
+        app.buttons["draft-edit"].tap(); let t = app.descendants(matching: .any)["draft-0"].firstMatch; XCTAssertTrue(t.waitForExistence(timeout: 5)); XCTAssertEqual(t.value as? String, "the harbour today"); t.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap(); t.typeText("!"); shot("93-edit"); app.swipeDown(); app.buttons["draft-more-1"].tap(); app.buttons["Add files"].firstMatch.tap(); let two = app.descendants(matching: .any).matching(identifier: "draft-pic"), both = try await until { two.count >= 3 && app.buttons["draft-save-top"].isEnabled }; XCTAssertTrue(both, "nothing was added"); shot("93-added"); app.buttons["draft-save-top"].tap(); let v2 = has("Version 2", 25); shot("93-saved"); XCTAssertTrue(v2); await rest(1.5)
+        app.buttons["draft-send"].tap(); let go = app.buttons["review-send"]; if go.waitForExistence(timeout: 6) { shot("93-review"); let r = expectation(for: NSPredicate(format: "enabled == true"), evaluatedWith: go); await fulfillment(of: [r], timeout: 40); go.tap() }
+        let came = try await until(40) { try await log().compactMap { $0["b"] as? [String: Any] }.filter { $0["kind"] as? String == "send" && $0["file"] as? String == "Dad.md" }.count >= 2 }; XCTAssertTrue(came)
+        let l = try await log().compactMap { $0["b"] as? [String: Any] }.filter { $0["kind"] as? String == "send" && $0["file"] as? String == "Dad.md" }.suffix(2).compactMap { $0["text"] as? String }
+        XCTAssertEqual(l.first, line + "\nthe harbour today!"); let last = l.last ?? ""; XCTAssertTrue(last.hasPrefix("[file: Drafts/Files/") && last.contains(" · Trip notes, März.pdf]\n[file: ") && last.hasSuffix("\nlooks *warm*"), last); await rest(3); shot("93-sent")
+    }
+    /// The outlines round pictures (1.13): every way they arrive, and the large one in someone's details.
+    @MainActor func test92Outlines() async throws {
+        start(more: ["TEST_OUTLINES": "1"]); XCTAssertTrue(app.descendants(matching: .any)["outlines"].firstMatch.waitForExistence(timeout: 20)); await rest(2.5); shot("92-ways")
+        app.terminate(); start(); await rest(2); shot("92-list"); open("Maya Lindqvist"); await rest(); app.buttons["More"].firstMatch.tap(); let d = app.buttons["Details and notes"].firstMatch; XCTAssertTrue(d.waitForExistence(timeout: 5)); d.tap(); await rest(2); shot("92-details")
     }
     /// A voice message of your own (1.13): recorded, listened to, thrown away, and sent, also straight from recording. (The sound is made up; the microphone itself needs a real iPhone.)
     @MainActor func test91Voice() async throws {

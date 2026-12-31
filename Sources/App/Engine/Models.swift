@@ -36,7 +36,7 @@ struct Nudge: Codable, Hashable { var f = "", title = "", text = "", more = 0, l
 struct ListData: Codable, Hashable { var nudge: Nudge? = nil, online: [ConvRow] = [], rest: [ConvRow] = [], away: [ConvRow] = [], unread = 0, total = 0 }
 
 struct Way: Codable, Hashable, Identifiable { var id = "", ok = 1, l = "", cost = 0, p = Plat() }
-struct DraftPeek: Codable, Hashable { var n = 0, t: [Run] = [] }
+struct DraftPeek: Codable, Hashable { var n = 0, t: [Run] = [], w: String? = nil }
 struct OpenInfo: Codable, Hashable {
     var f = "", n = "", short = "", sub = "", a = Avatar(), o: RingState? = nil, count = 0, g = 0, first = "", ways: [Way] = [], way = "", no = "", apple: [String] = [], draft: DraftPeek? = nil
     var current: Way? { ways.first { $0.id == way } }
@@ -108,9 +108,11 @@ struct Before: Codable, Hashable { var i = 0, t = "", d = "", n = 0, who = "", w
 struct Activity: Codable, Hashable { var me = 0, them = 0, them_ = "", months: [MonthCount] = [], hours: [Int] = [], plats: [PlatN] = [], facts: [KV] = [], back: [Before] = [] }
 
 /// keep: its words in Messages' own markup; edit: as they're typed (free: without any markup).
-struct DraftMsg: Codable, Hashable { var raw = "", t = "", w = "" /* plain words, the start */, edit = "", free = 1, keep = "", b: [Block] = [], re = "", reQ = "" }
+struct DraftMsg: Codable, Hashable { var raw = "", t = "", w = "" /* plain words, the start */, edit = "", free = 1, keep = "", b: [Block] = [], re = "", reQ = "", files: [DraftFile]? = nil, pre = "" }
+/// A picture or file in it (1.13): where it is on the computers, and what it's called.
+struct DraftFile: Codable, Hashable { var f = "", n = "" }
 /// k: the message it's an alternative to, or -1.
-struct DraftIdea: Codable, Hashable, Identifiable { var id = 0, by = "", at = "", t = "", was = "", edit = "", free = 1, keep = "", re = "", reQ = "", k = -1 }
+struct DraftIdea: Codable, Hashable, Identifiable { var id = 0, by = "", at = "", t = "", was = "", edit = "", free = 1, keep = "", re = "", reQ = "", k = -1, files: [DraftFile]? = nil, pre = "" }
 struct DraftReact: Codable, Hashable { var id = "", e = "", img = "", ref = "", i = -1, who = "", words = "", done = 0, can = 0, app = "", to: Point? = nil }
 struct DraftVersion: Codable, Hashable { var n = 0, by = "", at = "", note = "", t: [String] = [] }
 struct DraftNote: Codable, Hashable, Identifiable { var id = 0, by = "", at = "", t = "" }
@@ -121,7 +123,7 @@ struct Changed: Codable, Hashable { var o = "=", t = "" }
 struct Draft: Codable, Hashable { var ch: [[Changed]] = [], n = 0, by = "", at = "", note = "", plat = "", way = "", wayL = "", md = 0, msgs: [DraftMsg] = [], reacts: [DraftReact] = [], older: [DraftVersion] = [], ideas: [DraftIdea] = [], threads: [DraftThread] = [] }
 
 /// How conversations look, as set in Messages on the computer.
-struct Look: Codable, Hashable { var small = 50.0, large = 50.0, reads = "look", layout = "transcript", theirs = "transcript", gap = 45.0, lines = false, lineOpacity = 5.0, dateLine = 7.0, names = "plain", meName = "", themName = "", theme = "system", rate = 1.0, times = false, links = true, even = true, tones = true, model = "opus", effort = "", myName = "" }
+struct Look: Codable, Hashable { var small = 50.0, large = 50.0, reads = "look", layout = "transcript", theirs = "transcript", gap = 45.0, lines = false, lineOpacity = 5.0, dateLine = 7.0, names = "plain", meName = "", themName = "", theme = "system", rate = 1.0, times = false, links = true, even = true, tones = true, model = "opus", effort = "", myName = "", ring = "after", idle = "still", pieces = 3.0, turns = 1.0, speed = 1.0 }
 
 /// JSON as it comes, for the few things passed straight on to the computer.
 enum JSONValue: Codable, Hashable {

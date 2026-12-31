@@ -169,21 +169,128 @@ struct AvatarView: View {
     }
 }
 
-/// Their picture, with the outline for someone with a response time.
+/// Their picture, with the outline for someone with a response time: a line with a clear gap, lit from the top left (1.13, as in Messages 2.69).
+/// The large one arrives in the way chosen on the computer, and what goes on while someone's selected there goes on here too.
 struct RingAvatar: View {
     let a: Avatar, o: RingState?, size: CGFloat
     var large = false
     @Environment(\.accessibilityReduceMotion) private var reduce
     private var still: Bool { reduce || Testing.still }
     @State private var glow = false
+    @State private var here = 0.0
+    /// It has arrived; then how far it has come apart, if it goes on in pieces.
+    @State private var gone = 0
+    @State private var apart = 0.0
     var body: some View {
         if let o {
-            let line = max(2, size * 0.05), c = o.k == "none" ? Color(.systemGray4) : Ring.color(o.r), due = o.r >= 1 && o.k != "mine" && o.z == 0, edge = Corners(round: large ? Store.shared.theirs.large : Store.shared.theirs.small).around(line * 2, size)
+            let look = Store.shared.theirs, line = max(2, size * (large ? 0.036 : 0.05)), c = o.k == "none" ? Color(.systemGray4) : Ring.color(o.r), pieces = large && !still && look.idle == "pieces", due = o.r >= 1 && o.k != "mine" && o.z == 0, edge = Corners(round: large ? Store.shared.theirs.large : Store.shared.theirs.small).around(line * 2, size)
             AvatarView(a: a, size: size - line * 4, large: large)
                 .frame(width: size, height: size)
-                .overlay { edge.strokeBorder(c, lineWidth: line) }
+                .overlay { if large { if !pieces || gone == 0 { RingArrives(way: still ? "with" : look.ring, edge: edge, c: c, line: line, n: look.pieces, turns: look.turns, p: still ? 1 : here) } else { PiecesGoRound(edge: edge, c: c, line: line, n: look.pieces, open: apart) } } else { edge.strokeBorder(c, lineWidth: line) } }
+                .overlay { if large, !still, here > 0 { RingGoesOn(way: Store.shared.theirs.idle, edge: edge, c: c, line: line) } }
                 .background { if due { edge.around(line * 1.6, size + line * 3.2).fill(c.opacity(0.28)).padding(-line * 1.6).opacity(still ? 0.6 : glow ? 1 : 0).animation(still ? nil : .easeInOut(duration: 1.3).repeatForever(), value: glow).onAppear { glow = true } } }
+                .onAppear { if large, !still { withAnimation(RingArrives.curve(look.ring, speed: look.speed).delay(0.35)) { here = 1 } completion: { if pieces { gone = 1 } } } }
+                .onChange(of: gone) { withAnimation(.easeInOut(duration: 0.7)) { apart = 1 } }
         } else { AvatarView(a: a, size: size, large: large) }
+    }
+}
+/// The outline as a line that can come apart (as in Messages 2.71): n pieces with round ends, each cv of its share, from at (in turns, clockwise from the
+/// middle of the top). Whole again it's simply the line, so nothing is left of the pieces.
+struct Pieces: Shape {
+    var edge: Corners, w: CGFloat, n = 1.0, cv = 1.0, at = 0.0
+    /// The pieces close together (split): how far they've slid apart, 0 to 1, or nil for evenly round.
+    var slid: Double? = nil
+    func path(in r: CGRect) -> Path {
+        if cv >= 0.9995 { return edge.inset(by: w / 2).path(in: r).strokedPath(StrokeStyle(lineWidth: w)) }
+        let b = r.insetBy(dx: edge.inset + w / 2, dy: edge.inset + w / 2), k = min(b.width / 2, max(0, min(r.width, r.height) * CGFloat(edge.round / 100) - edge.inset - w / 2))
+        var p = Path(); p.move(to: CGPoint(x: b.midX, y: b.minY))
+        p.addArc(tangent1End: CGPoint(x: b.maxX, y: b.minY), tangent2End: CGPoint(x: b.maxX, y: b.maxY), radius: k); p.addArc(tangent1End: CGPoint(x: b.maxX, y: b.maxY), tangent2End: CGPoint(x: b.minX, y: b.maxY), radius: k)
+        p.addArc(tangent1End: CGPoint(x: b.minX, y: b.maxY), tangent2End: CGPoint(x: b.minX, y: b.minY), radius: k); p.addArc(tangent1End: CGPoint(x: b.minX, y: b.minY), tangent2End: CGPoint(x: b.maxX, y: b.minY), radius: k); p.closeSubpath()
+        let per = 2 * (b.width + b.height) - 8 * k + 2 * .pi * k, share = per / CGFloat(n), len = max(0.01, share * CGFloat(cv) - w * CGFloat(min(1, (1 - cv) * 12)))
+        if let slid { let g = (share - len) * CGFloat(slid * slid * (3 - 2 * slid)); return p.strokedPath(StrokeStyle(lineWidth: w, lineCap: .round, dash: [len, g, len, g, len, max(0, per - 3 * len - 2 * g)], dashPhase: len * 1.5 + g)) }
+        return p.strokedPath(StrokeStyle(lineWidth: w, lineCap: .round, dash: [len, share - len], dashPhase: -per * CGFloat(at)))
+    }
+}
+/// The outline on its way, all of it from one number, p (0 to 1).
+struct RingArrives: View, Animatable {
+    let way: String, edge: Corners, c: Color, line: CGFloat
+    var n = 3.0, turns = 1.0
+    nonisolated(unsafe) var p: Double
+    nonisolated var animatableData: Double { get { p } set { p = newValue } }
+    static func curve(_ way: String, speed: Double = 1) -> Animation {
+        let a: Animation = switch way {
+        case "bounce": .spring(duration: 0.7, bounce: 0.55); case "comet": .easeInOut(duration: 1.25); case "colours": .easeInOut(duration: 1.4); case "pieces": .timingCurve(0.45, 0.05, 0.15, 1, duration: 1.05)
+        case "burst", "split", "cross": .timingCurve(0.45, 0.05, 0.2, 1, duration: 1.15); case "weave", "snake", "dots": .timingCurve(0.45, 0.05, 0.2, 1, duration: 1.3); case "with": .linear(duration: 0.01); default: .easeInOut(duration: 0.9) }
+        return a.speed(speed)
+    }
+    private var thin: CGFloat { line * 0.6 }
+    private var q: Double { min(1, max(0, p)) }
+    /// How far apart they are: 0, 1 and 0 again.
+    private var dip: Double { sin(.pi * pow(q, 0.62)) }
+    private var thick: CGFloat { thin + (line - thin) * min(1, q * 3) }
+    /// Clockwise from the top: a gradient's own stops, in turns.
+    private func round(_ l: [(Color, Double)], from: Double = 0) -> AngularGradient { AngularGradient(stops: l.map { .init(color: $0.0, location: min(1, max(0, $0.1))) }, center: .center, angle: .degrees(from * 360 - 90)) }
+    private func whole(_ w: CGFloat) -> some View { edge.strokeBorder(c, lineWidth: max(0.5, w)) }
+    private func apart(_ n: Double, _ at: Double, _ cv: Double? = nil, w: CGFloat? = nil) -> Pieces { Pieces(edge: edge, w: w ?? thick, n: n, cv: cv ?? 1 - 0.86 * dip, at: at) }
+    private var halves: some View { let l = (1 - 0.86 * dip) / 2; return ZStack { apart(1, q, l).fill(c); apart(1, 0.5 - q, l).fill(c) }.opacity(q >= 1 ? 0 : 1) }
+    var body: some View {
+        switch way {
+        case "with": whole(line)
+        case "bounce", "after": whole(thin + (line - thin) * p)
+        case "glow": whole(thin + (line - thin) * p).shadow(color: c.opacity(min(1, 3.6 * q * (1 - q))), radius: 14 * q)
+        case "draw": ZStack { whole(thin).opacity(q >= 1 ? 0 : 1); apart(1, 0, q, w: line).fill(c).opacity(min(1, q * 30)) }
+        case "meet": ZStack { whole(thin).opacity(q >= 1 ? 0 : 1); apart(1, -q / 2, q, w: line).fill(c).opacity(min(1, q * 30)) }
+        case "comet": ZStack { whole(thin + (line - thin) * q); apart(1, q * 1.5, 0.03 + 0.15 * sin(.pi * q), w: line).fill(c.mix(with: .white, by: 0.75)).opacity(min(1, q * 8, (1 - q) * 5)) }
+        case "pieces": apart(n, q * turns).fill(c)
+        case "burst": apart(n, q * turns).fill(c).scaleEffect(1 + 0.07 * dip)
+        case "split": Pieces(edge: edge, w: thick, n: 3, cv: 1 - 0.86 * dip, slid: min(1, max(0, (q - 0.22) * 1.9))).fill(c)
+        case "cross": ZStack { halves; if q >= 1 { whole(line) } }
+        case "weave": ZStack { apart(n, q * turns).fill(c); apart(n, -q * turns).fill(c.mix(with: .white, by: 0.55)).opacity(min(1, q * 8, (1 - q) * 3)) }
+        case "snake": apart(1, q * (turns + 0.5)).fill(c)
+        case "dots": apart(n * 4, q * turns, 1 - min(1, 1.45 * dip), w: thick + line * 0.5 * dip).fill(c)
+        case "colours":
+            let l = [0.0, 0.25, 0.5, 0.75, 1, 0.75, 0.5, 0.25, 0].enumerated().map { (Ring.color($0.element), Double($0.offset) / 8) }
+            ZStack { whole(thin + (line - thin) * q); edge.strokeBorder(round(l, from: q * 420 / 360), lineWidth: line).opacity(min(1, q * 6, (1 - q) * 2.4)) }
+        case "sheen":
+            ZStack { whole(thin + (line - thin) * q); LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .white.opacity(0.55), location: 0.5), .init(color: .clear, location: 1)], startPoint: UnitPoint(x: q * 1.8 - 0.6, y: 0.1), endPoint: UnitPoint(x: q * 1.8 - 0.2, y: 0.3)).clipShape(edge).opacity(min(1, q * 6, (1 - q) * 6)) }
+        default: whole(line)
+        }
+    }
+}
+/// The pieces that go on going round while it's there: open is how far they've come apart.
+struct PiecesGoRound: View, Animatable {
+    let edge: Corners, c: Color, line: CGFloat, n: Double
+    nonisolated(unsafe) var open: Double
+    nonisolated var animatableData: Double { get { open } set { open = newValue } }
+    var body: some View { TimelineView(.animation) { t in Pieces(edge: edge, w: line, n: n, cv: 1 - 0.24 * open, at: t.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 16) / 16).fill(c) } }
+}
+/// Every way it arrives, at five moments, and what goes on after: only for the tests to look at.
+struct OutlinesView: View {
+    private let ways = ["draw", "meet", "comet", "pieces", "burst", "split", "cross", "weave", "snake", "dots", "colours", "sheen"]
+    var body: some View {
+        ScrollView { VStack(alignment: .leading, spacing: 8) {
+            ForEach(Array(ways.enumerated()), id: \.offset) { n, w in HStack(spacing: 8) { ForEach([0.1, 0.3, 0.6, 0.9, 1], id: \.self) { p in one(n, 0.25 * Double(n % 5)) { e, c, l in RingArrives(way: w, edge: e, c: c, line: l, p: p) } } } }
+            HStack(spacing: 8) { ForEach(["light", "flow", "breathe"], id: \.self) { w in one(1, 0.5) { e, c, l in ZStack { RingArrives(way: "with", edge: e, c: c, line: l, p: 1); RingGoesOn(way: w, edge: e, c: c, line: l) } } }; one(1, 0.5) { e, c, l in PiecesGoRound(edge: e, c: c, line: l, n: 3, open: 1) } }
+        }.padding(8) }.accessibilityIdentifier("outlines")
+    }
+    private func one(_ n: Int, _ r: Double, @ViewBuilder _ ring: (Corners, Color, CGFloat) -> some View) -> some View {
+        let s: CGFloat = 54, line = s * 0.05, e = Corners(round: n % 2 == 0 ? 50 : 14)
+        return Initials(a: Avatar(), size: s - line * 4, round: e.round).frame(width: s, height: s).overlay { ring(e.around(line * 2, s), Ring.color(r), line) }
+    }
+}
+/// What goes on slowly while it's there: a light that goes round, its colour flowing, or a glow that breathes.
+struct RingGoesOn: View {
+    let way: String, edge: Corners, c: Color, line: CGFloat
+    @State private var on = false
+    var body: some View {
+        switch way {
+        case "light", "flow":
+            let l = way == "light" ? [Color.clear, .clear, .clear, .white.opacity(0.25), .white.opacity(0.85), .clear] : [c, c.mix(with: .white, by: 0.6), c, c.mix(with: .black, by: 0.3), c, c.mix(with: .white, by: 0.6), c, c.mix(with: .black, by: 0.3), c]
+            AngularGradient(colors: l, center: .center).scaleEffect(1.5).rotationEffect(.degrees(on ? 360 : 0)).animation(.linear(duration: 8).repeatForever(autoreverses: false), value: on)
+                .mask(edge.strokeBorder(.black, lineWidth: line)).onAppear { on = true }.allowsHitTesting(false)
+        case "breathe": edge.strokeBorder(c, lineWidth: line).shadow(color: c, radius: 7).opacity(on ? 0.9 : 0).animation(.easeInOut(duration: 2).repeatForever(), value: on).onAppear { on = true }.allowsHitTesting(false)
+        default: EmptyView()
+        }
     }
 }
 

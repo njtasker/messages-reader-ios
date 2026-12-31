@@ -1,4 +1,5 @@
 import SwiftUI
+import PhotosUI
 
 /// The draft for a conversation: written with Claude or on the computer. Every change is a new version; none is ever lost.
 struct DraftView: View {
@@ -18,7 +19,13 @@ struct DraftView: View {
     @State private var busy = false
     @State private var dropping = false
     @FocusState private var on: Bool
-    private var changed: Bool { guard let l = edit, let b = base else { return false }; return !aside.isEmpty || l.count != b.msgs.count || zip(l, b.msgs.enumerated()).contains { $0.t != $1.element.edit || $0.m != $1.offset } }
+    /// The message pictures are being added to.
+    @State private var into: UUID? = nil
+    @State private var choosing = false
+    @State private var filing = false
+    @State private var chosen: [PhotosPickerItem] = []
+    @State private var getting = false
+    private var changed: Bool { guard let l = edit, let b = base else { return false }; return !aside.isEmpty || l.count != b.msgs.count || zip(l, b.msgs.enumerated()).contains { $0.t != $1.element.edit || $0.pre != $1.element.pre || $0.m != $1.offset } }
     var body: some View {
         ScrollViewReader { page in ScrollView {
             if let d {
@@ -43,7 +50,10 @@ struct DraftView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .safeAreaBar(edge: .bottom) { if let d, edit == nil, !on { foot(d) } }.scrollEdgeEffectStyle(.hard, for: .bottom)
-        .toolbar { if edit == nil {
+        .toolbar { if let d, let l = edit {
+            // (the one under the messages is behind the keyboard while you write)
+            ToolbarItem(placement: .topBarTrailing) { Button("Save") { save(base ?? d) }.fontWeight(.semibold).disabled(!changed || getting || busy || l.allSatisfy(\.empty)).accessibilityLabel("Save as a new version").accessibilityIdentifier("draft-save-top") }
+        } else if edit == nil {
             ToolbarItem(placement: .topBarTrailing) { Button("Ask Claude", systemImage: "sparkles") { m.sheet = .claude }.accessibilityIdentifier("draft-ask") }
             if let d, !d.msgs.isEmpty { ToolbarItem(placement: .topBarTrailing) { Menu("More", systemImage: "ellipsis") {
                 Button("Copy all of it", systemImage: "doc.on.doc") { UIPasteboard.general.string = d.msgs.map(\.t).joined(separator: "\n\n"); Store.shared.say("Copied") }
@@ -52,6 +62,9 @@ struct DraftView: View {
                 .confirmationDialog("Discard this draft?", isPresented: $ending, titleVisibility: .visible) { Button("Discard the draft", role: .destructive) { discard(d) } } message: { Text("Every version is kept on your computer, and its ideas stay for the next one.") } } }
         } }
 
+        .photosPicker(isPresented: $choosing, selection: $chosen, maxSelectionCount: Pics.most, matching: .any(of: [.images, .videos]), preferredItemEncoding: .compatible)
+        .onChange(of: chosen) { _, l in guard !l.isEmpty else { return }; chosen = []; getting = true; Task { add(await Outgoing.files(l)) } }
+        .fileImporter(isPresented: $filing, allowedContentTypes: [.data], allowsMultipleSelection: true) { r in if let l = try? r.get(), !l.isEmpty { add(Outgoing.picked(l)) } }
         .bar("Draft", written: changed || !say.blank)
         .task(id: Store.shared.tick(m.file)) { let x: Draft? = await Core.shared.ask("draft", .str(m.file), .str(m.info?.way ?? "")); if let x { d = x } else if d != nil { m.sheet = nil } }
         .confirmationDialog("Discard your changes?", isPresented: $dropping, titleVisibility: .visible) { Button("Discard", role: .destructive) { edit = nil; aside = [] } }
@@ -64,12 +77,14 @@ struct DraftView: View {
             HStack(spacing: 10) {
                 Button { begin(d) } label: { Text("Edit").font(.headline).frame(minWidth: 52, maxWidth: this ? .infinity : nil, minHeight: 34) }.buttonStyle(.glass).disabled(d.msgs.isEmpty).accessibilityIdentifier("draft-edit")
                 if !this {
-                    BigButton(t: d.wayL.isEmpty ? "Can’t send now" : "Send by " + d.wayL) { Task { await m.sendDraft(d) } }.disabled((d.wayL.isEmpty && !d.msgs.isEmpty) || (d.msgs.isEmpty && !d.reacts.contains { $0.can == 1 && $0.done == 0 })).accessibilityIdentifier("draft-send")
-                    if Timed.shared.can, !d.wayL.isEmpty, !d.msgs.isEmpty { Button { m.sheet = .whenDraft(d) } label: { Image(systemName: "clock").font(.headline).frame(width: 22, height: 34) }.buttonStyle(.glass).buttonBorderShape(.circle).accessibilityLabel("Send later").accessibilityIdentifier("draft-later") }
+                    BigButton(t: due ? "One moment…" : d.wayL.isEmpty ? "Can’t send now" : "Send by " + d.wayL) { Task { await m.sendDraft(d) } }.disabled(due || (d.wayL.isEmpty && !d.msgs.isEmpty) || (d.msgs.isEmpty && !d.reacts.contains { $0.can == 1 && $0.done == 0 })).accessibilityIdentifier("draft-send")
+                    if Timed.shared.can, !due, !d.wayL.isEmpty, !d.msgs.isEmpty { Button { m.sheet = .whenDraft(d) } label: { Image(systemName: "clock").font(.headline).frame(width: 22, height: 34) }.buttonStyle(.glass).buttonBorderShape(.circle).accessibilityLabel("Send later").accessibilityIdentifier("draft-later") }
                 }
             }
         }.padding(.horizontal, 18).padding(.bottom, 8)
     }
+    /// A newer version is on its way here.
+    private var due: Bool { Outbox.shared.draftDue.contains(m.file) }
     private func about(_ d: Draft) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text("Version \(d.n)" + (d.by.isEmpty ? "" : " · " + d.by)).font(.headline)
@@ -90,12 +105,16 @@ struct DraftView: View {
         }
         return out
     }
+    /// Its pictures and files, from the computer.
+    @ViewBuilder static func pics(_ l: [DraftFile]?) -> some View {
+        if let l, !l.isEmpty { ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 8) { ForEach(l, id: \.self) { PicThumb(name: $0.f, side: 96, called: $0.n).accessibilityElement(children: .ignore).accessibilityLabel($0.n).accessibilityIdentifier("draft-pic") } } }.scrollBounceBehavior(.basedOnSize, axes: .horizontal) }
+    }
     private func head(_ t: String) -> some View { Text(t).font(.headline).padding(.top, 6) }
     @ViewBuilder private func body(_ d: Draft) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(d.reacts, id: \.self) { r in HStack(spacing: 10) { EmojiView(e: r.e, img: r.img, size: 26); Text("\(Text(r.who).fontWeight(.semibold)) \(r.words)").lineLimit(2); Spacer(minLength: 0); if r.done == 1 { Text("Done") } else if r.can == 0 { Text("Can’t go from here") } }.font(.subheadline).foregroundStyle(Theme.dim).padding(12).background(Theme.card, in: .rect(cornerRadius: 14)) }
             ForEach(Array(d.msgs.enumerated()), id: \.offset) { i, x in
-                VStack(alignment: .leading, spacing: 6) { if !x.reQ.isEmpty { Label(x.reQ, systemImage: "arrowshape.turn.up.left.fill").font(.footnote).foregroundStyle(Theme.dim).lineLimit(1) }; RichView(blocks: x.b, size: Prefs.shared.size, color: Theme.text, shown: .constant(true)) }.padding(.horizontal, 14).padding(.vertical, 11).frame(maxWidth: .infinity, alignment: .leading).background(Theme.accent.opacity(0.12), in: .rect(cornerRadius: 18)).contextMenu { if Store.shared.sync.drafts { Button("Comment on it", systemImage: "text.bubble") { to = nil; about = i; on = true } }; Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = x.t } }.accessibilityElement(children: .combine).accessibilityIdentifier("draft-msg-\(i)")
+                VStack(alignment: .leading, spacing: 6) { if !x.reQ.isEmpty { Label(x.reQ, systemImage: "arrowshape.turn.up.left.fill").font(.footnote).foregroundStyle(Theme.dim).lineLimit(1) }; Self.pics(x.files); if x.pre.isEmpty || !x.t.blank { RichView(blocks: x.b, size: Prefs.shared.size, color: Theme.text, shown: .constant(true)) } }.padding(.horizontal, 14).padding(.vertical, 11).frame(maxWidth: .infinity, alignment: .leading).background(Theme.accent.opacity(0.12), in: .rect(cornerRadius: 18)).contextMenu { if Store.shared.sync.drafts { Button("Comment on it", systemImage: "text.bubble") { to = nil; about = i; on = true } }; Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = x.t } }.accessibilityElement(children: .combine).accessibilityValue((x.files ?? []).isEmpty ? "" : "With " + (x.files ?? []).map(\.n).joined(separator: ", ")).accessibilityIdentifier("draft-msg-\(i)")
                 ForEach(d.threads.filter { $0.k == i && $0.done == 0 }) { thread($0).padding(.leading, 18).padding(.bottom, 4) }
             }
         }
@@ -123,9 +142,12 @@ struct DraftView: View {
         let id = UUID(); var t = ""; var m: Int? = nil; var idea: DraftIdea? = nil
         /// What it said, to keep its formatting if it's left alone.
         var was = "", keep = "", free = 1, re = "", reQ = ""
+        /// Its pictures, and their lines as they are in the draft.
+        var files: [DraftFile] = [], pre = "", had = ""
+        var empty: Bool { t.blank && pre.isEmpty }
         init() {}
-        init(_ x: DraftMsg, _ i: Int) { t = x.edit; m = i; was = x.edit; keep = x.keep; free = x.free; re = x.re; reQ = x.reQ }
-        init(_ x: DraftIdea) { t = x.edit; idea = x; was = x.edit; keep = x.keep; free = x.free; re = x.re; reQ = x.reQ }
+        init(_ x: DraftMsg, _ i: Int) { t = x.edit; m = i; was = x.edit; keep = x.keep; free = x.free; re = x.re; reQ = x.reQ; files = x.files ?? []; pre = x.pre; had = x.pre }
+        init(_ x: DraftIdea) { t = x.edit; idea = x; was = x.edit; keep = x.keep; free = x.free; re = x.re; reQ = x.reQ; files = x.files ?? []; pre = x.pre; had = x.pre }
     }
     /// A message put with the ideas; instead: the one that took its place.
     private struct Aside: Identifiable, Equatable { var line: Line, instead: UUID? = nil; var id: UUID { line.id } }
@@ -154,11 +176,17 @@ struct DraftView: View {
             ForEach(Array(l.enumerated()), id: \.element.id) { i, x in
                 VStack(alignment: .leading, spacing: 5) {
                     if !x.reQ.isEmpty { Label(x.reQ, systemImage: "arrowshape.turn.up.left.fill").font(.footnote).foregroundStyle(Theme.dim).lineLimit(1) }
+                    Self.pics(x.files)
                     HStack(alignment: .top, spacing: 6) {
                         TextField("Message", text: Binding { edit?.first { $0.id == x.id }?.t ?? "" } set: { t in if let k = edit?.firstIndex(where: { $0.id == x.id }) { edit![k].t = t } }, axis: .vertical).font(.system(size: Prefs.shared.size)).accessibilityIdentifier("draft-\(i)")
                         Menu {
                             if i > 0 { Button("Move up", systemImage: "arrow.up") { move(x, -1) } }
                             if i < l.count - 1 { Button("Move down", systemImage: "arrow.down") { move(x, 1) } }
+                            if Net.shared.can.contains("draftpics"), !getting, x.files.count < Pics.most {
+                                Button("Add photos or videos", systemImage: "photo.on.rectangle.angled") { into = x.id; choosing = true }
+                                Button("Add files", systemImage: "doc") { into = x.id; if Testing.still { Task { add(await Testing.files()) } } else { filing = true } }
+                            }
+                            if !x.files.isEmpty { Button(x.files.count == 1 ? "Take the file out" : "Take the files out", systemImage: "photo.badge.minus") { if let k = edit?.firstIndex(where: { $0.id == x.id }) { withAnimation(.snappy(duration: 0.25)) { edit![k].files = []; edit![k].pre = "" } } } }
                             if l.count > 1 || aside.contains(where: { $0.instead == x.id }) {
                                 if x.idea != nil { Button("Back to the ideas", systemImage: "lightbulb") { out(x, keep: false) } }
                                 else { if x.m != nil { Button("Put with the ideas", systemImage: "lightbulb") { out(x, keep: true) } }; Button("Take it out", systemImage: "trash", role: .destructive) { out(x, keep: false) } }
@@ -168,20 +196,38 @@ struct DraftView: View {
                 }.padding(.leading, 14).padding(.trailing, 6).padding(.vertical, 13).background(Theme.card, in: .rect(cornerRadius: 18))
             }
             if let b = base, b.n != d.n { Label("Version \(d.n) arrived while you were writing. Yours will be saved after it; both are kept.", systemImage: "info.circle").font(.footnote).foregroundStyle(Theme.dim) }
+            if getting { Label { Text("Getting them ready…") } icon: { ProgressView() }.font(.footnote.weight(.semibold)).foregroundStyle(Theme.dim) }
             Button("Another message", systemImage: "plus") { edit!.append(Line()) }.font(.subheadline.weight(.semibold))
-            BigButton(t: "Save as a new version", busy: busy) { save(base ?? d) }.disabled(!changed || l.allSatisfy { $0.t.blank }).accessibilityIdentifier("draft-save")
+            BigButton(t: "Save as a new version", busy: busy) { save(base ?? d) }.disabled(!changed || getting || l.allSatisfy(\.empty)).accessibilityIdentifier("draft-save")
             Button { if changed { dropping = true } else { edit = nil } } label: { Text("Cancel").frame(maxWidth: .infinity, minHeight: 30) }.buttonStyle(.glass)
+        }
+    }
+    /// Into the message they were chosen for: on the computer already, so any version can have them.
+    private func add(_ u: [URL]) {
+        guard let id = into, let had = edit?.first(where: { $0.id == id })?.files.count else { getting = false; return }
+        getting = true
+        Task {
+            defer { getting = false }
+            let all = await Pics.ready(u), l = Array(all.prefix(max(0, Pics.most - had))); Pics.drop(Array(all.dropFirst(l.count)))
+            guard !l.isEmpty else { Buzz.bad(); Store.shared.say("Those couldn’t be read"); return }
+            let to = await Pics.toDraft(l); Pics.drop(l); guard let there = to else { Buzz.bad(); return }
+            guard let k = edit?.firstIndex(where: { $0.id == id }) else { return }
+            withAnimation(.snappy(duration: 0.25)) { edit![k].files += there; edit![k].pre = Pics.lines(edit![k].files) }; Buzz.tap()
+            if all.count > l.count { Store.shared.say("\(Pics.most) in a message at most") } else if l.count < u.count { Store.shared.say("Some of those couldn’t be read") }
         }
     }
     private func save(_ d: Draft) {
         let l = edit ?? [], gone = aside; busy = true
         Task {
             var out: [JSONValue] = [], re: [JSONValue] = [], used: [JSONValue] = [], place: [UUID: Int] = [:]
-            for x in l where !x.t.blank {
+            for x in l where !x.empty {
                 place[x.id] = out.count
                 if let i = x.idea { used.append(.obj(["id": .num(Double(i.id)), "was": .str(i.was), "m": .num(Double(out.count))])) }
                 // unchanged ones keep their formatting exactly; plain ones are made safe for the draft's own
-                if x.m != nil || x.idea != nil, x.was == x.t { out.append(.str(x.keep)) } else if x.free == 0 { out.append(.str(x.t)) } else { out.append(.str(await Core.shared.ask("escapeMd", .str(x.t)) ?? x.t)) }
+                if x.m != nil || x.idea != nil, x.was == x.t, x.pre == x.had { out.append(.str(x.keep)) } else {
+                    let t: String = x.free == 0 ? x.t : await Core.shared.ask("escapeMd", .str(x.t)) ?? x.t
+                    out.append(.str([x.pre, t].filter { !$0.blank }.joined(separator: "\n")))
+                }
                 re.append(x.re.isEmpty ? .null : .str(x.re))
             }
             let away: [JSONValue] = gone.compactMap { a in a.line.m.map { .obj(["m": .num(Double($0)), "instead": a.instead.flatMap { place[$0] }.map { .num(Double($0)) } ?? .null]) } }

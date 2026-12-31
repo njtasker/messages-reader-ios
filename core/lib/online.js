@@ -115,8 +115,10 @@ const convShort = (conv) => conv.meta.nickname || conv.meta.first_name || convNa
 function ringAvatar(conv, size) {
   if (!hasTimer(conv)) return convAvatar(conv, size);
   const s = replyState(conv);
-  return '<span class="ring' + (s.ratio >= 1 && !replySnoozed(conv) ? ' due' : '') + '" style="--rc:' + (s.kind === 'none' ? 'var(--sep2)' : onlColour(s.ratio)) + '" data-tip="' + esc(onlTip(conv, s)) + '">' + convAvatar(conv, size - 8) + '</span>';
+  return '<span class="ring' + (s.ratio >= 1 && !replySnoozed(conv) ? ' due' : '') + '" style="--rc:' + (s.kind === 'none' ? 'var(--sep2)' : onlColour(s.ratio)) + '" data-tip="' + esc(onlTip(conv, s)) + '">' + convAvatar(conv, size - 8) + ringLines() + '</span>';
 }
+/** What the outline is made of (app.css). The part that turns while someone's selected goes by the clock: the list is rebuilt often. */
+const ringLines = () => { const t = performance.now(); return '<svg class="r-sv" style="--rt2:' + -Math.round(t % 16000) + 'ms" aria-hidden="true"><rect class="r-ln"/><rect class="r-fx"/><rect class="r-pc"/></svg><i class="r-hx"></i><i class="r-id" style="--rt:' + -Math.round(t % 8000) + 'ms"></i>'; };
 /** The few words beside the date once it's more than half way. */
 function dueChip(conv) {
   if (!hasTimer(conv)) return '';

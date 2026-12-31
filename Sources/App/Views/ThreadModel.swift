@@ -280,6 +280,7 @@ import SwiftUI
     func moved(_ x: Timed.One, _ at: Date, _ hold: Bool) { sheet = nil; var y = x; y.at = at.timeIntervalSince1970 * 1000; y.hold = hold ? 1 : 0; y.th = ""; Task { if await Timed.shared.set(y, instead: x.id) { Buzz.good() } else { Buzz.bad() } } }
     func sendDraft(_ d: Draft, at: Date? = nil, hold: Bool = true) async {
         guard !sending else { return }; sending = true; defer { sending = false }; var at = at, hold = hold
+        let newest = await Asking.version(file); guard newest == d.n else { Buzz.bad(); store.say(newest == 0 ? "This draft has gone" : "A newer version has arrived. Have a look, then send it."); return }
         await closed()
         let rx = d.reacts.filter { $0.can == 1 && $0.done == 0 && $0.i >= 0 }
         guard !d.way.isEmpty || d.msgs.isEmpty, case let a = await ask(d.msgs.map(\.raw), way: d.way, md: d.md == 1, reacts: rx.map { ($0.id, $0.i) }, quick: false, go: at == nil ? "" : "Send it then") else { return }
@@ -293,7 +294,7 @@ import SwiftUI
             return
         }
         for x in waits { guard await Timed.shared.off(x) else { Buzz.bad(); return } }      // now, instead of then
-        box.draftGone[file] = (d.n, Date())
+        box.draftGone[file] = (d.n, Date(), d.msgs.map(\.raw).joined(separator: "\n\n"))
         for r in rx {      // its reactions go first
             let a = await Asking.sure("react", file, ["app": .str(r.app), "to": r.to.map { .of($0) } ?? .null, "emoji": .str(r.id), "on": .bool(true), "inDraft": .bool(true)])
             if a.state != "sent" { box.draftGone[file] = nil; store.say("Stopped: \(r.e) didn’t go. \(a.why) The draft is as it was."); return }
@@ -352,12 +353,15 @@ import SwiftUI
         store.say(a.state == "sent" ? (on ? "In the draft: it goes when you send it" : "Taken out of the draft") : "Not saved. " + a.why)
     }
     func keepDraft() async {
-        let t = box[file]; guard !t.t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        let t = box[file], own = t.pics ?? []; guard !t.t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !own.isEmpty else { return }
         var ref: JSONValue = .null; if let r = t.re, r.i >= 0, let s: String = await core.ask("ref", f, .num(Double(r.i))) { ref = .str(s) }
         store.say("Saving…")
         let spelt: String? = info?.way == "discord" ? (await core.ask("spellDraft", .str(t.t), .str("discord"))) : nil
-        let a = await Asking.sure("draft", file, ["messages": .arr([.str(spelt ?? t.t)]), "md": .bool(spelt != nil), "replies": .arr([ref])])
-        if a.state == "sent" { if box[file].t == t.t { box[file] = Typed(way: t.way) }; Buzz.good(); store.say("Saved as a draft") } else { store.say("Not saved. " + a.why) }
+        // its pictures go to the computer first; their lines are in the draft's own markup, so the words have to be too
+        var words = spelt ?? t.t
+        if !own.isEmpty { guard let l = await Pics.toDraft(own) else { Buzz.bad(); return }; let safe: String = spelt == nil ? await core.ask("escapeMd", .str(t.t)) ?? t.t : words; words = [Pics.lines(l), safe].filter { !$0.blank }.joined(separator: "\n") }
+        let a = await Asking.sure("draft", file, ["messages": .arr([.str(words)]), "md": .bool(spelt != nil || !own.isEmpty), "replies": .arr([ref])])
+        if a.state == "sent" { if box[file].t == t.t { box[file] = Typed(way: t.way); Pics.drop(own) }; Buzz.good(); store.say("Saved as a draft") } else { store.say("Not saved. " + a.why) }
     }
 }
 

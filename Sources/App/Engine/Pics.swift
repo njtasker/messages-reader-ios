@@ -39,6 +39,24 @@ enum Pics {
         for (k, p) in l.enumerated() { guard let u = try? await Media.shared.file(p) else { drop(r); return nil }; let n = picture(p) ? "out/" + UUID().uuidString.lowercased() + "." + u.pathExtension : named(names.flatMap { $0.count > k ? $0[k] : nil } ?? called(p)); do { try FileManager.default.copyItem(at: u, to: at(n)); r.append(n) } catch { drop(r); return nil } }
         return r
     }
+    /// Made ready to go from here: what a camera hides in them left out. The ones that couldn't be are left out too.
+    static func ready(_ u: [URL]) async -> [String] {
+        let small = await !Wire.known().free
+        return await Task.detached(priority: .userInitiated) { var l: [String] = []; for x in u { if let n = still(x) ? take(x, small: small) : await take(file: x, small: small) { l.append(n) } }; return l }.value
+    }
+    /// For a draft (1.13): to the computer now, where a draft's pictures are kept. They're still here too: the draft may not be saved. → where they are there, or nil (it has said why)
+    static func toDraft(_ l: [String]) async -> [DraftFile]? {
+        await Net.shared.pick()
+        let id = Outbox.newID(), to = Net.shared.server
+        let there: [String] = l.enumerated().map { (k: Int, n: String) -> String in let e = (n as NSString).pathExtension.lowercased(); return String(id.prefix(14)) + (k < 9 ? "0" : "") + "\(k + 1)." + (e.range(of: "^[a-z0-9]{1,8}$", options: .regularExpression) == nil || ["jpeg", "part"].contains(e) ? "bin" : e) }
+        do {
+            for (k, n) in l.enumerated() { try await Net.shared.picture(at(n), id, k + 1, to: to) }
+            try await Net.shared.post("/api/set", ["what": .str("draftfiles"), "id": .str(id), "names": .arr(there.map { .str($0) })], timeout: 60)
+        } catch NetError.said(let s) { await Store.shared.say(s); return nil } catch { await Store.shared.say("Can’t reach your computer, and that’s where drafts are kept. Try again soon."); return nil }
+        return zip(l, there).enumerated().map { k, x in let f = "Drafts/Files/" + x.1; let c = FileManager.default.temporaryDirectory.appendingPathComponent(x.1); if (try? FileManager.default.copyItem(at: at(x.0), to: c)) != nil { _ = Media.shared.put(c, f) }; return DraftFile(f: f, n: picture(x.0) ? "photo \(k + 1)." + (x.1 as NSString).pathExtension : called(x.0)) }
+    }
+    /// Their lines at the start of a draft's message, as Messages writes them.
+    nonisolated static func lines(_ l: [DraftFile]) -> String { l.map { "[file: " + $0.f + " · " + $0.n.replacingOccurrences(of: "[\\]\\n\\r]", with: " ", options: .regularExpression).replacingOccurrences(of: "·", with: "-").trimmingCharacters(in: .whitespaces) + "]" }.joined(separator: "\n") }
     static func drop(_ l: [String]) { for n in l { try? FileManager.default.removeItem(at: at(n)) } }
     /// Whatever no message has any more.
     static func tidy(_ keep: Set<String>) { for u in (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [] where !keep.contains("out/" + u.lastPathComponent) { try? FileManager.default.removeItem(at: u) } }

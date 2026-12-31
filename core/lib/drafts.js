@@ -406,7 +406,7 @@
   /* ------------------------------------------------------------ was it sent? */
   /** Words for comparing a draft with what was sent: lower case, no formatting marks or punctuation. */
   function words(s) {
-    return String(s || '').toLowerCase().replace(/<a?:(\w+):\d+>/g, ' $1 ').replace(/https?:\/\/\S+/g, ' link ')
+    return String(s || '').replace(/^\[file: Drafts\/Files\/[^\]\n]*\]$/gm, ' ').toLowerCase().replace(/<a?:(\w+):\d+>/g, ' $1 ').replace(/https?:\/\/\S+/g, ' link ')
       .replace(/[*_~|`>#\[\]()]/g, ' ').replace(/[^\p{L}\p{N}\p{Extended_Pictographic}' ]+/gu, ' ').split(/\s+/).filter(Boolean);
   }
   function dice(a, b) {
@@ -435,6 +435,16 @@
     }
     return best;
   }
+  /* ------------------------------------------------------------ 2.70: pictures and files (draftpics.js) */
+  const FILE_RE = /^\[file: (Drafts\/Files\/[a-z0-9]{6,40}\.[a-z0-9]{1,8}) · ([^\]\n]*)\]$/;
+  /** A message's files (the lines it starts with) and its words. → { files: [{ path, name }], text } */
+  function filesOf(t) {
+    const l = String(t == null ? '' : t).split('\n'), files = [];
+    for (let m; l.length && (m = FILE_RE.exec(l[0])); l.shift()) files.push({ path: m[1], name: m[2] || m[1].split('/').pop() });
+    return { files, text: files.length ? l.join('\n') : String(t == null ? '' : t) };
+  }
+  const withFiles = (files, text) => files.map((f) => '[file: ' + f.path + ' · ' + String(f.name || '').replace(/[\]\n\r]/g, ' ').replace(/·/g, '-').trim() + ']').concat(String(text || '').trim() || !files.length ? [text || ''] : []).join('\n');
+
   /** How alike the draft must be to what was sent to count as sent: short drafts must match closely. */
   function sentEnough(draft, m) {
     if (!m) return false;
@@ -584,6 +594,6 @@
     return same.length > 1 && same.includes(m) ? ref + ' · ' + (same.indexOf(m) + 1) + ' of ' + same.length : ref;
   }
 
-  return { parseRef, refMatches, findRef, refOf, parse, serialize, protect, sig, diffWords, alignMessages, words, dice, matchSent, sentEnough, LEGEND, LEGEND2, parseOn, formatOn, follow, locate, remake, hasQuote, normQ, rootOf, threads, nextId, number, emptyArchive, serializeArchive, archiveIdeas, undoArchive, restoreIdea, LEGEND_ARCH };
+  return { filesOf, withFiles, parseRef, refMatches, findRef, refOf, parse, serialize, protect, sig, diffWords, alignMessages, words, dice, matchSent, sentEnough, LEGEND, LEGEND2, parseOn, formatOn, follow, locate, remake, hasQuote, normQ, rootOf, threads, nextId, number, emptyArchive, serializeArchive, archiveIdeas, undoArchive, restoreIdea, LEGEND_ARCH };
 });
 

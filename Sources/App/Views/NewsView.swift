@@ -18,6 +18,8 @@ enum News {
     ]
     static let all: [(v: String, l: [One])] = [
         ("1.13", [One(icon: "mic", t: "Record a voice message", d: "The microphone in an empty message box, by Discord and iMessage. Listen before you send it."),
+                  One(icon: "circle.dashed", t: "Cleaner outlines", d: "Round people with a response time. In their details the outline arrives in the way you’ve chosen on your computer: in pieces, dots, two halves and more."),
+                  One(icon: "photo", t: "Pictures in drafts", d: "Add them here or on your computer. They’re kept with every version, and sent with their words."),
                   One(icon: "doc", t: "Files and videos", d: "The + beside the message box sends any file, and videos too, by Discord and iMessage. Your computer sends them; where a video was taken is left out."),
                   One(icon: "chart.bar.xaxis", t: "Compare everyone", d: "Tap the search box, then Activity with everyone: who’s gone quieter, how soon you each usually reply, and who waits longest for you.")]),
         ("1.12", [One(icon: "clock", t: "Photos in messages for later", d: "Choose photos, then hold the send button. They can also go by iMessage from the message box, sent by your computer."),

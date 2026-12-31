@@ -11,7 +11,7 @@ import LocalAuthentication
     private let store = Store.shared, prefs = Prefs.shared, wire = Wire.shared
     var body: some Scene {
         WindowGroup {
-            RootView().tint(Theme.accent)
+            Group { if Testing.outlines { OutlinesView() } else { RootView() } }.tint(Theme.accent)
                 .background { Raised(on: prefs.grey, style: scheme) }
                 .task { Trouble.shared.begin(); await store.start(); await Signed.warn() }
                 .onOpenURL { u in if u.host() == "ask" { AskClaude.go("") }; if u.host() == "c", let f = u.path(percentEncoded: true).dropFirst().removingPercentEncoding, !f.isEmpty { store.open(f) } }
@@ -172,6 +172,7 @@ struct LockScreen: View {
         return false
         #endif
     }()
+    static let outlines = still && ProcessInfo.processInfo.environment["TEST_OUTLINES"] != nil
     static let hold = still && ProcessInfo.processInfo.environment["TEST_HOLD"] != nil      // (what shows for a moment stays long enough to be tapped by a slow test)
     nonisolated static var still2: Bool { ProcessInfo.processInfo.environment["TEST_LAYOUT"] != nil }
     /// Something for the test's own log.

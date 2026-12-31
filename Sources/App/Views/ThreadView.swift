@@ -191,7 +191,7 @@ struct Composer: View {
     var body: some View {
         VStack(spacing: 8) {
             ForEach(Timed.shared.of(m.file).suffix(3)) { x in TimedRow(x: x) { m.timed(x, $0) } }
-            if let d = m.info?.draft, !box.draftWent(m.file, d.n), !Timed.shared.of(m.file).contains(where: { $0.draft == d.n && $0.st.isEmpty }) { Button { m.sheet = .draft } label: { HStack(spacing: 7) { Image(systemName: "square.and.pencil").foregroundStyle(Theme.accent); Line(runs: d.t, size: 15, lead: Text("Draft").fontWeight(.semibold).foregroundStyle(Theme.accent)).lineLimit(1); Spacer(minLength: 0) }.padding(.horizontal, 15).padding(.vertical, 10).contentShape(.capsule) }.buttonStyle(.plain).glassEffect(.regular.interactive(), in: .capsule).accessibilityIdentifier("draft") }
+            if let d = m.info?.draft, !box.draftWent(m.file, d.n, d.w ?? ""), !Timed.shared.of(m.file).contains(where: { $0.draft == d.n && $0.st.isEmpty }) { Button { m.sheet = .draft } label: { HStack(spacing: 7) { Image(systemName: "square.and.pencil").foregroundStyle(Theme.accent); Line(runs: d.t, size: 15, lead: Text("Draft").fontWeight(.semibold).foregroundStyle(Theme.accent)).lineLimit(1); Spacer(minLength: 0) }.padding(.horizontal, 15).padding(.vertical, 10).contentShape(.capsule) }.buttonStyle(.plain).glassEffect(.regular.interactive(), in: .capsule).accessibilityIdentifier("draft") }
             if let i = m.info {
                 if i.way.isEmpty, !i.apple.isEmpty, AppleWindow.can { Button { m.sheet = .apple([]) } label: { Label("Write in Apple’s message window", systemImage: "message").font(.subheadline.weight(.semibold)).padding(.vertical, 13).frame(maxWidth: .infinity) }.buttonStyle(.plain).foregroundStyle(Theme.accent).glassEffect(.regular.interactive(), in: .capsule).accessibilityIdentifier("apple") } else if i.way.isEmpty { Text(i.no).font(.footnote).foregroundStyle(Theme.dim).multilineTextAlignment(.center).padding(12).frame(maxWidth: .infinity).glassEffect(.regular, in: .rect(cornerRadius: 20)) } else { writer }
             }
@@ -212,7 +212,7 @@ struct Composer: View {
         if files ? Store.shared.files(by: way?.id) : Store.shared.pictures(by: way?.id) && (way?.id != "instagram" || !u.contains(where: { $0.pathExtension.lowercased() == "gif" })) {
             getting = true
             Task {
-                let small = await !Wire.known().free, l = await Task.detached(priority: .userInitiated) { var l: [String] = []; for x in u { if let n = Pics.still(x) ? Pics.take(x, small: small) : await Pics.take(file: x, small: small) { l.append(n) } }; return l }.value, room = max(0, Pics.most - pics.count)
+                let l = await Pics.ready(u), room = max(0, Pics.most - pics.count)
                 Testing.note("ready \(l.count)"); getting = false; withAnimation(.snappy(duration: 0.25)) { box[m.file].pics = pics + l.prefix(room) }; Pics.drop(Array(l.dropFirst(room)))
                 if l.count > room { Store.shared.say("\(Pics.most) in a message at most") } else if l.count < u.count { Store.shared.say((u.count == 1 ? files ? "That" : "That picture" : "Some of those") + " couldn’t be read" + (files ? ", or too big (over 100 MB)" : "")) }
                 if !l.isEmpty { on = true }
@@ -252,7 +252,7 @@ struct Composer: View {
                     if UIPasteboard.general.hasImages { Button("Paste the picture", systemImage: "doc.on.clipboard") { if let i = UIPasteboard.general.image, let u = Outgoing.png(i) { give([u]) } else { Store.shared.say("There’s no picture to paste") } } }
                     Divider()
                     if Timed.shared.can { Button("Send later…", systemImage: "clock") { m.sheet = .when(nil) }.disabled(bare || !Timed.shared.canTake(pics)) }
-                    Button("Save as a draft", systemImage: "tray.and.arrow.down") { Task { await m.keepDraft() } }.disabled(empty)
+                    Button("Save as a draft", systemImage: "tray.and.arrow.down") { Task { await m.keepDraft() } }.disabled(bare || !pics.isEmpty && !Net.shared.can.contains("draftpics"))
                     if m.info?.draft != nil { Button("See the draft", systemImage: "square.and.pencil") { m.sheet = .draft } }
                 } label: { Image(systemName: "plus").font(.system(size: 19, weight: .medium)).foregroundStyle(Theme.text).frame(width: 44, height: 44) }.glassEffect(.regular.interactive(), in: .circle).accessibilityLabel("More ways to send").accessibilityIdentifier("ways")
                 VStack(spacing: 0) {

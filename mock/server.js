@@ -10,7 +10,7 @@ const PORT = +(process.argv[2] || 8799), ROOT = process.argv[3] || fs.mkdtempSyn
 make(ROOT);
 const DRAFT = { p: path.join(ROOT, 'data/Drafts/Maya Lindqvist.md') }; DRAFT.t = fs.readFileSync(DRAFT.p, 'utf8');
 const KEY = 'test-key', asks = new Map(), log = [];
-let can = ['small', 'end', 'shots', 'claude', 'look', 'remind', 'effort', 'later', 'amend', 'me', 'reads', 'mute', 'unsend', 'still', 'laterpics', 'files']; const got = [];
+let can = ['small', 'end', 'shots', 'claude', 'look', 'remind', 'effort', 'later', 'amend', 'me', 'reads', 'mute', 'unsend', 'still', 'laterpics', 'files', 'draftpics']; const got = [];
 let send = { imessage: true, sms: true, discord: true, instagram: true, pictures: true, igpictures: true, obgroups: true }, waiters = [], pictures = new Map(), answer = 'sent', health = [], replies = true, off = false;
 const TYPES = { '.md': 'text/markdown; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.gif': 'image/gif', '.mp4': 'video/mp4', '.caf': 'audio/x-caf', '.ogg': 'audio/ogg', '.json': 'application/json' };
 
@@ -53,7 +53,9 @@ function act(b) {
   if (b.file === 'Me.md') return changeMe(b);
   if (b.kind === 'amend') { change(b.file, (c) => { const m = pick(c, b.to), d = new Date(), t = pad(d.getHours()) + ':' + pad(d.getMinutes()); if (b.gone) { if (b.app === 'imessage') m.unsent = true; else m.deleted = true; } else { m.history = (m.history || []).concat({ when: m.editedAt || m.time, text: m.text }); m.text = b.text; m.edited = true; m.editedAt = t; } }); return; }
   if (b.kind === 'send') {
-    change(b.file, (c) => { const m = nowMsg({ sender: 'Me', text: b.text, service: PLAT[b.app] }); for (const [k, x] of (b.pics ? pictures.get(b.id) || [] : []).entries()) { const rel = 'Attachments/' + b.file.replace(/\.md$/, '') + '/sent ' + b.id.slice(0, 6) + ' ' + (k + 1) + (x.ext || (x[0] === 0xFF ? '.jpg' : x[0] === 0x47 ? '.gif' : '.png')), to = path.join(ROOT, 'data', rel); fs.mkdirSync(path.dirname(to), { recursive: true }); fs.writeFileSync(to, x); m.attachments.push(x.ext ? { kind: /mp4|mov/.test(x.ext) ? 'video' : 'document', desc: (b.names || [])[k] || '', file: rel } : { kind: 'photo', desc: '', file: rel }); } if (b.reply) { const o = pick(c, b.reply); if (o) m.replyTo = o.uid; } c.messages.push(m); });
+    // (a draft's pictures are lines at the start of its message: the computer sends them)
+    const own = b.md ? require('../core/lib/drafts.js').filesOf(b.text) : { files: [], text: b.text };
+    change(b.file, (c) => { const m = nowMsg({ sender: 'Me', text: own.text, service: PLAT[b.app] }); for (const x of own.files) m.attachments.push({ kind: 'photo', desc: '', file: x.path }); for (const [k, x] of (b.pics ? pictures.get(b.id) || [] : []).entries()) { const rel = 'Attachments/' + b.file.replace(/\.md$/, '') + '/sent ' + b.id.slice(0, 6) + ' ' + (k + 1) + (x.ext || (x[0] === 0xFF ? '.jpg' : x[0] === 0x47 ? '.gif' : '.png')), to = path.join(ROOT, 'data', rel); fs.mkdirSync(path.dirname(to), { recursive: true }); fs.writeFileSync(to, x); m.attachments.push(x.ext ? { kind: /mp4|mov/.test(x.ext) ? 'video' : 'document', desc: (b.names || [])[k] || '', file: rel } : { kind: 'photo', desc: '', file: rel }); } if (b.reply) { const o = pick(c, b.reply); if (o) m.replyTo = o.uid; } c.messages.push(m); });
     // like Messages: a draft whose last message has gone is put away
     const dp = path.join(ROOT, 'data', 'Drafts', path.basename(b.file));
     if (fs.existsSync(dp)) { const v = require('../core/lib/drafts.js').parse(fs.readFileSync(dp, 'utf8')).versions.pop(), l = v && v.messages[v.messages.length - 1]; if (l && l.trim() === b.text.trim()) setTimeout(() => { try { fs.unlinkSync(dp); changed(); } catch (_) { /* gone */ } }, 3000); }
@@ -132,6 +134,7 @@ const talk = (first) => (q, r) => {
     if (p === '/test/set') { if (b.answer) answer = b.answer; if ('replies' in b) replies = b.replies; if (b.can) can = b.can; if ('claude' in b) { claude = b.claude; changed(); } if (b.send) { send = b.send; changed(); } if ('health' in b) { health = b.health; changed(); } if ('down' in b) { off = b.down; changed(); } return json({ ok: true }); }
     if (p === '/test/prefs') { if (q.method === 'POST') savePrefs(Object.assign(prefs(), b)); return json(prefs()); }
     if (p === '/test/draft') { fs.writeFileSync(DRAFT.p, DRAFT.t); changed(); return json({ ok: true }); }      // as it was at the start
+    if (p === '/test/act') { act(b); return json({ ok: true }); }      // as if asked from another device
     if (p === '/test/incoming') { incoming(b.file, b.text); return json({ ok: true }); }
     if (p === '/test/big') { require('./big.js')(ROOT); changed(); return json({ ok: true }); }
     if (p === '/test/page') { r.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return r.end('<title>A page to share</title><h1>A page to share</h1>'); }
@@ -176,6 +179,7 @@ const talk = (first) => (q, r) => {
       if (b.value) { const at = b.value.at, wait = () => { const y = on(b.id); if (!y || y.at !== at || y.state) return; if (Date.now() < at) return setTimeout(wait, 300); const z = prefs(); delete z.later[b.id]; savePrefs(z); log.push({ p: '/test/went', b: y }); (async () => { for (const s of y.steps ? y.steps.slice(y.gone || 0) : [y]) { act(Object.assign({ kind: 'send', id: b.id, on: true }, s, { file: y.file })); changed(); await new Promise((f) => setTimeout(f, 700)); } })(); }; setTimeout(wait, 100); }
       return json({ ok: true });
     }
+    if (p === '/api/set' && b.what === 'draftfiles') { const l = pictures.get(b.id) || []; if (!Array.isArray(b.names) || l.length !== b.names.length || !b.names.every((x) => /^[a-z0-9]{16}\.[a-z0-9]{1,8}$/.test(x))) return json({ error: 'Not understood' }, 400); fs.mkdirSync(path.join(ROOT, 'data/Drafts/Files'), { recursive: true }); l.forEach((d, i) => fs.writeFileSync(path.join(ROOT, 'data/Drafts/Files', b.names[i]), d)); changed(); return json({ ok: true }); }
     if (p === '/api/set' && b.what === 'look') { savePrefs(Object.assign(prefs(), b.value)); return json({ ok: true }); }
     if (p === '/api/set' && b.what === 'mute') { const x = prefs(); if (!b.value || typeof b.value.on !== 'boolean' || !(b.value.at >= 0)) return json({ error: 'Not understood' }, 400); (x.mutes = x.mutes || {})[b.file] = { on: b.value.on, at: b.value.at, by: 'phone' }; savePrefs(x); return json({ ok: true }); }
     if (p === '/api/set' && b.what === 'unread') { const x = prefs(); if (!b.value || !b.value.on || !(b.value.n > 0)) return json({ error: 'Not understood' }, 400); x.unread[b.file] = { n: b.value.n, on: b.value.on, hand: true }; savePrefs(x); return json({ ok: true }); }

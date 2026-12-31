@@ -85,7 +85,7 @@ const Core = (function () {
     const num = (v, d, lo, hi) => Math.max(lo, Math.min(hi, isFinite(+v) && v != null && v !== '' ? +v : d)), hex = (v) => (/^#[0-9a-f]{6}$/i.test(v || '') ? v : '');
     const theirs = ['transcript', 'aligned', 'classic'].includes(prefs.layout) ? prefs.layout : 'transcript';
     const round = (k, r, d) => (k === 'square' ? 0 : k === 'rounded' ? num(r, d, 2, 48) : 50);      // 1.12: how round the corners of a profile picture are, in % of its side (50: a circle)
-    return { small: round(prefs.pfpSmall, prefs.pfpSmallR, 22), large: round(prefs.pfpLarge, prefs.pfpLargeR, 12), layout: layout || theirs, theirs, gap: num(prefs.messageGap, 45, 0, 400), lines: prefs.msgLines === true, lineOpacity: num(prefs.msgLineOpacity, 5, 0, 100), dateLine: num(prefs.dateLineExtra, 7, 0, 100), names: ['two', 'each'].includes(prefs.nameColors) ? prefs.nameColors : 'plain', meName: hex(prefs.meNameColor), themName: hex(prefs.themNameColor), theme: prefs.theme || 'system', reads: ['look', 'open', 'hand'].includes(prefs.markRead) ? prefs.markRead : 'look', rate: num(prefs.voiceRate, 1, 0.5, 3), times: !!prefs.showTimes, links: prefs.linkPreviews !== false, even: prefs.voiceLevel !== false, tones: prefs.trDetail !== false, model: ['sonnet', 'haiku'].includes(prefs.claudeModel) ? prefs.claudeModel : 'opus', effort: ['low', 'medium', 'high', 'xhigh', 'max'].includes(prefs.claudeEffort) ? prefs.claudeEffort : '', myName: myName() };
+    return { ring: ['with', 'after', 'bounce', 'glow', 'draw', 'meet', 'comet', 'pieces', 'burst', 'split', 'cross', 'weave', 'snake', 'dots', 'colours', 'sheen'].includes(prefs.ringAnim) ? prefs.ringAnim : 'after', idle: ['light', 'flow', 'breathe', 'pieces'].includes(prefs.ringIdle) ? prefs.ringIdle : 'still', pieces: Math.round(num(prefs.ringPieces, 3, 2, 8)), turns: num(prefs.ringTurns, 1, 0, 3), speed: num(prefs.ringSpeed, 100, 40, 200) / 100, small: round(prefs.pfpSmall, prefs.pfpSmallR, 22), large: round(prefs.pfpLarge, prefs.pfpLargeR, 12), layout: layout || theirs, theirs, gap: num(prefs.messageGap, 45, 0, 400), lines: prefs.msgLines === true, lineOpacity: num(prefs.msgLineOpacity, 5, 0, 100), dateLine: num(prefs.dateLineExtra, 7, 0, 100), names: ['two', 'each'].includes(prefs.nameColors) ? prefs.nameColors : 'plain', meName: hex(prefs.meNameColor), themName: hex(prefs.themNameColor), theme: prefs.theme || 'system', reads: ['look', 'open', 'hand'].includes(prefs.markRead) ? prefs.markRead : 'look', rate: num(prefs.voiceRate, 1, 0.5, 3), times: !!prefs.showTimes, links: prefs.linkPreviews !== false, even: prefs.voiceLevel !== false, tones: prefs.trDetail !== false, model: ['sonnet', 'haiku'].includes(prefs.claudeModel) ? prefs.claudeModel : 'opus', effort: ['low', 'medium', 'high', 'xhigh', 'max'].includes(prefs.claudeEffort) ? prefs.claudeEffort : '', myName: myName() };
   }
   function load(file, text) {
     let r; try { r = F.parse(text, { myName: prefs.myName || '' }); } catch (_) { return false; }
@@ -246,7 +246,7 @@ const Core = (function () {
     const th = there(c); if (th) sub = (/^Waiting/.test(sub) ? sub.replace(/ · .*$/, '') + ' · ' : '') + th.t + ' there';      // (there isn't room for all of it; the ring says the rest)
     const l = ways(c), w = way(c, picked), d = draftOf(c);
     const no = w ? '' : !l.length ? (D.isGroup(c) ? 'This group can’t be written to from here.' : 'There’s no way to write to them from here yet.') : 'Messages isn’t signed in to ' + l.map((x) => WAYS[x.id].label).join(' or ') + ' on a computer that’s on.';
-    return { f, n: D.nameOf(c), short: convShort(c), sub, a: avatarOf(c), o: ring(c), count: c.messages.length, g: D.isGroup(c) ? 1 : 0, first: (c.messages.find((m) => m.date) || {}).date || '', ways: l.map((x) => Object.assign({ id: x.id, ok: x.ok ? 1 : 0, l: WAYS[x.id].label, cost: WAYS[x.id].cost ? 1 : 0 }, { p: platOf(WAYS[x.id].plat) })), way: w || '', no, apple: apple(c), draft: d ? { n: d.v.n, t: line((d.v.reacts || []).map((r) => D.emoji(D.esc(r.emoji))).join('') + ' ' + D.esc(Markup.toPlain(d.v.messages.join(' ')).replace(/\s+/g, ' ').slice(0, 90))) } : null };
+    return { f, n: D.nameOf(c), short: convShort(c), sub, a: avatarOf(c), o: ring(c), count: c.messages.length, g: D.isGroup(c) ? 1 : 0, first: (c.messages.find((m) => m.date) || {}).date || '', ways: l.map((x) => Object.assign({ id: x.id, ok: x.ok ? 1 : 0, l: WAYS[x.id].label, cost: WAYS[x.id].cost ? 1 : 0 }, { p: platOf(WAYS[x.id].plat) })), way: w || '', no, apple: apple(c), draft: d ? { n: d.v.n, t: line((d.v.reacts || []).map((r) => D.emoji(D.esc(r.emoji))).join('') + ' ' + D.esc(Markup.toPlain(d.v.messages.map(inWords).join(' ')).replace(/\s+/g, ' ').slice(0, 90))), w: d.v.messages.join('\n\n') } : null };
   }
   /** What time it is for them, if it isn't the same as here: { t: '3:40 am', off: '11 h behind', night } */
   function there(c) { const x = D.isGroup(c) ? null : F.theirTime(c.meta); if (!x) return null; const h = +x.hm.slice(0, 2), left = (540 - h * 60 - +x.hm.slice(3) + 1440) % 1440 || 1440; return { up: Math.round((Date.now() + left * 60000) / 60000) * 60000 /* nine in their morning */, t: D.time(x.hm), off: F.offWords(x.off) + (x.day ? (x.day > 0 ? ', tomorrow already' : ', still yesterday') : ''), night: h >= 23 || h < 7 ? 1 : 0 }; }
@@ -450,7 +450,7 @@ const Core = (function () {
   function review(f, texts, w, reacts, md, pics) {
     const c = get(f); if (!c) return null;
     const b = WAYS[w] ? texts.map((t) => pending(f, md ? t : spell(t, w), md, w).b) : [];      // as they'll see it
-    if (md) texts = texts.map((t) => Markup.toPlain(t));
+    if (md) { texts = texts.map((t) => Markup.toPlain(filesOf(t).text)); if (texts.length) texts = texts.map((t, i) => t.trim() ? t : ''); }
     const rs = (reacts || []).map((r) => ({ emoji: r.emoji, m: c.messages[r.i] })).filter((r) => r.m), only = !texts.length && !pics, online = isOnl(c), cost = !only && !!(WAYS[w] || {}).cost && prefs.avoidSms !== false;
     const max = (WAYS[w] || {}).max, long = texts.some((t) => (max && t.length > max) || unescape(encodeURIComponent(t)).length > 12000);
     const flags = online ? (only ? [] : onlFlags(texts)).concat(onlRxFlags(rs.map((r) => ({ emoji: r.emoji, text: D.plain(c, r.m), theirs: r.m.sender !== 'Me' })), only, only && onlAsked(c))) : [], lead = only ? ONL_ASK_RX : ONL_ASK;
@@ -462,6 +462,7 @@ const Core = (function () {
     const norm = (t) => t.replace(/<a?:(\w+):\d+>/g, ':$1:').replace(/\s+/g, ' ').trim(), used = new Set(), gone = [];
     for (const x of mine) {
       if (x.state === 'failed' && !x.lost) continue;
+      const own = x.md ? filesOf(x.text) : { files: [], text: x.text }; if (own.files.length) { x.pics = own.files.length; x.text = own.text; }
       const t = norm(x.app === 'discord' && !x.md ? RichText.discordPlain(x.text) : x.md ? Markup.toPlain(x.text) : x.text), from = Math.max(0, Math.min(x.n0, c.messages.length - 60));
       const i = c.messages.findIndex((m, k) => k >= from && !used.has(k) && m.sender === 'Me' && !m.deleted && !m.scheduled && wayOf(c, m) === x.app && (!x.pics || m.attachments.length >= x.pics) && (norm(x.pics && !m.text ? '' : D.plain(c, m)) === t || (x.reply && norm(D.plain(c, m)).endsWith(t))) && (k >= x.n0 || Date.parse(m.date + 'T' + (m.time || '00:00')) > x.at - 90000));
       if (i >= 0) { used.add(i); gone.push({ id: x.id, f: c.messages[i].attachments.map((a) => a.file || '').filter(Boolean) }); } else if (x.state === 'sent' && Date.now() - x.ended > 15 * 60000) gone.push({ id: x.id, f: [] });
@@ -469,7 +470,7 @@ const Core = (function () {
     return gone;
   }
   /** How something on its way is drawn. */
-  function pending(f, text, md, app) { const c = get(f); if (!c) return null; const p = WAYS[app].plat; return { b: D.withStyle(D.styleOf(c, p), () => blocksOf(D.rich(c, md ? Markup.toDiscord(text) : text, md || app === 'discord' ? 'Discord' : ''))), j: jumbo(text) ? 1 : 0, p: platOf(p), l: WAYS[app].label, a: avatarIn(c, 'Me'), s: D.label(c, 'Me') }; }
+  function pending(f, text, md, app) { const c = get(f); if (!c) return null; if (md) text = inWords(text); const p = WAYS[app].plat; return { b: D.withStyle(D.styleOf(c, p), () => blocksOf(D.rich(c, md ? Markup.toDiscord(text) : text, md || app === 'discord' ? 'Discord' : ''))), j: jumbo(text) ? 1 : 0, p: platOf(p), l: WAYS[app].label, a: avatarIn(c, 'Me'), s: D.label(c, 'Me') }; }
 
   /* ------------------------------------------------------------ search */
   const hay = (c) => c._hay || (c._hay = c.messages.map((m) => [D.plain(c, m), ...m.attachments.map((a) => [/^[\d:.]+$/.test(a.desc || '') ? '' : a.desc, said(a.transcript).replace(/[\[\]{}]/g, ''), a.description && a.description.text].filter(Boolean).join(' ')), m.summary ? m.summary.text : ''].filter(Boolean).join(' · ').replace(/\s+/g, ' ').normalize('NFC')));
@@ -705,26 +706,29 @@ const Core = (function () {
 
   /* ------------------------------------------------------------ drafts */
   const isMd = (d) => d.meta.markup === 'messages';
+  // 1.13: pictures and files in a draft are lines at the start of its message (Drafts.filesOf); pre: those lines, to put them back
+  const filesOf = (t) => { const x = Drafts.filesOf(t); return { files: x.files.map((p) => ({ f: p.path, n: p.name })), text: x.text, pre: Drafts.withFiles(x.files, '') }; };
+  const inWords = (t) => { const x = Drafts.filesOf(t); return x.files.length ? x.files.map((p) => '[' + p.name + ']').concat(x.text.trim() ? [x.text] : []).join(' ') : x.text; };
   function draftText(d, t) { if (!isMd(d)) return t; return /^discord$/i.test(d.meta.platform || '') ? Markup.toDiscord(t) : Markup.toPlain(t); }
   function draft(f, picked) {
     const c = get(f), x = c && draftOf(c); if (!x) return null; const d = x.d, disc = /^discord$/i.test(d.meta.platform || '');
     const p = String(d.meta.platform || '').toLowerCase(), now = way(c, picked), w = Object.keys(WAYS).find((k) => k === p), use = w && w !== now && w !== 'sms' && send && send[w] ? w : now;
     const one = (y) => ({ id: y.id, by: by(y.author), at: y.date ? D.day(y.date) + (y.time ? ' ' + D.time(y.time) : '') : '', t: y.text });
-    const draw = (t) => D.withStyle(D.styleOf(c, d.meta.platform || ''), () => (isMd(d) || disc ? blocksOf(D.rich(c, draftText(d, t), disc ? 'Discord' : '')) : text(t)));
+    const draw = (whole, t = filesOf(whole).text) => D.withStyle(D.styleOf(c, d.meta.platform || ''), () => (isMd(d) || disc ? blocksOf(D.rich(c, draftText(d, t), disc ? 'Discord' : '')) : text(t)));
     const free = (t) => !isMd(d) || Markup.escape(Markup.toPlain(t)) === t;
     // (keep: its words in Messages' own markup, for a new version; k: the message an idea is an alternative to)
-    const plain = (t) => (isMd(d) ? Markup.toPlain(t) : t), keep = (t) => (isMd(d) || disc ? t : Markup.escape(t)), words = (t, re) => ({ edit: isMd(d) && free(t) ? Markup.toPlain(t) : t, free: free(t) ? 1 : 0, keep: keep(t), re: re || '', reQ: (Drafts.parseRef(re) || {}).quote || '' });
+    const plain = (t) => (isMd(d) ? Markup.toPlain(t) : t), keep = (t) => (isMd(d) || disc ? t : Markup.escape(t)), words = (whole, re, z = filesOf(whole), t = z.text) => ({ files: z.files, pre: z.pre, edit: isMd(d) && free(t) ? Markup.toPlain(t) : t, free: free(t) ? 1 : 0, keep: z.pre + (z.pre && t ? '\n' : '') + keep(t), re: re || '', reQ: (Drafts.parseRef(re) || {}).quote || '' });
     const instead = (y) => { const L = y.instead ? Drafts.locate(d, y.instead, x.v.n, plain) : {}; return L.kind === 'msg' && L.m >= 0 && !L.later ? L.m : -1; };
     // what a comment is about: k: a message of this version; about: said in words
     const about = (c) => { const L = Drafts.locate(d, c.on, x.v.n, plain), q = c.on && c.on.quote; if (L.kind === 'msg' && L.m >= 0 && !L.later) return { k: L.m, about: q ? '“' + q + '”' : '' }; const i = L.kind === 'idea' && (d.ideas || []).find((y) => y.id === L.id); return { k: -1, about: i ? 'The idea “' + plain(i.text).slice(0, 80) + '”' : L.kind === 'msg' || L.kind === 'idea' ? (q ? '“' + q + '”, which has gone since' : 'Something that has gone since') : L.kind === 'work' ? 'What’s being written on the computer' : L.kind === 'version' && L.v !== x.v.n ? 'Version ' + L.v : '' }; };
     // what's different from the version before, word by word, as the PC shows it: o is = + or -
-    const was = d.versions[d.versions.length - 2], A = was ? was.messages.map((t) => draftText(d, t)) : [], B = x.v.messages.map((t) => draftText(d, t));
+    const was = d.versions[d.versions.length - 2], A = was ? was.messages.map((t) => draftText(d, inWords(t))) : [], B = x.v.messages.map((t) => draftText(d, inWords(t)));
     const ch = was && A.join('\n') !== B.join('\n') ? Drafts.alignMessages(A, B).map((p) => (p.b == null ? [{ o: '-', t: A[p.a] }] : p.a == null ? [{ o: '+', t: B[p.b] }] : Drafts.diffWords(A[p.a], B[p.b]).map((y) => ({ o: y.op, t: y.s })))) : [];
     return { n: x.v.n, by: x.v.author || '', at: x.v.date ? D.day(x.v.date) + ' ' + D.time(x.v.time) : '', note: x.v.note || '', plat: d.meta.platform || '', way: use || '', wayL: use ? WAYS[use].label : '', md: isMd(d) ? 1 : 0, ch,
-      msgs: x.v.messages.map((t, i) => Object.assign({ raw: t, t: draftText(d, t), w: plain(t).slice(0, 200), b: draw(t) }, words(t, (x.v.replies || [])[i]))),
+      msgs: x.v.messages.map((t, i) => Object.assign({ raw: t, t: draftText(d, filesOf(t).text), w: plain(inWords(t)).slice(0, 200), b: draw(t) }, words(t, (x.v.replies || [])[i]))),
       reacts: held(c).map((r) => Object.assign(reactionOf(r.emoji), { ref: r.ref, i: r.m ? r.m.i : -1, who: r.m ? D.who(c, r.m.sender) : '', words: r.m ? quote(c, r.m) : (Drafts.parseRef(r.ref) || {}).quote || '', done: r.m && r.m.reactions.some((y) => y.by === 'Me' && F.canonEmoji(y.emoji) === r.emoji) ? 1 : 0, can: r.m && canReact(c, r.m) ? 1 : 0, app: r.m ? canReact(c, r.m) || '' : '', to: r.m ? point(c, r.m) : null })),
-      older: d.versions.slice(0, -1).reverse().map((v) => ({ n: v.n, by: v.author || '', at: v.date ? D.day(v.date) + ' ' + D.time(v.time) : '', note: v.note || '', t: v.messages.map((t) => draftText(d, t)) })),
-      ideas: (d.ideas || []).filter((y) => !y.earlier && !y.archived).map((y) => Object.assign(one(y), words(y.text, y.reply), { t: plain(y.text), was: y.text, k: instead(y) })), threads: Drafts.threads(d.comments || []).map((t) => Object.assign({ root: one(t.root), re: t.replies.map(one), done: t.root.resolved ? 1 : 0 }, about(t.root))) };
+      older: d.versions.slice(0, -1).reverse().map((v) => ({ n: v.n, by: v.author || '', at: v.date ? D.day(v.date) + ' ' + D.time(v.time) : '', note: v.note || '', t: v.messages.map((t) => draftText(d, inWords(t))) })),
+      ideas: (d.ideas || []).filter((y) => !y.earlier && !y.archived).map((y) => Object.assign(one(y), words(y.text, y.reply), { t: plain(inWords(y.text)), was: y.text, k: instead(y) })), threads: Drafts.threads(d.comments || []).map((t) => Object.assign({ root: one(t.root), re: t.replies.map(one), done: t.root.resolved ? 1 : 0 }, about(t.root))) };
   }
   /** A conversation's file with its details and notes, but only the last days (at least 60 messages): to give to Claude, say. days 0: all of it. */
   function excerpt(text, days) {
@@ -810,7 +814,7 @@ const Core = (function () {
   }
   /** Everyone there's a draft for, the one changed last first. */
   function draftList() {
-    return S.convs.map((c) => ({ c, d: draftOf(c) })).filter((x) => x.d).map(({ c, d }) => ({ k: (d.v.date || '') + (d.v.time || ''), h: { f: c.file, i: -1, n: D.nameOf(c), a: avatarOf(c), t: d.v.date ? D.day(d.v.date) : '', who: d.v.author || '', b: d.v.messages.map((t) => (isMd(d.d) ? Markup.toPlain(t) : draftText(d.d, t))).join('\n').trim().slice(0, 400) || ((d.v.reacts || []).length ? 'Reactions: ' + d.v.reacts.map((r) => r.emoji).join(' ') : ''), h: '', z: '' } })).sort((a, b) => (a.k < b.k ? 1 : a.k > b.k ? -1 : 0)).map((x) => x.h);
+    return S.convs.map((c) => ({ c, d: draftOf(c) })).filter((x) => x.d).map(({ c, d }) => ({ k: (d.v.date || '') + (d.v.time || ''), h: { f: c.file, i: -1, n: D.nameOf(c), a: avatarOf(c), t: d.v.date ? D.day(d.v.date) : '', who: d.v.author || '', b: d.v.messages.map((t) => (isMd(d.d) ? Markup.toPlain(inWords(t)) : draftText(d.d, inWords(t)))).join('\n').trim().slice(0, 400) || ((d.v.reacts || []).length ? 'Reactions: ' + d.v.reacts.map((r) => r.emoji).join(' ') : ''), h: '', z: '' } })).sort((a, b) => (a.k < b.k ? 1 : a.k > b.k ? -1 : 0)).map((x) => x.h);
   }
   /** How many of each there are. */
   const browse = () => ({ drafts: draftList().length, pics: pics('').length, past: past().reduce((n, y) => n + y.l.length, 0), said: comments().length });
@@ -826,7 +830,7 @@ const Core = (function () {
   const timed = () => Object.entries(prefs.later || {}).filter(([, x]) => x && convs.has(x.file) && +x.at > 0 && WAYS[x.app]).map(([id, x]) => {
     const steps = Array.isArray(x.steps) ? x.steps : null, left = steps && steps.slice(+x.gone || 0).filter((s) => s && s.kind === 'send');      // (a draft: its reactions and messages)
     const c = get(x.file), raw = String((left && left[0] ? left[0].text : x.text) || ''), t = c.meta.type === 'group' ? null : F.theirTime(c.meta, new Date(+x.at));
-    return { id, f: x.file, app: x.app, l: WAYS[x.app].label, t: Markup.toPlain(x.md || x.app === 'discord' ? raw : Markup.escape(raw)).replace(/\s+/g, ' ').trim(), raw, md: x.md ? 1 : 0, at: +x.at, hold: x.hold ? 1 : 0, st: String(x.state || ''), why: String(x.why || ''), th: t ? D.time(t.hm) : '', ref: String(x.ref || ''), reply: x.reply || null, draft: +x.draft || 0, gone: +x.gone || 0, of: steps ? steps.length : 0, n: left ? left.length : 1, steps, pics: Array.isArray(x.pics) ? x.pics.filter((p) => /^Later\/[\w-]+\/[\w-]+\.\w+$/.test(p)) : [], names: Array.isArray(x.names) ? x.names.map(String) : undefined };
+    return { id, f: x.file, app: x.app, l: WAYS[x.app].label, t: Markup.toPlain(x.md || x.app === 'discord' ? inWords(raw) : Markup.escape(raw)).replace(/\s+/g, ' ').trim(), raw, md: x.md ? 1 : 0, at: +x.at, hold: x.hold ? 1 : 0, st: String(x.state || ''), why: String(x.why || ''), th: t ? D.time(t.hm) : '', ref: String(x.ref || ''), reply: x.reply || null, draft: +x.draft || 0, gone: +x.gone || 0, of: steps ? steps.length : 0, n: left ? left.length : 1, steps, pics: Array.isArray(x.pics) ? x.pics.filter((p) => /^Later\/[\w-]+\/[\w-]+\.\w+$/.test(p)) : [], names: Array.isArray(x.names) ? x.names.map(String) : undefined };
   }).sort((a, b) => a.at - b.at);
   const api = { apps, mute, unseen, told, untold, lookFor, timed, around, amended, loadMe, you, reminders, refOf, atRef, page, pageCount, loadTalk, dropTalk, talk, latest, thereIs, setPrefs, setLayout, look, load, drop, loadDraft, dropDraft, ready, setSend, setRead, setEmoji, list, draftList, seen, tidyRead, replyMenu, mark, hide, open, newAt, rows, shown, onDate, dayAt, days, info, custom, spell, spellDraft, emojis, oneEmoji, review, settle, pending, search, find, filters, copy, details, pics, links, files, media, activity, draft, excerpt, escapeMd, ref, widget, people, past, comments, bring, everyone, browse, whereIs };
   /** The one way in for Swift: a name and its arguments as JSON. → JSON */

@@ -63,8 +63,11 @@ struct ReplyTo: Codable, Equatable { var to: Point, who: String, words: String, 
 
     /* ------------------------------------------------------------ sending */
     /// Drafts sent from here, by conversation: out of sight while the computer puts them away, so one can't go twice.
-    var draftGone: [String: (n: Int, at: Date)] = [:]
-    func draftWent(_ f: String, _ n: Int) -> Bool { guard let g = draftGone[f], g.n == n else { return false }; return out.contains { $0.file == f } || Date().timeIntervalSince(g.at) < 120 }
+    /// Conversations whose draft has a version saved on the computer that isn't here yet.
+    var draftDue: Set<String> = []
+    var draftGone: [String: (n: Int, at: Date, w: String)] = [:]
+    /// w: its messages. The same ones in a later version have gone too: one can arrive while it's being sent.
+    func draftWent(_ f: String, _ n: Int, _ w: String) -> Bool { guard let g = draftGone[f], g.n == n || (n > g.n && !w.isEmpty && w == g.w) else { return false }; return out.contains { $0.file == f } || Date().timeIntervalSince(g.at) < 120 }
     func add(_ f: String, _ texts: [String], way: String, md: Bool, reply: ReplyTo?, refs: [String?], count: Int, pics: [String] = []) {
         let batch = Self.newID()
         for (i, t) in texts.enumerated() {
@@ -171,6 +174,22 @@ enum Asking {
     @MainActor private static func keep(_ what: String, _ id: String, _ srv: Server?) { if !what.isEmpty { lost[what] = (id, srv) } }
     /// Asks until there's an answer (the same id each time, so it's done once): notes, comments, reactions, drafts.
     static func sure(_ kind: String, _ file: String, _ more: [String: JSONValue], giveUp: Double = 45) async -> Answer {
+        guard kind == "draft", more["messages"] != nil || more["react"] != nil else { return await asked(kind, file, more, giveUp: giveUp) }
+        // a new version: until it has come back here, the one shown isn't the newest, and can't be sent
+        let was = await version(file), a = await asked(kind, file, more, giveUp: giveUp)
+        if a.state == "sent", await version(file) == was {
+            _ = await MainActor.run { Outbox.shared.draftDue.insert(file) }
+            Task { @MainActor in
+                let t = Date(); var seen = -1
+                while Date().timeIntervalSince(t) < 20 { let k = Store.shared.tick(file); if k != seen { seen = k; if await version(file) != was { break } }; try? await Task.sleep(for: .milliseconds(250)) }
+                Outbox.shared.draftDue.remove(file)
+            }
+        }
+        return a
+    }
+    /// The number of the newest version of a draft that's here.
+    static func version(_ file: String) async -> Int { let d: Draft? = await Core.shared.ask("draft", .str(file), .null); return d?.n ?? 0 }
+    private static func asked(_ kind: String, _ file: String, _ more: [String: JSONValue], giveUp: Double) async -> Answer {
         let e = JSONEncoder(); e.outputFormatting = .sortedKeys
         let what = kind == "note" || kind == "comment" ? kind + "|" + file + "|" + ((try? e.encode(more)).flatMap { String(data: $0, encoding: .utf8) } ?? "") : ""
         let was = await again(what); if was == nil { await Net.shared.pick() }
