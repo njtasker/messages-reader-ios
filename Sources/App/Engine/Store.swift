@@ -172,7 +172,8 @@ import WidgetKit
     }
     private func update(_ l: [Entry]) async throws -> Bool {
         let want = Dictionary(l.map { ($0.p, $0.tag) }) { a, _ in a }
-        let todo = l.filter { tags[$0.p] != $0.tag }.sorted { ($0.p == "data/prefs.json" ? Int64.max : $0.t) > ($1.p == "data/prefs.json" ? Int64.max : $1.t) }
+        // (Messages Phone before 2.23.2 lists the pictures in drafts too: they're not text, and reading them as text failed the whole sync)
+        let todo = l.filter { tags[$0.p] != $0.tag && !$0.p.hasPrefix("data/Drafts/Files/") }.sorted { ($0.p == "data/prefs.json" ? Int64.max : $0.t) > ($1.p == "data/prefs.json" ? Int64.max : $1.t) }
         var missed = false
         for part in stride(from: 0, to: todo.count, by: 8).map({ Array(todo[$0..<min($0 + 8, todo.count)]) }) {
             let got: [(Entry, Data?)] = try await withThrowingTaskGroup(of: (Entry, Data?).self) { g in

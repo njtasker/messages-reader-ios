@@ -51,7 +51,7 @@ function changeMe(b) {
 }
 function act(b) {
   if (b.file === 'Me.md') return changeMe(b);
-  if (b.kind === 'amend') { change(b.file, (c) => { const m = pick(c, b.to), d = new Date(), t = pad(d.getHours()) + ':' + pad(d.getMinutes()); if (b.gone) { if (b.app === 'imessage') m.unsent = true; else m.deleted = true; } else { m.history = (m.history || []).concat({ when: m.editedAt || m.time, text: m.text }); m.text = b.text; m.edited = true; m.editedAt = t; } }); return; }
+  if (b.kind === 'amend') { change(b.file, (c) => { const m = pick(c, b.to), d = new Date(), t = pad(d.getHours()) + ':' + pad(d.getMinutes()); if (!m) return; if (b.gone) { if (b.app === 'imessage') m.unsent = true; else m.deleted = true; } else { m.history = (m.history || []).concat({ when: m.editedAt || m.time, text: m.text }); m.text = b.text; m.edited = true; m.editedAt = t; } }); return; }
   if (b.kind === 'send') {
     // (a draft's pictures are lines at the start of its message: the computer sends them)
     const own = b.md ? require('../core/lib/drafts.js').filesOf(b.text) : { files: [], text: b.text };
