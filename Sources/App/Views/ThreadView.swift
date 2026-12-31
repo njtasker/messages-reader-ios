@@ -210,10 +210,13 @@ struct Composer: View {
     private func give(_ u: [URL]) {
         let files = !u.allSatisfy(Pics.still); Testing.note("given \(u.count), files \(files), by \(way?.id ?? "nothing"), can \(Store.shared.files(by: way?.id)), \(pics.count) there")
         if files ? Store.shared.files(by: way?.id) : Store.shared.pictures(by: way?.id) && (way?.id != "instagram" || !u.contains(where: { $0.pathExtension.lowercased() == "gif" })) {
-            getting = true
             Task {
-                let l = await Pics.ready(u), room = max(0, Pics.most - pics.count)
-                Testing.note("ready \(l.count)"); getting = false; withAnimation(.snappy(duration: 0.25)) { box[m.file].pics = pics + l.prefix(room) }; Pics.drop(Array(l.dropFirst(room)))
+                // Said only when it takes a while, and put in without an animation: with either, what arrived while nothing else moved was sometimes not drawn until the next touch
+                let slow = Task { try? await Task.sleep(for: .milliseconds(400)); if !Task.isCancelled { getting = true } }
+                let l = await Pics.ready(u), room = max(0, Pics.most - pics.count); slow.cancel(); if getting { getting = false }
+                Testing.note("ready \(l.count)")
+                box[m.file].pics = pics + l.prefix(room)
+                Pics.drop(Array(l.dropFirst(room)))
                 if l.count > room { Store.shared.say("\(Pics.most) in a message at most") } else if l.count < u.count { Store.shared.say((u.count == 1 ? files ? "That" : "That picture" : "Some of those") + " couldn’t be read" + (files ? ", or too big (over 100 MB)" : "")) }
                 if !l.isEmpty { on = true }
             }
@@ -247,7 +250,7 @@ struct Composer: View {
                     Button(empty ? "Ask Claude" : "Ask Claude about this", systemImage: "sparkles") { if !empty { Asker.shared.typed[m.file] = "What do you think of this?\n\n" + typed.t }; m.sheet = .claude }
                     Button("Things to bring up", systemImage: "lightbulb") { m.sheet = .bring }
                     Button("Send photos or videos", systemImage: "photo.on.rectangle.angled") { choosing = true }
-                    Button("Send files", systemImage: "doc") { if Testing.still { Task { give(await Testing.files()) } } else { filing = true } }
+                    Button("Send files", systemImage: "doc") { if Testing.still { Task { let u = await Testing.files(); try? await Task.sleep(for: .milliseconds(1200)); give(u) } } else { filing = true } }
                     if UIImagePickerController.isSourceTypeAvailable(.camera) { Button("Take a photo to send", systemImage: "camera") { taking = true } }
                     if UIPasteboard.general.hasImages { Button("Paste the picture", systemImage: "doc.on.clipboard") { if let i = UIPasteboard.general.image, let u = Outgoing.png(i) { give([u]) } else { Store.shared.say("There’s no picture to paste") } } }
                     Divider()
@@ -283,15 +286,21 @@ struct Composer: View {
     }
 }
 
-/// A tap sends; held, it offers to send later.
-/// key: what it looks like, and whether it offers that. Only that makes it anew: a menu that's open would otherwise be replaced under your finger whenever anything else changed
-/// (a message arriving), and the tap lost. Both actions look at what's there when they're used.
+/// A tap sends; held, it asks when to send it instead. (It was a menu with that one choice. On iOS 27 a menu inside the message box can be seen but not tapped once the box is tall, as with files in it.)
+/// key: what it looks like, and whether it can be held. Only that makes it anew, so nothing else that changes can take it away from under your finger.
 struct SendButton<L: View>: View, Equatable {
     let key: String
     let later: (() -> Void)?, act: () -> Void
     nonisolated static func == (a: Self, b: Self) -> Bool { a.key == b.key }
     @ViewBuilder let label: () -> L
-    var body: some View { if let later { Menu { Button("Send later…", systemImage: "clock") { later() } } label: { label() } primaryAction: { act() } } else { Button(action: act, label: label) } }
+    @State private var down = false
+    var body: some View {
+        if let later {
+            label().contentShape(.circle).opacity(down ? 0.55 : 1)
+                .onTapGesture { act() }.onLongPressGesture(minimumDuration: 0.4) { Buzz.thud(); later() } onPressingChanged: { down = $0 }
+                .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton).accessibilityAction { act() }.accessibilityAction(named: "Send later") { later() }
+        } else { Button(action: act, label: label) }
+    }
 }
 
 /* ------------------------------------------------------------ holding a message */

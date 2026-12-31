@@ -188,7 +188,7 @@ struct LockScreen: View {
     /// Two to send, as if chosen in Files: a PDF, and a video that says where it was taken.
     static func files() async -> [URL] {
         #if DEBUG && targetEnvironment(simulator)
-        let d = FileManager.default.temporaryDirectory.appendingPathComponent("made-up", isDirectory: true); try? FileManager.default.removeItem(at: d); try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        let t0 = Date(), d = FileManager.default.temporaryDirectory.appendingPathComponent("made-up", isDirectory: true); try? FileManager.default.removeItem(at: d); try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
         let a = d.appendingPathComponent("Trip notes, März.pdf"), b = d.appendingPathComponent("clip.mov"); try? Data("%PDF-1.7 made up".utf8).write(to: a)
         guard let w = try? AVAssetWriter(outputURL: b, fileType: .mov) else { return [a] }
         let i = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 320, AVVideoHeightKey: 240]), p = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: i, sourcePixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
@@ -198,7 +198,7 @@ struct LockScreen: View {
             CVPixelBufferLockBaseAddress(x, []); memset(CVPixelBufferGetBaseAddress(x), Int32(60 + k * 8), CVPixelBufferGetDataSize(x)); CVPixelBufferUnlockBaseAddress(x, [])
             while !i.isReadyForMoreMediaData { try? await Task.sleep(for: .milliseconds(10)) }; p.append(x, withPresentationTime: CMTime(value: CMTimeValue(k), timescale: 10))
         }
-        i.markAsFinished(); await w.finishWriting(); note("place before: \(((try? Data(contentsOf: b)) ?? Data()).range(of: Data("-36.8485".utf8)) != nil)"); return [a, b]
+        i.markAsFinished(); await w.finishWriting(); note("made up in \(Int(Date().timeIntervalSince(t0) * 1000)) ms"); note("place before: \(((try? Data(contentsOf: b)) ?? Data()).range(of: Data("-36.8485".utf8)) != nil)"); return [a, b]
         #else
         return []
         #endif
