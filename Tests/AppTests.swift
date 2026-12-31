@@ -31,7 +31,7 @@ final class AppTests: XCTestCase {
         if let d = env["SHOTS"] { try? FileManager.default.createDirectory(atPath: d, withIntermediateDirectories: true); try? s.pngRepresentation.write(to: URL(fileURLWithPath: d + "/" + n + ".png")) }
     }
     @MainActor private func chat(_ n: String) -> XCUIElement { app.buttons["chat-\(n).md"].firstMatch }
-    @MainActor private func open(_ n: String) { let c = chat(n); if !c.waitForExistence(timeout: 12) || { Thread.sleep(forTimeInterval: 0.4); return !c.exists || c.frame.maxY > app.frame.height - 130 }() { app.swipeUp() }; XCTAssertTrue(c.waitForExistence(timeout: 8), "no \(n) in the list"); c.tap(); XCTAssertTrue(app.collectionViews["thread"].waitForExistence(timeout: 10)); XCTAssertTrue(app.otherElements["message"].firstMatch.waitForExistence(timeout: 10) || app.staticTexts["message"].firstMatch.exists, "no messages drawn") }
+    @MainActor private func open(_ n: String) { let c = chat(n); if !c.waitForExistence(timeout: 12) || { Thread.sleep(forTimeInterval: 0.4); return !c.exists || c.frame.maxY > app.frame.height - 130 }() { app.swipeUp() }; XCTAssertTrue(c.waitForExistence(timeout: 8), "no \(n) in the list"); c.tap(); XCTAssertTrue(app.collectionViews["thread"].waitForExistence(timeout: 10)); XCTAssertTrue(app.collectionViews["thread"].descendants(matching: .any)["message"].firstMatch.waitForExistence(timeout: 20), "no messages drawn") }
     @MainActor private func has(_ t: String, _ s: TimeInterval = 8) -> Bool { app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", t)).firstMatch.waitForExistence(timeout: s) }
     @MainActor private func message(_ t: String) -> XCUIElement { app.collectionViews["thread"].descendants(matching: .any).matching(NSPredicate(format: "identifier == 'message' AND label CONTAINS %@", t)).firstMatch }
     /// The last message on screen, whichever that is: tests before this one may have sent some.
@@ -263,7 +263,7 @@ final class AppTests: XCTestCase {
     /// On mobile data pictures come smaller, the rest waits for a tap, and a long conversation that has grown by a message doesn't come whole again.
     @MainActor func test43Mobile() async throws {
         try await post("/test/got", ["clear": true]); start(more: ["TEST_KEEP": "1", "TEST_NET": "mobile"]); open("Priya Raman"); await rest(3); shot("63-video"); app.navigationBars.buttons.element(boundBy: 0).tap(); await rest()
-        open("Maya Lindqvist"); await rest(3); shot("63-small"); try await post("/test/incoming", ["file": "Maya Lindqvist.md", "text": "a little more"]); XCTAssertTrue(has("a little more", 15))
+        open("Maya Lindqvist"); await rest(3); shot("63-small"); try await post("/test/incoming", ["file": "Maya Lindqvist.md", "text": "a little more"]); XCTAssertTrue(has("a little more", 15)); app.collectionViews["thread"].swipeDown(velocity: .slow); await rest(4)
         let l = try await JSONSerialization.jsonObject(with: post("/test/got", [:])) as? [[String: Any]] ?? []; func f(_ x: [String: Any]) -> String { x["f"] as? String ?? "" }
         XCTAssertFalse(l.contains { f($0).hasSuffix(".mp4") && $0["small"] as? String == "" }, "a video on mobile data"); XCTAssertTrue(l.contains { f($0).hasSuffix(".mp4") && $0["small"] as? String == "900" }, "no picture of the video"); XCTAssertFalse(l.contains { f($0).contains("harbour") && $0["small"] as? String == "" }, "a whole picture on mobile data"); XCTAssertTrue(l.contains { f($0).contains("harbour") && $0["small"] as? String == "1200" })
         XCTAssertEqual(l.last { f($0).hasSuffix("Maya Lindqvist.md") }?["have"] as? Int, 1, "the conversation came whole again")
@@ -727,7 +727,7 @@ final class AppTests: XCTestCase {
         func there() async throws -> Bool? { let p = try JSONSerialization.jsonObject(with: await URLSession.shared.data(from: URL(string: server + "/test/prefs")!).0) as? [String: Any]; return ((p?["mutes"] as? [String: Any])?["Tramping Crew.md"] as? [String: Any])?["on"] as? Bool }
         func until(_ s: Double = 12, _ t: () async throws -> Bool) async throws -> Bool { let end = Date().addingTimeInterval(s); while Date() < end { if try await t() { return true }; await rest(0.4) }; return false }
         try await post("/test/prefs", ["mutes": [String: Any](), "unread": [String: Any]()]); start(); let c = chat("Tramping Crew"); XCTAssertTrue(c.waitForExistence(timeout: 20)); await rest(); XCTAssertFalse(c.label.contains("Muted"), c.label)
-        for _ in 0..<4 where !app.buttons["Mute"].firstMatch.exists { c.swipeLeft(); _ = app.buttons["Mute"].firstMatch.waitForExistence(timeout: 3) }; await rest(0.6); shot("82-swipe"); app.buttons["Mute"].firstMatch.tap(); let a = try await until { try await there() == true }; XCTAssertTrue(a, "the computer wasn't told"); await rest(); XCTAssertTrue(c.label.contains("Muted"), c.label); shot("82-muted")
+        if c.frame.maxY > app.frame.height - 130 { app.swipeUp(velocity: .slow); await rest() }; for _ in 0..<4 where !app.buttons["Mute"].firstMatch.exists { c.swipeLeft(); _ = app.buttons["Mute"].firstMatch.waitForExistence(timeout: 3) }; await rest(0.6); shot("82-swipe"); app.buttons["Mute"].firstMatch.tap(); let a = try await until { try await there() == true }; XCTAssertTrue(a, "the computer wasn't told"); await rest(); XCTAssertTrue(c.label.contains("Muted"), c.label); shot("82-muted")
         try await post("/test/incoming", ["file": "Tramping Crew.md", "text": "who has the tent"]); let b = try await until { c.label.contains("who has the tent") }; XCTAssertTrue(b, c.label); await rest(); shot("82-quiet")
         try await post("/test/incoming", ["file": "Tramping Crew.md", "text": "Sam do you have it?"]); let d = try await until { c.label.contains("do you have it") }; XCTAssertTrue(d, c.label); await rest(); shot("82-for-you")
         c.press(forDuration: 1.1); let u = app.buttons["Unmute"].firstMatch; XCTAssertTrue(u.waitForExistence(timeout: 5)); shot("82-menu"); u.tap(); let e = try await until { try await there() == false }; XCTAssertTrue(e, "still muted on the computer"); await rest(); XCTAssertFalse(c.label.contains("Muted"), c.label)
@@ -750,11 +750,24 @@ final class AppTests: XCTestCase {
         try await post("/test/prefs", ["later": [String: Any]()]); try await post("/test/set", ["send": ["imessage": true, "discord": true, "pictures": true, "obpictures": true, "files": true]]); let n0 = try await ups().count
         start(); open("Dad"); await rest(2); await pick(); let xs = app.buttons.matching(NSPredicate(format: "label == 'Take this file out'")); XCTAssertEqual(xs.count, 2); shot("90-chosen")
         let box = app.textFields["box"].exists ? app.textFields["box"] : app.textViews["box"]; box.tap(); box.typeText("For the trip"); await rest(0.5); app.buttons["send"].tap(); await rest(0.8); shot("90-sending")
-        var n = 0; for _ in 0..<25 where n == 0 { await rest(1); n = try await sent("send", "For the trip") }; XCTAssertEqual(n, 1); await rest(4); shot("90-sent"); XCTAssertFalse(xs.firstMatch.exists); XCTAssertTrue(has("Trip notes", 6))
+        var n = 0; for _ in 0..<25 where n == 0 { await rest(1); n = try await sent("send", "For the trip") }; if n != 1 { shot("90-unsent") }; XCTAssertEqual(n, 1); await rest(4); shot("90-sent"); XCTAssertFalse(xs.firstMatch.exists); XCTAssertTrue(has("Trip notes", 6))
         let up = Array(try await ups().dropFirst(n0)); XCTAssertEqual(up.map { $0["name"] as? String }, ["Trip notes, März.pdf", "clip.mov"]); XCTAssertEqual(up.first?["size"] as? Int, 16); XCTAssertGreaterThan(up.last?["size"] as? Int ?? 0, 1000); XCTAssertEqual(up.last?["tells"] as? [String], [], "where it was taken went along")
         let notes = String(decoding: try await URLSession.shared.data(from: URL(string: server + "/test/notes")!).0, as: UTF8.self); XCTAssertTrue(notes.contains("place before: true"), "the made-up video never said where")
         await pick(); app.buttons["send"].press(forDuration: 0.8); let hour = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'In an hour'")).firstMatch; if !hour.waitForExistence(timeout: 15) { shot("90-later") }; await rest(1); hour.tap()
         let t = app.descendants(matching: .any)["timed"].firstMatch; XCTAssertTrue(t.waitForExistence(timeout: 25)); await rest(1.5); shot("90-waiting"); XCTAssertTrue(t.label.contains("2 files"), t.label); t.tap(); await rest(); app.buttons["Edit"].firstMatch.tap(); XCTAssertTrue(xs.firstMatch.waitForExistence(timeout: 20)); await rest(1.5); shot("90-back"); XCTAssertEqual(xs.count, 2)
+    }
+    /// Holding Send never sends, however busy the phone is; a tap always does.
+    @MainActor func test94Hold() async throws {
+        func went(_ w: String) async throws -> Int { var n = 0; for _ in 0..<30 where n == 0 { await rest(1); n = try await sent("send", w) }; return n }
+        let hour = { @MainActor in self.app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'In an hour'")).firstMatch }, words = "not yet \(Int(Date().timeIntervalSince1970) % 100000)"
+        try await post("/test/prefs", ["later": [String: Any]()]); start(more: ["TEST_BUSY": "1"]); open("Dad"); await rest(1); let box = app.textFields["box"].exists ? app.textFields["box"] : app.textViews["box"]; box.tap(); box.typeText(words); await rest(6)
+        var opened = 0
+        for k in 0..<6 {
+            app.buttons["send"].press(forDuration: 0.6 + Double(k % 3) * 0.15); if hour().waitForExistence(timeout: 8) { opened += 1 }; for _ in 0..<4 where hour().exists { app.swipeDown(velocity: .fast); await rest(2.5) }
+            let n = try await sent("send", words); XCTAssertEqual(n, 0, "holding it sent it")
+        }
+        XCTAssertGreaterThanOrEqual(opened, 5); await rest(2); shot("94-hold"); app.buttons["send"].tap(); let n = try await went(words); XCTAssertEqual(n, 1, "a tap didn’t send it")
+        for k in 1...3 { let w = "\(words) \(k)"; box.tap(); box.typeText(w); app.buttons["send"].tap(); let n = try await went(w); XCTAssertEqual(n, 1, "tap \(k) didn’t send it") }
     }
     /// A picture in a draft from the computer (1.13): shown, kept when its words are changed, and sent with them.
     @MainActor func test93DraftPics() async throws {

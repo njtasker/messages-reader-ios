@@ -296,10 +296,34 @@ struct SendButton<L: View>: View, Equatable {
     @State private var down = false
     var body: some View {
         if let later {
-            label().contentShape(.circle).opacity(down ? 0.55 : 1)
-                .onTapGesture { act() }.onLongPressGesture(minimumDuration: 0.4) { Buzz.thud(); later() } onPressingChanged: { down = $0 }
+            label().opacity(down ? 0.55 : 1).overlay { TapOrHold(tap: act, hold: { Buzz.thud(); later() }, down: { down = $0 }) }
                 .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton).accessibilityAction { act() }.accessibilityAction(named: "Send later") { later() }
         } else { Button(action: act, label: label) }
+    }
+}
+/// A tap or a hold, told apart by how long the finger was really there: the touches' own times. SwiftUI's two gestures go by when they're dealt with, so a hold while the phone was
+/// busy could count as a tap, and send what was to wait.
+struct TapOrHold: UIViewRepresentable {
+    let tap: () -> Void, hold: () -> Void, down: (Bool) -> Void
+    func makeUIView(context: Context) -> Touch { let t = Touch(); t.isAccessibilityElement = false; put(t); return t }
+    func updateUIView(_ t: Touch, context: Context) { put(t) }
+    private func put(_ t: Touch) { t.tap = tap; t.hold = hold; t.down = down }
+    final class Touch: UIControl {
+        static let long = 0.4
+        var tap = {}, hold = {}, down: (Bool) -> Void = { _ in }
+        private var since: TimeInterval?, wait: Task<Void, Never>?
+        private func over() { wait?.cancel(); wait = nil; if since != nil { since = nil; down(false) } }
+        override func beginTracking(_ t: UITouch, with e: UIEvent?) -> Bool {
+            since = t.timestamp; down(true)
+            wait = Task { [weak self] in try? await Task.sleep(for: .seconds(Self.long)); guard !Task.isCancelled, let self, self.since != nil else { return }; self.over(); self.hold() }
+            return true
+        }
+        override func continueTracking(_ t: UITouch, with e: UIEvent?) -> Bool { if bounds.insetBy(dx: -30, dy: -30).contains(t.location(in: self)) { return true }; over(); return false }
+        override func endTracking(_ t: UITouch?, with e: UIEvent?) {
+            guard let s = since, let t else { over(); return }      // (nil: it has been a hold already, or the finger slid away)
+            let long = t.timestamp - s >= Self.long; over(); if long { hold() } else { tap() }
+        }
+        override func cancelTracking(with e: UIEvent?) { over() }
     }
 }
 

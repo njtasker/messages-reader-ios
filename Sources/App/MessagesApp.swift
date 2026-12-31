@@ -211,6 +211,8 @@ struct LockScreen: View {
     }
     static func prepare() {
         #if DEBUG
+        // (a phone that's busy: held up for most of every second, once a test has written something)
+        if ProcessInfo.processInfo.environment["TEST_BUSY"] != nil { Thread.detachNewThread { var on = false; while !on { Thread.sleep(forTimeInterval: 1); on = DispatchQueue.main.sync { Outbox.shared.typed.values.contains { !$0.t.isEmpty } } }; Thread.sleep(forTimeInterval: 4); while true { DispatchQueue.main.async { Thread.sleep(forTimeInterval: 0.9) }; Thread.sleep(forTimeInterval: 1.2) } } }
         let e = ProcessInfo.processInfo.environment
         if let t = e["TEST_TROUBLE"] { Trouble.shared.note(t); Task { try? await Task.sleep(for: .seconds(5)); note("trouble " + ((try? String(contentsOf: Trouble.shared.file, encoding: .utf8)) ?? "none").replacingOccurrences(of: "\n", with: " / ")) } } else { Trouble.shared.clear() }
         guard e["TEST_RESET"] == "1" else { return }
