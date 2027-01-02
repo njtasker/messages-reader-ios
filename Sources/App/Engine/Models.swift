@@ -18,7 +18,7 @@ struct PlatCount: Codable, Hashable { var p = Plat(), n = "" }
 struct Row: Codable, Hashable, Identifiable {
     var k = "m", id = "", i: Int? = nil
     var me: Int? = nil, s: String? = nil, fst: Int? = nil, lst: Int? = nil, a: Avatar? = nil, hue: Int? = nil, p: Plat? = nil, aw: Int? = nil, tm: String? = nil, day: String? = nil
-    var b: [Block]? = nil, j: Int? = nil, none: String? = nil, at: [Att]? = nil, re: Quote? = nil, rx: [Reaction]? = nil, sub: String? = nil, bad: Int? = nil, gone: Int? = nil, sch: Int? = nil, cm: [SideNote]? = nil, ln: [LinkRef]? = nil, lo: Int? = nil /* the message is only a link */, ru: Int? = nil /* a line above it; 2: and a long gap; -1: straight under a heading */
+    var b: [Block]? = nil, j: Int? = nil, none: String? = nil, at: [Att]? = nil, re: Quote? = nil, rx: [Reaction]? = nil, sub: String? = nil, bad: Int? = nil, gone: Int? = nil, sch: Int? = nil, cm: [SideNote]? = nil, str: Int? = nil, ln: [LinkRef]? = nil, lo: Int? = nil /* the message is only a link */, ru: Int? = nil /* a line above it; 2: and a long gap; -1: straight under a heading */
     var t: String? = nil, sum: String? = nil, miss: Int? = nil, vid: Int? = nil, n: String? = nil, ps: [PlatCount]? = nil
     var out: String? = nil, st: String? = nil
     var mine: Bool { me == 1 }
@@ -48,6 +48,8 @@ struct Said: Codable, Hashable { var t = "", by = "" }
 struct Info: Codable, Hashable, Identifiable {
     var i = 0, key = "", who = "", me = 0, when = "", plat = "", status = "", ai = 0, text = "", words = "", to = Point(), way = ""
     var react = "", quick: [Emo] = [], mine: [String] = [], held: [String] = [], hasDraft = 0, reply = 0, comment = 0, rx: [Reaction] = [], links: [String] = [], ds: [Said] = [], was: [Said] = [], cm: [SideNote] = [], fix: [Fix] = []
+    /// 1 starred, 0 not, -1 can't be.
+    var star = -1
     /// am: what can still be done with it where it was sent, as it's yours; typed: its words as you'd type them.
     var am: Amend? = nil, typed = ""
     var id: String { key }
@@ -99,7 +101,7 @@ struct Everyone: Codable, Hashable { var me = 0, them = 0, months: [MonthCount] 
 struct Idea: Codable, Hashable, Identifiable { var id = 0, raw = "", t = "", by = "", at = "" }
 struct Bring: Codable, Hashable { var up = "", ideas: [Idea] = [], asked: [Asked] = [], calls: [NoteEntry] = [], notes: [NoteEntry] = [] }
 struct Asked: Codable, Hashable { var i = 0, key = "", who = "", t = "", d = "" }
-struct Browse: Codable, Hashable { var drafts: Int? = nil, pics = 0, past = 0, said = 0 }
+struct Browse: Codable, Hashable { var drafts: Int? = nil, pics = 0, past = 0, said = 0, stars = 0 }
 struct FileItem: Codable, Hashable { var i = 0, a = Att(), who = "", t = "" }
 struct LinkItem: Codable, Hashable { var u = "", i = 0, h = "", r = "", who = "", t = "" }
 struct MonthCount: Codable, Hashable { var m = "", me = 0, them = 0 }

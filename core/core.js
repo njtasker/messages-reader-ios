@@ -285,6 +285,8 @@ const Core = (function () {
     return l.slice(0, 3).map(card).filter(Boolean);
   }
   const by = (s) => (/claude/i.test(s || '') ? 'Claude' : 'You');
+  /** Starred to find it again: the tag in the conversation's file, as the computer writes it (stars.js there). */
+  const starred = (m) => (m.tags || []).includes('starred');
   const notesOf = (m) => (m.note ? [{ by: 'Note', t: m.note, at: '' }] : []).concat((m.comments || []).map((x) => ({ by: by(x.by), t: x.text, at: x.at || '', raw: /^claude/i.test(x.by || '') ? '' : x.by || '' })));
   const quote = (c, m) => (D.plain(c, m) || (m.attachments[0] ? m.attachments[0].kind : '')).replace(/\s+/g, ' ').slice(0, 120);
   const jumboRe = /^(?:\p{RI}\p{RI}|\p{Extended_Pictographic}|\p{EMod}|\ufe0f|\u200d)+$/u;
@@ -321,7 +323,7 @@ const Core = (function () {
     if (tw) sub.push('Sent by ' + tw.join(' and ')); else if (away && last && !D.tx) sub.push(p);
     if (m === c._status) sub.push(m.status.replace(/\b([01]?\d|2[0-3]):([0-5]\d)\b/g, (t) => D.time(t.padStart(5, '0'))));
     if (sub.length) o.sub = sub.join(' · ');
-    if (m.failed) o.bad = 1; if (m.deleted || m.unsent) o.gone = 1; if (m.scheduled) o.sch = 1;
+    if (m.failed) o.bad = 1; if (m.deleted || m.unsent) o.gone = 1; if (m.scheduled) o.sch = 1; if (starred(m)) o.str = 1;
     const n = notesOf(m); if (n.length) o.cm = n;
     return o;
   }
@@ -408,7 +410,7 @@ const Core = (function () {
     const c = named(f), m = c && c.messages[i]; if (!m) return null;
     const w = canReact(c, m), mine = m.reactions.filter((r) => r.by === 'Me').map((r) => r.emoji), inDraft = held(c).filter((x) => x.m === m).map((x) => x.emoji), any = !!way(c);
     return { i, key: m.key, who: D.who(c, m.sender), me: m.sender === 'Me' ? 1 : 0, when: [m.date ? D.day(m.date) : '', D.time(m.time, m.approx)].filter(Boolean).join(', '), plat: D.platOf(c, m), status: String(m.status || '').replace(/\b(\d\d:\d\d)$/, (t) => D.time(t)), ai: m.ai ? 1 : 0, text: D.plain(c, m), words: quote(c, m), to: point(c, m), way: wayOf(c, m) || '',
-      react: w || '', quick: w ? [...new Set(QUICK[w].concat(mine, inDraft))].map((e) => reactionOf(e, c, D.platOf(c, m))) : [], mine, held: inDraft, hasDraft: draftOf(c) ? 1 : 0, reply: m.sender !== 'System' && !m.unsent && !m.scheduled && any ? 1 : 0, comment: m.date ? 1 : 0,
+      react: w || '', quick: w ? [...new Set(QUICK[w].concat(mine, inDraft))].map((e) => reactionOf(e, c, D.platOf(c, m))) : [], mine, held: inDraft, hasDraft: draftOf(c) ? 1 : 0, reply: m.sender !== 'System' && !m.unsent && !m.scheduled && any ? 1 : 0, comment: m.date ? 1 : 0, star: m.sender === 'System' || m.scheduled ? -1 : starred(m) ? 1 : 0,
       rx: reactions(c, m), links: [...new Set((String(m.text || '').match(/https?:\/\/[^\s<>"]+/g) || []).map((u) => u.replace(/[)\].,!?;:'*_|]+$/, '')))],
       ds: m.attachments.filter((a) => a.description && a.description.text).map((a) => ({ t: a.description.text, by: /claude/i.test(a.description.source) ? 'Described by Claude' : a.description.edited ? 'Your description' : 'Described by AI on your PC' })), was: (m.history || []).slice().reverse().map((v) => ({ t: v.text, by: v.when || '' })), cm: notesOf(m), fix: fixes(m), amend: w === 'discord' && m.sender === 'Me' ? 1 : 0, am: canAmend(m, w), typed: String(m.text || '').replace(EMO, ':$1:') };
   }
@@ -571,7 +573,7 @@ const Core = (function () {
     return { people: people.slice(0, 12).map(row), hits: hits.slice(0, 100).map((x) => hit(x, true)), more: hits.length > 100 ? 1 : 0, notes: bare(q).length > 1 ? inNotes(w, cs) : [] };
   }
   /* The PC's filters: who sent it and what's in it, with words or without. */
-  const FIND_KINDS = [['pictures', 'Pictures'], ['videos', 'Videos'], ['voice', 'Voice messages'], ['links', 'Links'], ['files', 'Files'], ['calls', 'Calls'], ['reacted', 'With a reaction'], ['replies', 'Replies'], ['comments', 'With a comment'], ['edited', 'Edited'], ['deleted', 'Deleted']];
+  const FIND_KINDS = [['pictures', 'Pictures'], ['videos', 'Videos'], ['voice', 'Voice messages'], ['links', 'Links'], ['files', 'Files'], ['calls', 'Calls'], ['reacted', 'With a reaction'], ['replies', 'Replies'], ['comments', 'With a comment'], ['starred', 'Starred'], ['edited', 'Edited'], ['deleted', 'Deleted']];
   /** By which app, as on the PC (findApps in actions.js): 'app:Discord'. */
   const appOf = (c, m) => { const p = D.platOf(c, m) || F.defaultService(c.meta); return /^(SMS|MMS|RCS)$/i.test(p) ? 'Text message' : p; };
   function appKinds(c) {
@@ -588,7 +590,7 @@ const Core = (function () {
     const at = (x) => m.attachments.some((a) => D.kindOf(a) === x);
     switch (k) {
       case 'pictures': return at('image'); case 'videos': return at('video'); case 'voice': return at('audio') && m.sender !== 'System'; case 'files': return at('file'); case 'links': return /https?:\/\//i.test(m.text || '');
-      case 'calls': return m.sender === 'System' && /^📞/.test(m.text || '') && !c._callSkip.has(m.uid); case 'reacted': return m.reactions.length > 0; case 'replies': return m.replyTo != null || !!m.replyRaw; case 'comments': return (m.comments || []).length > 0;
+      case 'calls': return m.sender === 'System' && /^📞/.test(m.text || '') && !c._callSkip.has(m.uid); case 'reacted': return m.reactions.length > 0; case 'replies': return m.replyTo != null || !!m.replyRaw; case 'comments': return (m.comments || []).length > 0; case 'starred': return starred(m);
       case 'edited': return !!m.edited || (m.history || []).length > 0; case 'deleted': return !!m.deleted || !!m.unsent; default: return true;
     }
   }
@@ -791,6 +793,12 @@ const Core = (function () {
   function comments() {
     return LookBack.comments(S.convs, { skip: copied }).map(({ c, i, x }) => { const m = c.messages[i]; return { f: c.file, i, n: D.nameOf(c), a: avatarOf(c), t: x.at ? D.day(x.at.slice(0, 10)) : '', who: x.by, b: x.text, h: '', z: ((m.sender === 'System' ? '' : D.who(c, m.sender) + ': ') + (D.plain(c, m) || 'Attachment')).replace(/\s+/g, ' ').slice(0, 160) }; });
   }
+  /** Every starred message, the newest first. */
+  function stars() {
+    const l = []; for (const c of S.convs) c.messages.forEach((m, i) => { if (starred(m) && !copied(c, m)) l.push({ c, m, i }); });
+    const at = (m) => (m.date || '') + ' ' + (m.time || ''); l.sort((a, b) => (at(a.m) < at(b.m) ? 1 : at(a.m) > at(b.m) ? -1 : b.i - a.i));
+    return l.map(({ c, m, i }) => ({ f: c.file, i, n: D.nameOf(c), a: avatarOf(c), t: m.date ? D.day(m.date) : '', who: D.who(c, m.sender), b: (D.plain(c, m) || (m.attachments[0] ? m.attachments[0].kind.replace(/^./, (x) => x.toUpperCase()) : 'Attachment')).replace(/\s+/g, ' ').slice(0, 400), h: '', z: '' }));
+  }
   /**
    * Things to bring up with somebody: what they've asked since you last wrote, what you've noted to remember lately, and what the last
    * calls were about. All of it is your own archive's words, nothing made up.
@@ -817,7 +825,7 @@ const Core = (function () {
     return S.convs.map((c) => ({ c, d: draftOf(c) })).filter((x) => x.d).map(({ c, d }) => ({ k: (d.v.date || '') + (d.v.time || ''), h: { f: c.file, i: -1, n: D.nameOf(c), a: avatarOf(c), t: d.v.date ? D.day(d.v.date) : '', who: d.v.author || '', b: d.v.messages.map((t) => (isMd(d.d) ? Markup.toPlain(inWords(t)) : draftText(d.d, inWords(t)))).join('\n').trim().slice(0, 400) || ((d.v.reacts || []).length ? 'Reactions: ' + d.v.reacts.map((r) => r.emoji).join(' ') : ''), h: '', z: '' } })).sort((a, b) => (a.k < b.k ? 1 : a.k > b.k ? -1 : 0)).map((x) => x.h);
   }
   /** How many of each there are. */
-  const browse = () => ({ drafts: draftList().length, pics: pics('').length, past: past().reduce((n, y) => n + y.l.length, 0), said: comments().length });
+  const browse = () => ({ drafts: draftList().length, pics: pics('').length, past: past().reduce((n, y) => n + y.l.length, 0), said: comments().length, stars: stars().length });
 
   /* ------------------------------------------------------------ for the widgets */
   function widget() {
@@ -832,7 +840,7 @@ const Core = (function () {
     const c = get(x.file), raw = String((left && left[0] ? left[0].text : x.text) || ''), t = c.meta.type === 'group' ? null : F.theirTime(c.meta, new Date(+x.at));
     return { id, f: x.file, app: x.app, l: WAYS[x.app].label, t: Markup.toPlain(x.md || x.app === 'discord' ? inWords(raw) : Markup.escape(raw)).replace(/\s+/g, ' ').trim(), raw, md: x.md ? 1 : 0, at: +x.at, hold: x.hold ? 1 : 0, st: String(x.state || ''), why: String(x.why || ''), th: t ? D.time(t.hm) : '', ref: String(x.ref || ''), reply: x.reply || null, draft: +x.draft || 0, gone: +x.gone || 0, of: steps ? steps.length : 0, n: left ? left.length : 1, steps, pics: Array.isArray(x.pics) ? x.pics.filter((p) => /^Later\/[\w-]+\/[\w-]+\.\w+$/.test(p)) : [], names: Array.isArray(x.names) ? x.names.map(String) : undefined };
   }).sort((a, b) => a.at - b.at);
-  const api = { apps, mute, unseen, told, untold, lookFor, timed, around, amended, loadMe, you, reminders, refOf, atRef, page, pageCount, loadTalk, dropTalk, talk, latest, thereIs, setPrefs, setLayout, look, load, drop, loadDraft, dropDraft, ready, setSend, setRead, setEmoji, list, draftList, seen, tidyRead, replyMenu, mark, hide, open, newAt, rows, shown, onDate, dayAt, days, info, custom, spell, spellDraft, emojis, oneEmoji, review, settle, pending, search, find, filters, copy, details, pics, links, files, media, activity, draft, excerpt, escapeMd, ref, widget, people, past, comments, bring, everyone, browse, whereIs };
+  const api = { stars, apps, mute, unseen, told, untold, lookFor, timed, around, amended, loadMe, you, reminders, refOf, atRef, page, pageCount, loadTalk, dropTalk, talk, latest, thereIs, setPrefs, setLayout, look, load, drop, loadDraft, dropDraft, ready, setSend, setRead, setEmoji, list, draftList, seen, tidyRead, replyMenu, mark, hide, open, newAt, rows, shown, onDate, dayAt, days, info, custom, spell, spellDraft, emojis, oneEmoji, review, settle, pending, search, find, filters, copy, details, pics, links, files, media, activity, draft, excerpt, escapeMd, ref, widget, people, past, comments, bring, everyone, browse, whereIs };
   /** The one way in for Swift: a name and its arguments as JSON. → JSON */
   function call(name, args) { const r = api[name].apply(null, args ? JSON.parse(args) : []); return r === undefined ? 'null' : JSON.stringify(r); }
   return Object.assign({ call, blocksOf }, api);

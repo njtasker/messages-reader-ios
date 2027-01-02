@@ -105,7 +105,7 @@ struct SearchChips: View {
     @Binding var kind: String
     @State private var apps: [(String, String)] = []      // 1.11: and by which app
     private static let whose = [("", "Anyone"), ("me", "From you"), ("them", "From others")]
-    private static let kinds = [("", "Anything"), ("pictures", "Pictures"), ("videos", "Videos"), ("voice", "Voice messages"), ("links", "Links"), ("files", "Files"), ("calls", "Calls"), ("reacted", "With a reaction"), ("replies", "Replies"), ("comments", "With a comment"), ("edited", "Edited"), ("deleted", "Deleted")]
+    private static let kinds = [("", "Anything"), ("pictures", "Pictures"), ("videos", "Videos"), ("voice", "Voice messages"), ("links", "Links"), ("files", "Files"), ("calls", "Calls"), ("reacted", "With a reaction"), ("replies", "Replies"), ("comments", "With a comment"), ("starred", "Starred"), ("edited", "Edited"), ("deleted", "Deleted")]
     var body: some View {
         HStack(spacing: 8) { chip($who, Self.whose, "from"); chip($kind, Self.kinds, "kind", apps); if !who.isEmpty || !kind.isEmpty { Button("Clear") { who = ""; kind = "" }.font(.subheadline).foregroundStyle(Theme.accent).padding(.leading, 4) }; Spacer(minLength: 0) }.buttonStyle(.plain)
             .task { let l: [MenuItem] = await Core.shared.ask("apps") ?? []; apps = l.map { ($0.id, $0.t) } }

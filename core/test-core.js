@@ -6,7 +6,7 @@ for (const f of ['shim.js', 'lib/format.js', 'lib/richtext.js', 'lib/markup.js',
 vm.runInContext('this.Core = Core', ctx);
 const call = (n, ...a) => JSON.parse(ctx.Core.call(n, JSON.stringify(a)));
 let root = process.argv[2]; const real = !!root;
-if (!root) { root = fs.mkdtempSync(path.join(os.tmpdir(), 'core-')); require('../mock/data.js').make(root); }
+if (!root) { root = fs.mkdtempSync(path.join(os.tmpdir(), 'core-')); require('../mock/data.js').make(root, { stars: 1 }); }
 const data = real ? root : path.join(root, 'data'), pf = real ? null : path.join(root, 'prefs.json');
 let bad = 0, n = 0; const ok = (what, x) => { n++; if (!x) { bad++; console.log('  FAILED  ' + what); } };
 ctx.Core.setPrefs(pf ? fs.readFileSync(pf, 'utf8') : '{}');
@@ -42,6 +42,9 @@ if (!real) {
   { const p = call('past'), a = call('pics', ''), s = call('comments'), b = call('browse'), l = call('list');
     ok('on this day', p.length === 2 && p[0].y === 'A year ago' && p[1].y === '3 years ago' && p[0].l[0].f === 'Lena Fischer.md' && p[0].l[0].t === '3 messages' && p[0].p.length === 1 && p[0].p[0].c === 'Lena Fischer.md' && /museum/.test(p[0].l[0].b + p[0].l[0].z));
     ok('every picture', a.length === 12 && a.every((x) => x.c && x.f) && new Set(a.map((x) => x.c)).size > 3 && a.some((x) => /^You to /.test(x.who)) && a.some((x) => / in Tramping Crew$/.test(x.who)), a.length);
+    { const l = call('stars'), o = call('open', 'Maya Lindqvist.md'), r = call('rows', 'Maya Lindqvist.md', 0, o.count, -1).filter((x) => x.str === 1), i = l[0] && call('info', l[0].f, l[0].i), t = call('info', l[2].f, l[2].i - 1);
+      ok('every star', l.length === 3 && b.stars === 3 && /^Thank you for listening/.test(l[0].b) && l[0].who === 'Maya' && l.some((x) => x.who === 'You' && x.f === 'Theo Okafor.md') && r.length === 2 && i.star === 1 && t.star === 0);
+      ok('found by star', call('search', '', '', 'starred').hits.length > 0 && call('filters', 'Maya Lindqvist.md').kinds.some((k) => k.id === 'starred') && !call('filters', 'Dad.md').kinds.some((k) => k.id === 'starred')); }
     ok('every comment', s.length > 0 && s.every((x) => x.who && x.b && x.z) && b.said === s.length && b.pics === a.length && b.past === 2);
     { const e = call('everyone', 0), y = call('everyone', 30), n = e.people.reduce((k, p) => k + p.me + p.them, 0); ok('everyone', n === e.me + e.them && e.people[0].f === 'Maya Lindqvist.md' && y.me + y.them < n && y.months.every((m) => m.m.length === 10) && e.months.every((m) => m.m.length === 7) && e.facts.length >= 3); ok('everyone compared', y.quiet.every((p) => / in the 30 days before|fewer/.test(p.s)) && !e.quiet.length && e.slow.length > 0 && e.slow.every((p) => /[Yy]ou usually reply in/.test(p.s)) && e.people.every((p) => !/undefined|null/.test(p.s)), [y.quiet.map((p) => p.s), e.slow.map((p) => p.s)]); }
     { const i = call('info', 'Maya Lindqvist.md', 700); ok('finds a message again', call('whereIs', 'Maya Lindqvist.md', i.key) === 700 && call('whereIs', 'Maya Lindqvist.md', 'nothing') === -1); }

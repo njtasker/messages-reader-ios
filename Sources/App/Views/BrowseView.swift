@@ -3,13 +3,14 @@ import Charts
 
 /// What there is to look through over every conversation.
 enum Browsing: String, Identifiable {
-    case drafts, pics, past, said, everyone
+    case drafts, pics, past, stars, said, everyone
     var id: String { rawValue }
     @MainActor @ViewBuilder var view: some View {
         switch self {
         case .pics: GalleryView(file: "", jump: { _ in }, open: { p in if let c = p.c { Store.shared.open(c, at: p.i) } })
         case .past: PastView()
-        case .drafts: SaidView(drafts: true)
+        case .drafts: SaidView(what: .drafts)
+        case .stars: SaidView(what: .stars)
         case .said: SaidView()
         case .everyone: EveryoneView()
         }
@@ -24,6 +25,7 @@ struct BrowseRows: View {
             row("Photos and videos", "photo.on.rectangle.angled", b?.pics, .pics).task { await Core.shared.all(); b = await Core.shared.ask("browse") }      // (on one row: on all of them it would run once for each)
             if (b?.drafts ?? 0) > 0 { row("Drafts", "square.and.pencil", b?.drafts, .drafts) }
             row("On this day", "calendar", b?.past, .past)
+            row("Starred", "star", b?.stars, .stars)
             row("Comments", "text.bubble", b?.said, .said)
             row("Activity with everyone", "chart.bar.xaxis", nil, .everyone)
         }
@@ -58,9 +60,13 @@ struct PastView: View {
     }
 }
 
-/// Every comment on a message, yours and Claude's. Or everyone there's a draft for.
+/// Every comment on a message, yours and Claude's. Or every starred message, or everyone there's a draft for.
 struct SaidView: View {
-    var drafts = false
+    enum What { case comments, drafts, stars }
+    var what = What.comments
+    private var drafts: Bool { what == .drafts }
+    private var ask: String { what == .drafts ? "draftList" : what == .stars ? "stars" : "comments" }
+    private var title: String { what == .drafts ? "Drafts" : what == .stars ? "Starred" : "Comments" }
     @State private var l: [Hit]? = nil
     @State private var q = ""
     private var shown: [Hit] { q.blank ? l ?? [] : (l ?? []).filter { ($0.b + " " + $0.z + " " + $0.n).localizedStandardContains(q) } }
@@ -79,9 +85,9 @@ struct SaidView: View {
                 }.buttonStyle(.plain)
             }
         }
-        .overlay { if let l, l.isEmpty { if drafts { ContentUnavailableView("No drafts", systemImage: "square.and.pencil") } else { ContentUnavailableView("No comments yet", systemImage: "text.bubble", description: Text("Hold a message to comment on it. Comments are never sent.")) } } else if !q.blank, shown.isEmpty { ContentUnavailableView.search(text: q) } }
-        .searchable(text: $q, prompt: drafts ? "Search the drafts" : "Search the comments")
-        .navigationTitle(drafts ? "Drafts" : "Comments").navigationBarTitleDisplayMode(.inline).task { await Core.shared.all(); l = await Core.shared.ask(drafts ? "draftList" : "comments") ?? [] }
+        .overlay { if let l, l.isEmpty { if drafts { ContentUnavailableView("No drafts", systemImage: "square.and.pencil") } else if what == .stars { ContentUnavailableView("Nothing starred yet", systemImage: "star", description: Text("Hold a message and choose Star to find it again here. Only you see stars.")) } else { ContentUnavailableView("No comments yet", systemImage: "text.bubble", description: Text("Hold a message to comment on it. Comments are never sent.")) } } else if !q.blank, shown.isEmpty { ContentUnavailableView.search(text: q) } }
+        .searchable(text: $q, prompt: drafts ? "Search the drafts" : what == .stars ? "Search what’s starred" : "Search the comments")
+        .navigationTitle(title).navigationBarTitleDisplayMode(.inline).task { await Core.shared.all(); l = await Core.shared.ask(ask) ?? [] }
     }
 }
 

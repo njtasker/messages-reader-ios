@@ -29,7 +29,8 @@ const pad = (n) => String(n).padStart(2, '0');
 const iso = (d) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
 /** Somewhere it's about 3 (or 4) in the morning now, for "It's 3:12 am for them". */
 const night = (() => { const h = new Date().getUTCHours(); let o = (3 - h + 36) % 24 - 12; if (!o) o = 1; return 'Etc/GMT' + (o > 0 ? '-' + o : '+' + -o); })();
-function make(root) {
+/** o.stars: some messages are starred (the computer's own tests count them from none). */
+function make(root, o) {
   const D = (p) => path.join(root, 'data', p), put = (p, b) => { fs.mkdirSync(path.dirname(D(p)), { recursive: true }); fs.writeFileSync(D(p), b); };
   const media = path.join(__dirname, 'media');
   const now = Date.now(), H = 3600000;
@@ -38,7 +39,7 @@ function make(root) {
   const conv = (file, meta, msgs, notes) => {
     const c = F.emptyConversation(meta.type || 'contact', meta), ids = new Map(); if (notes) c.notes = notes;
     for (const x of msgs) {
-      const d = x.d || at(x.h), m = F.newMessage(Object.assign({ date: iso(d), time: pad(d.getHours()) + ':' + pad(d.getMinutes()), sender: x.s, text: x.t || '' }, x.o || {}));
+      const d = x.d || at(x.h), m = F.newMessage(Object.assign({ date: iso(d), time: pad(d.getHours()) + ':' + pad(d.getMinutes()), sender: x.s, text: x.t || '' }, x.o || {})); if (o && o.stars && x.star) m.tags = ['starred'];
       m._ms = d.getTime(); if (x.id) ids.set(x.id, m); if (x.re) m._re = x.re; c.messages.push(m);
     }
     c.messages.sort((a, b) => a._ms - b._ms);
@@ -68,18 +69,18 @@ function make(root) {
   const chat = ['How was your day?', 'pretty good! long though', 'Same here 😅', 'did you end up finishing that book?', 'Almost! two chapters left', 'no spoilers please', 'I would never', 'okay you definitely would', 'The coffee place on the corner reopened', 'WAIT really', 'yes and they kept the cinnamon buns', 'best news all week', 'I might go tomorrow morning', 'send photos of the buns', 'haha deal', 'Also my sister says hi', 'hi to your sister!!', 'It rained the whole way home and I had no umbrella', 'oh no 😭 are you dry now', 'Dry and under three blankets', 'good. stay there.', 'I keep thinking about what you said about slowing down', 'I meant it. You do a lot for everyone.', 'That means more than you know', 'Anyway! What are you cooking tonight?', 'soup. the lazy one.', 'The lazy one is the best one', 'obviously'];
   const old = []; for (let k = 0; k < 1400; k++) { const h = 24 * 9 + (1400 - k) * 5.2 + (k % 3) * 0.1; old.push({ s: k % 2 ? 'Me' : 'Maya', t: chat[k % chat.length], h, o: k % 37 === 5 ? { reactions: [{ emoji: '❤️', by: k % 2 ? 'Maya' : 'Me' }] } : {} }); }
   conv('Maya Lindqvist', { first_name: 'Maya', surname: 'Lindqvist', nickname: '', accounts: 'Discord: mayalind · 222222222222222222', birthday: '1999-03-21', photo: photo('Maya Lindqvist'), photos: photo('Maya Lindqvist'), default_service: 'Discord', views_on: 'iPhone', time_zone: 'Europe/Stockholm', online_only: true, reply_within: '24h', notes: 'Met through a book server. Lives in Gothenburg, works at a plant nursery.\nLoves: rain, cinnamon buns, terrible puns.' }, old.concat([
-    { h: 50, s: 'Maya', t: 'Okay **big** news', id: 'news' }, { h: 49.95, s: 'Maya', t: 'I got the job at the botanical garden!!! <:hooray:111111111111111111>' },
+    { h: 50, s: 'Maya', t: 'Okay **big** news', id: 'news', star: 1 }, { h: 49.95, s: 'Maya', t: 'I got the job at the botanical garden!!! <:hooray:111111111111111111>' },
     { h: 49.6, s: 'Me', t: 'MAYA!!! That’s amazing 🎉🎉', o: { reactions: [{ emoji: '❤️', by: 'Maya' }, { emoji: '<:hooray:111111111111111111>', by: 'Maya' }] } }, { h: 49.58, s: 'Me', t: 'You worked so hard for this. When do you start?', re: 'news' },
     { h: 49.2, s: 'Maya', t: 'Second week of January, so I get a proper break first. I’m going to do *absolutely nothing* and it will be glorious' },
     { h: 30.2, s: 'Maya', t: '', o: { attachments: [pic('Maya Lindqvist/harbour.png', 'The harbour at sunset', 'A harbour at sunset with low hills across the water. The sky goes from blue to orange.')] } }, { h: 30.19, s: 'Maya', t: 'Walked home the long way. Look at this!!' },
     { h: 29.5, s: 'Me', t: 'That’s unreal. I’m making it my wallpaper' },
     { h: 27, s: 'Maya', t: '', o: { attachments: [{ kind: 'voice memo', desc: '0:06', file: 'Attachments/Maya Lindqvist/voice.caf', transcript: { source: 'example', edited: false, text: 'okay so [laughs] I tried to say it with a straight face and {um} it did not work at all' } }] } },
     { h: 26.4, s: 'System', t: '📞 Maya started a call (23 min)', o: { summary: { source: 'Claude', edited: false, text: 'The new job, and her move to a bigger flat. Sam said he’d send the soup recipe.' } } },
-    { h: 21, s: 'Maya', t: 'Thank you for listening last night, by the way. I feel much better about the move now', id: 'thanks' },
+    { h: 21, s: 'Maya', t: 'Thank you for listening last night, by the way. I feel much better about the move now', id: 'thanks', star: 1 },
     { h: 20.9, s: 'Maya', t: 'Did you find that soup recipe? No rush at all! And tell me how your exam went, I’ve been thinking about it', o: { comments: [{ by: 'Claude', at: iso(at(18)) + ' 09:00', text: 'She’s asked about the exam twice now: worth answering that first.' }] } }
   ]), [{ name: 'My thoughts', desc: '', entries: [F.newNote({ date: iso(at(24 * 20)), title: 'Our calls', text: 'Calls with her always run long, in a good way. She asks real questions and remembers the answers.' })] }, { name: 'Things to remember', desc: '', entries: [F.newNote({ date: iso(at(49)), title: 'New job', text: 'Starts at the botanical garden in the second week of January.' }), F.newNote({ date: iso(at(26)), title: 'Soup recipe', text: 'I said I’d send it.' })] }]);
   conv('Theo Okafor', { first_name: 'Theo', surname: 'Okafor', accounts: 'Instagram: theo.makes · 333333', birthday: '1998-' + iso(at(-24)).slice(5), photo: photo('Theo Okafor'), photos: photo('Theo Okafor'), default_service: 'Instagram', online_only: true, reply_within: '2 days', notes: 'Makes stop-motion films.' }, [
-    { h: 80, s: 'Theo', t: 'finished the *whole* rabbit scene. 412 photos.' }, { h: 79, s: 'Me', t: 'four hundred and twelve??' }, { h: 78.9, s: 'Theo', t: 'and he blinks ONCE', o: { reactions: [{ emoji: '😂', by: 'Me' }] } }, { h: 7.2, s: 'Me', t: 'Showed my cousin the rabbit film. She made me play it four times' }, { h: 7.1, s: 'Me', t: 'You have a fan' }]);
+    { h: 80, s: 'Theo', t: 'finished the *whole* rabbit scene. 412 photos.' }, { h: 79, s: 'Me', t: 'four hundred and twelve??', star: 1 }, { h: 78.9, s: 'Theo', t: 'and he blinks ONCE', o: { reactions: [{ emoji: '😂', by: 'Me' }] } }, { h: 7.2, s: 'Me', t: 'Showed my cousin the rabbit film. She made me play it four times' }, { h: 7.1, s: 'Me', t: 'You have a fan' }]);
   conv('Jonas Weber', { time_zone: night, first_name: 'Jonas', surname: 'Weber', accounts: 'Discord: jonasw · 444444444444444444', photo: photo('Jonas Weber'), photos: photo('Jonas Weber'), default_service: 'Discord', online_only: true, reply_within: '12h' }, [
     { h: 31, s: 'Jonas', t: '# Patch notes\n- fixed the boat\n- the boat is now **too fast**\n- ||the boat is sentient||\n\n> please do not race the boat\nwill update tomorrow' }, { h: 30.5, s: 'Me', t: 'I raced the boat' }, { h: 30.45, s: 'Jonas', t: '', o: { attachments: [{ kind: 'sticker', desc: 'Wobble', file: 'Emoji/Discord/stickers/222222222222222222.json' }] } }, { h: 30.4, s: 'Jonas', t: '```js\nboat.speed = Math.min(boat.speed, 9000);\n```\nthis is what you’ve made me do' }, { h: 14.6, s: 'Jonas', t: '', o: { attachments: [{ kind: 'voice memo', desc: '0:04', file: 'Attachments/Jonas Weber/voice.ogg' }] } }, { h: 14.5, s: 'Jonas', t: 'Can you test the new build when you’re home? `v0.4.2`, link: https://example.com/boat-game' }]);
   conv('Priya Raman', { first_name: 'Priya', surname: 'Raman', phone: '+64 21 555 0142', email: 'priya@example.com', birthday: '1998-08-02', photo: photo('Priya Raman'), photos: photo('Priya Raman'), default_service: 'iMessage', views_on: 'iPhone' }, [

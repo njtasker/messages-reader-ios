@@ -353,14 +353,14 @@ struct MessageMenu: View {
     private func close(_ then: @escaping () -> Void = {}) { withAnimation(.easeOut(duration: 0.14)) { up = false }; m.held = nil; Task { try? await Task.sleep(for: .milliseconds(180)); then() } }
     var body: some View {
         GeometryReader { g in
-            let safe = g.safeAreaInsets, bar: CGFloat = x.react.isEmpty ? 0 : x.hasDraft == 1 ? 86 : 60, menu = CGFloat(items.count) * 46 + 10, room = g.size.height - bar - menu - 28
+            let safe = g.safeAreaInsets, bar: CGFloat = x.react.isEmpty ? 0 : x.hasDraft == 1 ? 86 : 60, each = max(36, min(46, (g.size.height - bar - 108) / CGFloat(max(1, items.count)))) /* (closer together on a small iPhone, so all of them fit) */, menu = CGFloat(items.count) * each + 10, room = g.size.height - bar - menu - 28
             let tall = held.frame.height, k = min(1, max(0.35, room / max(1, tall))), h = tall * k
             let top = min(max(held.frame.minY - safe.top, bar + 10), max(bar + 10, g.size.height - menu - h - 14))
             ZStack(alignment: .topLeading) {
                 Rectangle().fill(.ultraThinMaterial).overlay(Color.black.opacity(0.12)).ignoresSafeArea().opacity(up ? 1 : 0).contentShape(.rect).onTapGesture { close() }.accessibilityLabel("Close").accessibilityAddTraits(.isButton)
                 RowView(row: held.row, style: style, act: RowActions()).frame(width: held.frame.width).allowsHitTesting(false).scaleEffect(up ? k : 1, anchor: right ? .topTrailing : .topLeading).offset(x: held.frame.minX, y: up ? top : held.frame.minY - safe.top)
                 if !x.react.isEmpty { VStack(alignment: right ? .trailing : .leading, spacing: 4) { reactions; if x.hasDraft == 1 { Button(straight ? "Reacts straight away. Add to the draft instead" : "Goes in your draft. React now instead") { Buzz.tick(); straight.toggle() }.font(.caption.weight(.semibold)).padding(.horizontal, 12).frame(height: 24) } }.frame(width: g.size.width - 24, alignment: right ? .trailing : .leading).offset(x: 12, y: top - bar).scaleEffect(up ? 1 : 0.6, anchor: right ? .bottomTrailing : .bottomLeading).opacity(up ? 1 : 0) }
-                actions.frame(width: g.size.width - 28, alignment: right ? .trailing : .leading).offset(x: 14, y: top + h + 8).scaleEffect(up ? 1 : 0.7, anchor: right ? .topTrailing : .topLeading).opacity(up ? 1 : 0)
+                actions(each).frame(width: g.size.width - 28, alignment: right ? .trailing : .leading).offset(x: 14, y: top + h + 8).scaleEffect(up ? 1 : 0.7, anchor: right ? .topTrailing : .topLeading).opacity(up ? 1 : 0)
             }
         }
         .tint(Theme.accent)
@@ -387,6 +387,7 @@ struct MessageMenu: View {
         if let u = x.links.first { l.append(Item(t: "Copy link", icon: "link") { UIPasteboard.general.string = u; Store.shared.say("Copied") }) }
         if Foreign.is(x.text) { l.append(Item(t: "Translate", icon: "translate") { m.foreign = x.text }) }
         if x.comment == 1 { l.append(Item(t: "Comment", icon: "text.bubble") { m.sheet = .comment(x) }) }
+        if x.star >= 0, held.row.k == "m", Store.shared.sync.stars { l.append(Item(t: x.star == 1 ? "Take off the star" : "Star", icon: x.star == 1 ? "star.slash" : "star") { Task { await m.star(x) } }) }
         if !x.fix.isEmpty, Store.shared.sync.fixes { l.append(Item(t: x.fix.count == 1 ? x.fix[0].act : "Correct what’s written", icon: "pencil.line") { m.sheet = .fix(x) }) }
         if let a = x.am, a.ok {
             if a.edit == 1, !x.typed.blank { l.append(Item(t: "Change it", icon: "pencil") { m.sheet = .amend(x, x.typed) }) }
@@ -399,8 +400,8 @@ struct MessageMenu: View {
         l.append(Item(t: "Info", icon: "info.circle") { m.sheet = .info(x) })
         return l
     }
-    private var actions: some View {
-        VStack(spacing: 0) { ForEach(items) { i in Button { close(i.act) } label: { HStack(spacing: 13) { Image(systemName: i.icon).frame(width: 24); Text(i.t); Spacer(minLength: 0) }.font(.body).foregroundStyle(Theme.text).padding(.horizontal, 16).frame(height: 46).contentShape(.rect) }.buttonStyle(.plain) } }
+    private func actions(_ each: CGFloat) -> some View {
+        VStack(spacing: 0) { ForEach(items) { i in Button { close(i.act) } label: { HStack(spacing: 13) { Image(systemName: i.icon).frame(width: 24); Text(i.t); Spacer(minLength: 0) }.font(.body).foregroundStyle(Theme.text).padding(.horizontal, 16).frame(height: each).contentShape(.rect) }.buttonStyle(.plain) } }
             .padding(.vertical, 5).frame(width: 220).glassEffect(.regular, in: .rect(cornerRadius: 26, style: .continuous))
     }
 }

@@ -159,7 +159,12 @@ struct MessageView: View {
     }
     @ViewBuilder private var under: some View {
         if row.bad == 1 { Label("Not delivered", systemImage: "exclamationmark.circle.fill").font(.caption.weight(.semibold)).foregroundStyle(Theme.red) }
-        if let s = row.sub { Text(s).font(.system(size: max(12, size * 0.72))).foregroundStyle(Theme.dim) }
+        if row.str == 1 || row.sub != nil {
+            HStack(spacing: 5) {
+                if row.str == 1 { Image(systemName: "star.fill").font(.system(size: max(11, size * 0.6))).foregroundStyle(Color(light: "#e09b00", dark: "#ffc53d")).accessibilityLabel("Starred") }
+                if let s = row.sub { Text(s).font(.system(size: max(12, size * 0.72))).foregroundStyle(Theme.dim) }
+            }
+        }
         if row.k == "o", let id = row.out { OutState(id: id, state: row.st ?? "", why: row.t ?? "", right: right, act: act) }
         Notes(l: row.cm ?? [], size: size)
     }

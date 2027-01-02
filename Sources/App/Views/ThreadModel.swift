@@ -328,6 +328,12 @@ import SwiftUI
         let r = await Asking.sure("amend", file, o.merging(["app": .str(a.app), "to": .of(x.to)]) { $1 })
         if r.state == "sent" { Buzz.good(); store.say(done) } else { Buzz.bad(); store.say((r.state == "unsure" ? "It may have been \(what): look in \(a.name). " : "Not \(what). ") + r.why); if r.state != "unsure" { failed() } }
     }
+    /// On or off, drawn at once; the computer writes it in the conversation's file, and its copy follows.
+    func star(_ x: Info) async {
+        let on = x.star != 1
+        if let k = base.firstIndex(where: { $0.i == x.i && $0.k == "m" && $0.id == x.key }) { base[k].str = on ? 1 : nil; await draw() }
+        if await !Saver.go("comment", file, ["to": .of(x.to), "star": .bool(on), "text": .str("star")], done: on ? "Starred" : "Star taken off") { await refresh() }
+    }
     func react(_ x: Info, _ e: Emo, straight: Bool = false) async {
         guard !x.react.isEmpty else { return }
         let have = x.mine.contains(e.id)
