@@ -116,7 +116,7 @@ struct CommentView: View {
                 Text("\(Text(i.who).fontWeight(.semibold).foregroundStyle(Theme.text)) \(i.words)").font(.subheadline).foregroundStyle(Theme.dim).lineLimit(3)
                 ForEach(there, id: \.self) { c in
                     HStack(alignment: .top, spacing: 8) {
-                        VStack(alignment: .leading, spacing: 3) { Text(c.by).font(.caption.weight(.semibold)).foregroundStyle(Theme.accent); Text(c.t).font(.subheadline) }.frame(maxWidth: .infinity, alignment: .leading)
+                        VStack(alignment: .leading, spacing: 3) { Text(c.by).font(.caption.weight(.semibold)).foregroundStyle(Theme.accent); if let a = c.ab, !a.isEmpty { AboutWords(t: a) }; Text(c.t).font(.subheadline) }.frame(maxWidth: .infinity, alignment: .leading)
                         if mine(c) { Menu { Button("Change", systemImage: "pencil") { was = c; text = c.t; on = true }; Button("Delete", systemImage: "trash", role: .destructive) { gone = c } } label: { Image(systemName: "ellipsis").foregroundStyle(Theme.dim).frame(width: 36, height: 30).contentShape(.rect) }.accessibilityLabel("Change or delete this comment").accessibilityIdentifier("comment-more") }
                     }.padding(12).background(Theme.card.opacity(was == c ? 1 : 0.6), in: .rect(cornerRadius: 14))
                 }

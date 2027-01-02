@@ -11,7 +11,7 @@ struct LinkRef: Codable, Hashable { var u = "", h = "", p = "", c = 0 }
 struct Att: Codable, Hashable { var k = "", f = "", d = "", len: String? = nil, tr: String? = nil, ds: String? = nil, url: String? = nil, mk: [String]? = nil /* found in what's said */ }
 struct Quote: Codable, Hashable { var i = -1, s = "", t: [Run] = [], f = "" }
 struct Reaction: Codable, Hashable, Identifiable { var e = "", id = "", img = "", n = 1, me = 0, w: [String] = [], pend: Int? = nil }
-struct SideNote: Codable, Hashable { var by = "", t = "", at = "", raw: String? = nil /* your name there, on one of your own comments */ }
+struct SideNote: Codable, Hashable { var by = "", t = "", at = "", raw: String? = nil /* your name there, on one of your own comments */, ab: String? = nil /* the words or messages it's about */ }
 struct PlatCount: Codable, Hashable { var p = Plat(), n = "" }
 
 /// One thing in a conversation. k: m message, d day, t time, p platform, s event, c call, n new, i the top, o on its way

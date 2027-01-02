@@ -43,7 +43,7 @@
   const VERSION_RE = /^##\s+Version\s+(\d+)\s*(?:·\s*(\d{4}-\d\d-\d\d)(?:\s+(\d{1,2}:\d\d))?)?\s*(?:·\s*(.*?))?\s*$/i;
   const LEGEND = '*Drafts of the owner’s next message(s), newest version last. Each version: `## Version N · YYYY-MM-DD HH:MM · Claude` (or `You`), an optional line in italics saying what changed, then the messages: each message is a block of "> " lines, and a blank line separates messages. A message that replies to one in the conversation has a `Reply to: YYYY-MM-DD HH:MM · Sender · "its first words"` line just before it. A reaction to one of theirs is a line before the messages: `React: ❤️ · YYYY-MM-DD HH:MM · Sender · "its first words"` (made first when it’s sent; a version can be only reactions). Earlier versions are never changed: add a new version instead. With `markup: messages` above, messages are written in Messages markdown (**bold**, *italic*, ~~strike~~, Discord’s other markdown, {big}iMessage effects{/big}), which the app turns into each app’s own formatting when it sends them; otherwise in the formatting of the app it will be sent on.*';
   // 2.17: ideas and comments, which are never sent, before the versions
-  const LEGEND2 = '*`## Ideas`: messages being considered, not in the draft (never sent): `### Idea N · YYYY-MM-DD HH:MM · Claude` (or `You`), optionally `Instead of: version V, message M` (an alternative to that message), then the message as "> " lines. `## Comments`: notes about the draft, never sent: `### Comment N · YYYY-MM-DD HH:MM · Claude` (or `You`), then ` · reply to N` for a reply and ` · resolved` once dealt with; then `On: version V, message M` (or `idea N`), with ` · "the words it’s about"` for part of the message (no `On:` line = the whole draft); then the comment. Ideas marked ` · earlier draft` were left over from a draft since sent or discarded: probably not for this one. Ideas and comments can be changed; versions can’t. To put an idea away, add ` · archived` to its heading.*';
+  const LEGEND2 = '*`## Ideas`: messages being considered, not in the draft (never sent): `### Idea N · YYYY-MM-DD HH:MM · Claude` (or `You`), optionally `Instead of: version V, message M` (an alternative to that message), then the message as "> " lines. `## Comments`: notes about the draft, never sent: `### Comment N · YYYY-MM-DD HH:MM · Claude` (or `You`), then ` · reply to N` for a reply and ` · resolved in version V on` once dealt with in version V (it stays open in the versions before); then `On: version V, message M` (or `idea N`), with ` · "the words it’s about"` for part of the message (no `On:` line = the whole draft; a second `On:` line = where that is in a later version); then the comment. Each version has its comments as they were: ` · in version V on` says when one came in (or `in versions V to W`: it was taken out after W), and `#### In version V on` comes before what a comment says from then on. Ideas marked ` · earlier draft` were left over from a draft since sent or discarded: probably not for this one. Ideas and comments can be changed; versions can’t. To put an idea away, add ` · archived` to its heading.*';
   // 2.21: ideas put away, in a file of their own (Data/Drafts/Archived ideas/<conversation>.md)
   const LEGEND_ARCH = '*Ideas put away while drafting to them: not in use, and never sent. No need to read them when drafting, unless the owner asks about one. Each: `### Idea N · when it was written · who by · archived when`, then the message as "> " lines, with any comments on it under `## Comments`. Messages brings one back from here when the owner restores it (Draft panel → Ideas → the box icon).*';
   const REPLY_RE = /^Reply to:\s*(.+?)\s*$/i;
@@ -51,8 +51,27 @@
   const SECTION_RE = /^##\s+(Ideas|Comments)\s*:?\s*$/i;
   const IDEA_RE = /^###\s+Idea\b\s*#?(\d+)?\s*(.*)$/i;
   const COMMENT_RE = /^###\s+Comment\b\s*#?(\d+)?\s*(.*)$/i;
+  const EDIT_RE = /^####\s+(?:In|From|Since)\s+versions?\s+([^·]+?)\s*(·.*)?$/i;
   const INSTEAD_RE = /^Instead of:\s*(.+?)\s*$/i;
   const ON_RE = /^On:\s*(.+?)\s*$/i;
+
+  /* 2.84: versions something holds for: "4 on", "2 to 3", "2 to 3, 6 on" → [{ a, b }], b null for "on". A bare "4" is "4 on" (from: what's done in a version carries on). */
+  function readRuns(s, from) {
+    const out = [];
+    for (const p of String(s).split(/\s*(?:,|and)\s*/)) {
+      const m = /^(\d+)(?:\s*(?:to|-|–)\s*(\d+)|\s*(on|onwards?|only))?$/i.exec(p.trim()); if (!m) return null;
+      out.push({ a: +m[1], b: m[2] ? +m[2] : /^only$/i.test(m[3] || '') ? +m[1] : m[3] || from ? null : +m[1] });
+    }
+    return out.length ? out : null;
+  }
+  const sayRuns = (runs) => 'version' + (runs.length > 1 || (runs[0].b != null && runs[0].b !== runs[0].a) ? 's ' : ' ') + runs.map((r) => (r.b == null ? r.a + ' on' : r.b === r.a ? r.a + ' only' : r.a + ' to ' + r.b)).join(', ');
+  const inRuns = (runs, n) => runs.some((r) => n >= r.a && (r.b == null || n <= r.b));
+  /** The same from version n on: on or off. What was before stays. */
+  function runsFrom(runs, n, on) {
+    const out = runs.filter((r) => r.a < n).map((r) => ({ a: r.a, b: r.b == null || r.b >= n ? n - 1 : r.b })), last = out[out.length - 1];
+    if (on) { if (last && last.b === n - 1) last.b = null; else out.push({ a: n, b: null }); }
+    return out;
+  }
 
   /** " · 2026-12-20 10:05 · Claude · reply to 2 · resolved" (any order) → its parts. */
   function headBits(rest) {
@@ -62,6 +81,8 @@
       if ((m = /^(\d{4}-\d\d-\d\d)(?:\s+(\d{1,2}:\d\d))?$/.exec(b))) { o.date = m[1]; o.time = m[2] ? m[2].padStart(5, '0') : ''; }
       else if ((m = /^(?:a\s+)?(?:reply|replying)\s+to\s+(?:comment\s+)?#?(\d+)$/i.exec(b))) o.replyTo = +m[1];
       else if (/^resolved$/i.test(b)) o.resolved = true;
+      else if ((m = /^resolved\s+(?:in|from|since)\s+versions?\s+(.+)$/i.exec(b)) && readRuns(m[1], true)) o.done = readRuns(m[1], true);   // 2.84
+      else if ((m = /^(?:in|from|since)\s+versions?\s+(.+)$/i.exec(b)) && readRuns(m[1], true)) o.span = readRuns(m[1], true);
       else if (/^(?:from\s+)?(?:an?\s+)?earlier(?:\s+drafts?)?$/i.test(b)) o.earlier = true;   // 2.21, ideas only
       else if ((m = /^archived(?:\s+(\d{4}-\d\d-\d\d)(?:\s+(\d{1,2}:\d\d))?)?$/i.exec(b))) o.archived = { date: m[1] || '', time: m[2] ? m[2].padStart(5, '0') : '' };
       else if (!o.author) o.author = b;
@@ -143,6 +164,10 @@
         if (!cm) continue;
         const om = !cm.lines.some((x) => x.trim()) && !cm.hasOn ? ON_RE.exec(l) : null;
         if (om) { cm.on = parseOn(om[1]); cm.hasOn = true; continue; }
+        const mv = cm.hasOn && !cm.lines.some((x) => x.trim()) ? ON_RE.exec(l) : null, to = mv && parseOn(mv[1]);      // 2.84: where it is in a later version
+        if (to && to.v != null && to.m != null && cm.on && cm.on.v != null) { (cm.moved = cm.moved || []).push(to); continue; }
+        const em = EDIT_RE.exec(l), runs = em && readRuns(em[1], true);      // 2.84: what it says from a version on
+        if (runs) { const b = headBits(em[2]); cm.edits = cm.edits || []; cm.first = cm.first || cm.lines; cm.lines = []; cm.edits.push({ runs, date: b.date, time: b.time, lines: cm.lines }); continue; }
         cm.lines.push(/^\\+#/.test(l) ? l.slice(1) : l);
         continue;
       }
@@ -167,11 +192,12 @@
     const outIdeas = ideas.filter((x) => x.text != null && x.text.replace(/\s+$/, '').trim()).map((x) => Object.assign(x, { text: x.text.replace(/\s+$/, '') }));
     number(outIdeas);
     const outComments = comments.map((c) => {
-      const lines = c.lines.slice();
-      while (lines.length && !lines[0].trim()) lines.shift();
-      while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
-      const o = { id: c.id, date: c.date, time: c.time, author: c.author, on: c.on, replyTo: c.replyTo, resolved: c.resolved, text: lines.join('\n') };
-      if (o.replyTo != null) o.on = null;
+      const words = (l) => l.join('\n').replace(/^(?:[ \t]*\n)+/, '').replace(/\s+$/, '');
+      const o = { id: c.id, date: c.date, time: c.time, author: c.author, on: c.on, replyTo: c.replyTo, resolved: c.resolved, text: words(c.first || c.lines) };
+      if (o.replyTo != null) o.on = null; else if (c.moved) o.moved = c.moved;
+      if (c.span) o.span = c.span;
+      if (c.done) { o.done = c.done; o.resolved = c.done.some((r) => r.b == null); }
+      if (c.edits) { const l = c.edits.map((e) => ({ runs: e.runs, date: e.date, time: e.time, text: words(e.lines) })).filter((e) => e.text.trim()); if (l.length) { o.edits = l; o.first = o.text; const e = l.filter((x) => x.runs.some((r) => r.b == null)).pop(); if (e) o.text = e.text; } }
       return o;
     }).filter((c) => c.text.trim());
     number(outComments);
@@ -227,9 +253,11 @@
     if (comments.length) {
       out.push('', '## Comments');
       for (const c of comments) {
-        out.push('', '### Comment ' + c.id + headDate(c) + (c.replyTo != null ? ' · reply to ' + c.replyTo : '') + (c.resolved ? ' · resolved' : ''));
-        if (c.on && c.replyTo == null) out.push('On: ' + formatOn(c.on));
-        for (const l of String(c.text).split('\n')) out.push(/^\\*#/.test(l) ? '\\' + l : l);
+        out.push('', '### Comment ' + c.id + headDate(c) + (c.replyTo != null ? ' · reply to ' + c.replyTo : '') + (c.span && c.span.length ? ' · in ' + sayRuns(c.span) : '') + (c.done && c.done.length ? ' · resolved in ' + sayRuns(c.done) : c.resolved ? ' · resolved' : ''));
+        if (c.on && c.replyTo == null) for (const on of [c.on].concat(c.moved || [])) out.push('On: ' + formatOn(on));
+        const put = (t) => { for (const l of String(t).split('\n')) out.push(/^\\*#/.test(l) ? '\\' + l : l); };
+        put(c.edits ? c.first : c.text);
+        for (const e of c.edits || []) { out.push('#### In ' + sayRuns(e.runs) + headDate(e)); put(e.text); }
       }
     }
   }
@@ -512,13 +540,13 @@
     const out = B ? (aside || []).filter((a, i, l) => B.messages[a.m] != null && l.findIndex((y) => y.m === a.m) === i).map((a) => ({ m: a.m, to: at(a.instead), id: 0 })) : [];
     const moves = [];
     for (const c of d.comments) {
-      if (c.replyTo != null || !c.on || c.on.raw) continue;
-      const u = c.on.idea != null ? gone.find((y) => y.x.id === c.on.idea) : null; if (u) { moves.push(() => { c.on = { v: v.n, m: u.m, quote: hasQuote(v.messages[u.m], c.on.quote) ? c.on.quote || null : null }; }); continue; }
-      if (c.on.m == null || !out.length) continue;
-      const L = locate(d, c.on, base, plain), o = L.kind === 'msg' && L.m >= 0 && !L.later && !L.outdated ? out.find((y) => y.m === L.m) : null;
-      if (o) moves.push(() => { c.on = { idea: o.id, quote: c.on.quote || null }; });
+      const on = (commentAt(d, c, base) || {}).on; if (c.replyTo != null || !on || on.raw) continue;
+      const u = on.idea != null ? gone.find((y) => y.x.id === on.idea) : null; if (u) { moves.push(() => commentMoved(d, c, { v: v.n, m: u.m, quote: hasQuote(v.messages[u.m], on.quote) ? on.quote || null : null }, v.n, plain)); continue; }
+      if (on.m == null || !out.length || !commentAt(d, c, base).there) continue;
+      const L = locate(d, on, base, plain), o = L.kind === 'msg' && L.m >= 0 && !L.later && !L.outdated ? out.find((y) => y.m === L.m) : null;
+      if (o) moves.push(() => commentToIdea(d, c, o.id, on.quote, v.n));
     }
-    d.versions.push(v);
+    d.versions.push(v); commentsFrom(d, base, v.n);
     for (const o of out) {
       o.id = nextId(d.ideas);
       const x = { id: o.id, date: v.date, time: v.time, author: B.author || 'You', text: md(B.messages[o.m]), reply: (B.replies || [])[o.m] || null, instead: o.to >= 0 ? { v: v.n, m: o.to } : null };
@@ -548,6 +576,100 @@
       if (r !== c && byRoot.has(r.id)) byRoot.get(r.id).replies.push(c);
     }
     return out;
+  }
+
+  /* ------------------------------------------------------------ 2.84: the comments as they are in each version */
+  /*
+   * What's done to a comment while looking at a version (adding, changing, resolving, reopening, deleting it) counts for that
+   * version and every later one; earlier versions keep it as it was. In the file: "· in version 4 on" (from when it's there; not
+   * written when that's where its On: line or its date says it starts), "· resolved in version 5 on", a second On: line where its
+   * message is somewhere else in a later version, and "#### In version 5 on · date time" before what it says from then on.
+   * Ideas aren't part of any version, so neither are the comments on them: c.resolved and c.text are simply how they are.
+   * Everyone else's reading of a raw comment stays right for the newest version: its text and resolved are those.
+   */
+  const lastN = (d) => (d.versions.length ? d.versions[d.versions.length - 1].n : 0);
+  const loose = (d, c) => { const r = rootOf(d.comments, c); return !d.versions.length || !!(r.on && (r.on.idea != null || r.on.work != null)); };
+  /** The version a comment starts in when nothing says so: the one it's on, or the newest there was when it was written. */
+  function startOf(d, c) {
+    if (c.on && c.on.v != null) return c.on.v;
+    const at = (x) => x.date + ' ' + (x.time || '99'), v = c.date ? d.versions.filter((x) => x.date && at(x) <= at(c)) : [];
+    return Math.max(v.length ? v[v.length - 1].n : 1, c.replyTo != null ? spanOf(d, rootOf(d.comments, c), true)[0].a : 1);
+  }
+  function spanOf(d, c, root) { return c.span && c.span.length ? c.span : [{ a: root && c.replyTo != null ? 1 : startOf(d, c), b: null }]; }
+  /** Resolved with no version said (older files, or Claude's): from its last answer on, as that's when it was dealt with. */
+  function doneOf(d, c) {
+    if (c.done) return c.done; if (!c.resolved) return [];
+    const re = d.comments.filter((x) => x.replyTo != null && rootOf(d.comments, x) === c);
+    return [{ a: re.length ? Math.max(...re.map((x) => spanOf(d, x)[0].a)) : 1, b: null }];
+  }
+  /** One comment in version n: { there, resolved, text, on }. */
+  function commentAt(d, c, n) {
+    if (loose(d, c)) return { there: true, resolved: !!c.resolved, text: c.text, on: c.on };
+    const e = (c.edits || []).filter((x) => inRuns(x.runs, n)).pop(), on = [c.on].concat((c.moved || []).filter((x) => x.v <= n)).pop();
+    return { there: inRuns(spanOf(d, c), n), resolved: inRuns(doneOf(d, c), n), text: e ? e.text : c.edits ? c.first : c.text, on };
+  }
+  /** Every comment as version n has it (copies): what's there, with its words, place and whether it's resolved. */
+  function commentsAt(d, n) {
+    const out = [];
+    for (const t of threads(d.comments || [])) {
+      const r = commentAt(d, t.root, n); if (!r.there) continue;
+      for (const c of [t.root, ...t.replies]) { const x = c === t.root ? r : commentAt(d, c, n); if (x.there) out.push(Object.assign({}, c, { on: x.on, resolved: x.resolved, text: x.text })); }
+    }
+    return out.sort((a, b) => d.comments.findIndex((c) => c.id === a.id) - d.comments.findIndex((c) => c.id === b.id));
+  }
+  const settle = (d, c) => { if (c.done) { c.resolved = c.done.some((r) => r.b == null); if (!c.done.length) delete c.done; } if (c.edits) { const e = c.edits.filter((x) => x.runs.some((r) => r.b == null)).pop(); c.text = e ? e.text : c.first; } };
+  /** A new comment, made in version n (o: { on, replyTo, text, author, date, time }). → it */
+  function commentAdd(d, o, n) {
+    const c = { id: nextId(d.comments), date: o.date || '', time: o.time || '', author: o.author || 'You', on: o.replyTo != null ? null : o.on || null, replyTo: o.replyTo != null ? o.replyTo : null, resolved: false, text: o.text };
+    d.comments.push(c); if (!loose(d, c) && !(c.on && c.on.v === n)) c.span = [{ a: n, b: null }];
+    return c;
+  }
+  /** From version n on, a comment (by id) is resolved, or open again. False if it isn't there, or is so already. */
+  function commentResolve(d, id, on, n) {
+    const c = d.comments.find((x) => x.id === id); if (!c) return false;
+    if (loose(d, c)) { if (!!c.resolved === !!on) return false; c.resolved = !!on; delete c.done; return true; }
+    const was = doneOf(d, c), now = runsFrom(was, n, on); if (JSON.stringify(was) === JSON.stringify(now)) return false;
+    c.done = now; settle(d, c); return true;
+  }
+  /** From version n on, it says this. */
+  function commentEdit(d, id, text, n, at) {
+    const c = d.comments.find((x) => x.id === id); if (!c) return false;
+    if (loose(d, c) || spanOf(d, c)[0].a >= n) { c.text = text; delete c.edits; delete c.first; return true; }
+    if (commentAt(d, c, n).text === text && !(c.edits || []).some((e) => e.runs.some((r) => r.b == null || r.b >= n) && e.text !== text)) return false;
+    if (!c.edits) { c.edits = []; c.first = c.text; }
+    c.edits = c.edits.map((e) => Object.assign({}, e, { runs: runsFrom(e.runs, n, false) })).filter((e) => e.runs.length);
+    c.edits.push({ runs: [{ a: n, b: null }], date: (at || {}).date || '', time: (at || {}).time || '', text }); settle(d, c); return true;
+  }
+  /** From version n on it's gone, with its answers; if it only came in that version, altogether. → whether it was there */
+  function commentRemove(d, id, n) {
+    const c = d.comments.find((x) => x.id === id); if (!c) return false;
+    const th = threads(d.comments).find((t) => t.root === c), all = th ? [c, ...th.replies] : [c], out = new Set();
+    for (const x of all) { if (loose(d, x) || spanOf(d, x)[0].a >= n) out.add(x); else x.span = runsFrom(spanOf(d, x), n, false); }
+    d.comments = d.comments.filter((x) => !out.has(x)); return true;
+  }
+  /** Version n (the newest) was made from version base, which wasn't the one before it: the comments go on from how they were there. */
+  function commentsFrom(d, base, n) {
+    if (!base || base >= n - 1) return;
+    for (const c of d.comments) {
+      if (loose(d, c)) continue; const was = commentAt(d, c, base), now = commentAt(d, c, n);
+      if (was.there !== now.there) c.span = runsFrom(spanOf(d, c), n, was.there);
+      if (was.there && was.text !== now.text) { c.edits = (c.edits || []).map((e) => Object.assign({}, e, { runs: runsFrom(e.runs, n, false) })).filter((e) => e.runs.length); c.edits.push({ runs: [{ a: n, b: null }], date: '', time: '', text: was.text }); }
+      if (was.there && was.resolved !== now.resolved) c.done = runsFrom(doneOf(d, c), n, was.resolved);
+      settle(d, c);
+    }
+  }
+  /** In version n its message is here. Nothing is written when following the message there finds it anyway. */
+  function commentMoved(d, c, on, n, plain) {
+    if (c.on && c.on.v != null) { const L = locate(d, commentAt(d, c, n).on, n, plain); if (L.kind === 'msg' && L.m === on.m && !L.outdated) return; c.moved = (c.moved || []).filter((x) => x.v < n).concat(on); return; }
+    c.on = on; delete c.moved; delete c.span;      // it was on an idea, or on a message not saved yet: it starts here
+  }
+  /** Its message was put with the ideas in version n: an open comment goes on there, with its answers, and stays as it was in the versions before. */
+  function commentToIdea(d, c, idea, quote, n) {
+    if (loose(d, c)) { c.on = { idea, quote: quote || null }; delete c.moved; delete c.span; return; }
+    const at = commentsAt(d, n), t = threads(at).find((x) => x.root.id === c.id), copy = t && !t.root.resolved ? [t.root, ...t.replies] : [];
+    commentRemove(d, c.id, n);
+    const ids = new Map(); let next = nextId(d.comments); for (const x of copy) ids.set(x.id, next++);
+    for (const x of copy) d.comments.push({ id: ids.get(x.id), date: x.date, time: x.time, author: x.author, on: x.replyTo == null ? { idea, quote: quote || null } : null, replyTo: x.replyTo == null ? null : ids.get(x.replyTo) || ids.get(c.id), resolved: false, text: x.text });
   }
 
   /* ------------------------------------------------------------ 2.44: which message a Reply to: or React: line means */
@@ -594,6 +716,6 @@
     return same.length > 1 && same.includes(m) ? ref + ' · ' + (same.indexOf(m) + 1) + ' of ' + same.length : ref;
   }
 
-  return { filesOf, withFiles, parseRef, refMatches, findRef, refOf, parse, serialize, protect, sig, diffWords, alignMessages, words, dice, matchSent, sentEnough, LEGEND, LEGEND2, parseOn, formatOn, follow, locate, remake, hasQuote, normQ, rootOf, threads, nextId, number, emptyArchive, serializeArchive, archiveIdeas, undoArchive, restoreIdea, LEGEND_ARCH };
+  return { commentAt, commentsAt, commentAdd, commentResolve, commentEdit, commentRemove, commentsFrom, commentMoved, commentToIdea, lastN, filesOf, withFiles, parseRef, refMatches, findRef, refOf, parse, serialize, protect, sig, diffWords, alignMessages, words, dice, matchSent, sentEnough, LEGEND, LEGEND2, parseOn, formatOn, follow, locate, remake, hasQuote, normQ, rootOf, threads, nextId, number, emptyArchive, serializeArchive, archiveIdeas, undoArchive, restoreIdea, LEGEND_ARCH };
 });
 

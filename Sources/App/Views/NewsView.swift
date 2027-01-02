@@ -17,6 +17,7 @@ enum News {
         One(icon: "textformat.size", t: "Pinch a conversation", d: "The text gets bigger or smaller."),
     ]
     static let all: [(v: String, l: [One])] = [
+        ("1.15", [One(icon: "text.bubble", t: "What a comment is about", d: "On your computer a comment can now be about some words, or several messages. They’re shown above it here too, and each version of a draft has its own comments.")]),
         ("1.14", [One(icon: "star", t: "Star a message", d: "Hold it and choose Star to find it again: tap the search box, then Starred. It’s the same on your computers, and only you see it.")]),
         ("1.13", [One(icon: "mic", t: "Record a voice message", d: "The microphone in an empty message box, by Discord and iMessage. Listen before you send it."),
                   One(icon: "circle.dashed", t: "Cleaner outlines", d: "Round people with a response time. In their details the outline arrives in the way you’ve chosen on your computer: in pieces, dots, two halves and more."),

@@ -82,7 +82,7 @@ function act(b) {
     fs.writeFileSync(p, Drafts.serialize(d, path.basename(b.file, '.md'))); changed();
   } else if (b.kind === 'draft' && (b.resolve || b.discard)) {
     const p = path.join(ROOT, 'data', 'Drafts', path.basename(b.file)), Drafts = require('../core/lib/drafts.js'), d = Drafts.parse(fs.readFileSync(p, 'utf8'));
-    if (b.discard) fs.rmSync(p); else { d.comments.find((x) => x.id === b.resolve.id).resolved = b.resolve.on; fs.writeFileSync(p, Drafts.serialize(d, path.basename(b.file, '.md'))); } changed();
+    if (b.discard) fs.rmSync(p); else { Drafts.commentResolve(d, b.resolve.id, b.resolve.on, Drafts.lastN(d)); fs.writeFileSync(p, Drafts.serialize(d, path.basename(b.file, '.md'))); } changed();
   } else if (b.kind === 'draft' && b.idea) {
     const p = path.join(ROOT, 'data', 'Drafts', path.basename(b.file)), Drafts = require('../core/lib/drafts.js'), d = fs.existsSync(p) ? Drafts.parse(fs.readFileSync(p, 'utf8')) : { meta: { markup: 'messages', platform: 'Discord' }, versions: [], ideas: [], comments: [] }, t = new Date();
     if (b.idea.done != null) d.ideas = d.ideas.filter((x) => x.id !== b.idea.done); else if (!d.ideas.some((x) => x.text === b.idea.text)) d.ideas.push({ id: Drafts.nextId(d.ideas), date: iso(t), time: pad(t.getHours()) + ':' + pad(t.getMinutes()), author: 'You', text: b.idea.text, reply: null, instead: null });

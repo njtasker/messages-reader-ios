@@ -79,8 +79,8 @@
     for (const a of p.aliases || []) PLATFORM_INDEX.set(a, p.name);
   }
   const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-  const CONTACT_KEYS = ['format', 'type', 'first_name', 'surname', 'nickname', 'phone', 'email', 'accounts', 'birthday', 'photo', 'photos', 'default_service', 'views_on', 'time_zone', 'online_only', 'close', 'response_time', 'reply_within', 'send_wait', 'added_from', 'enough_details', 'notes'];
-  const GROUP_KEYS = ['format', 'type', 'name', 'participants', 'members', 'created', 'owner', 'admins', 'member_log', 'accounts', 'photo', 'photos', 'default_service', 'online_only', 'close', 'reply_within', 'notes'];
+  const CONTACT_KEYS = ['format', 'type', 'first_name', 'surname', 'nickname', 'phone', 'email', 'accounts', 'birthday', 'photo', 'photo_preset', 'photos', 'default_service', 'views_on', 'time_zone', 'online_only', 'close', 'response_time', 'reply_within', 'send_wait', 'added_from', 'enough_details', 'notes'];
+  const GROUP_KEYS = ['format', 'type', 'name', 'participants', 'members', 'created', 'owner', 'admins', 'member_log', 'accounts', 'photo', 'photo_preset', 'photos', 'default_service', 'online_only', 'close', 'reply_within', 'notes'];
   const ATTACHMENT_KINDS = ['photo', 'video', 'live photo', 'audio', 'voice memo', 'gif', 'sticker', 'memoji', 'link', 'location', 'contact', 'file', 'document', 'other'];
   const TAPBACK_WORDS = {
     loved: '❤️', love: '❤️', heart: '❤️', hearted: '❤️',
@@ -183,7 +183,7 @@
       effect: '',
       status: '',
       note: '',
-      comments: [],         // 2.18: [{ by, at, text }]: mine and Claude's, never sent
+      comments: [],         // 2.18: [{ by, at, text[, on] }]: mine and Claude's, never sent (on: which words or messages, 2.84: parseAbout)
       summary: null,        // 2.18, calls: { source, edited, text }: what was talked about
       extra: []             // unknown metadata lines [key, value] (preserved)
     }, fields || {});
@@ -581,7 +581,7 @@
       delete msg._lines;
       msg.history = msg.history.map((h) => ({ when: h.when || '', text: (h.lines || []).join('\n').replace(/\s+$/, '') }));
       delete msg._hist;
-      msg.comments = msg.comments.map((c) => ({ by: c.by, at: c.at, text: [c.inline].concat(c.lines).filter((l, k) => k || l).join('\n').replace(/\s+$/, '') })).filter((c) => c.text.trim());
+      msg.comments = msg.comments.map((c) => ({ by: c.by, at: c.at, text: [c.inline].concat(c.lines).filter((l, k) => k || l).join('\n').replace(/\s+$/, ''), ...(c.on ? { on: c.on } : {}) })).filter((c) => c.text.trim());
       delete msg._com;
       if (msg.summary) {
         msg.summary.text = msg.summary.lines.join('\n').replace(/\s+$/, '');
@@ -637,7 +637,51 @@
     const c = { by: (parts.shift() || '').trim() || 'Me', at: '', inline: '', lines: [] };
     if (parts.length && /^\d{4}-\d\d-\d\d(?: \d\d:\d\d)?$/.test(parts[0].trim())) c.at = parts.shift().trim();
     c.inline = parts.join(' · ').trim();
+    c.on = parseAbout(c.inline); if (c.on) c.inline = '';
     return c;
+  }
+  /*
+   * What a comment is about, when that isn't simply the message it's under (2.84), after its date:
+   *   on "these words"                                                  some words of this message
+   *   on 2027-01-02 21:15 Jane, starting "Did you find…"; this message  several messages (the comment is under the last)
+   *   on "the last words" in 2027-01-02 21:15 Jane; "and these"         words in several
+   * → [{ q (words, or how it starts), part (only those words), here (this message) | date, time, by }], or null if it isn't that.
+   */
+  const ABOUT_WHO = '(\\d{4}-\\d\\d-\\d\\d|undated)(?: ~?(\\d\\d:\\d\\d))? ([^;",]+?)';
+  const ABOUT_RES = [/^this message$/, /^"([^"]+)"$/, new RegExp('^"([^"]+)" in ' + ABOUT_WHO + '$'), new RegExp('^' + ABOUT_WHO + '(?:, starting "([^"]*)")?$')];
+  function parseAbout(s) {
+    if (!/^on /.test(s || '')) return null;
+    const items = s.slice(3).match(/(?:"[^"]*"|[^;"])+/g) || [], out = [];
+    for (const it of items.map((x) => x.trim())) {
+      let m; const where = (k) => ({ date: m[k] === 'undated' ? '' : m[k], time: m[k + 1] || '', by: m[k + 2].trim() });
+      if (ABOUT_RES[0].test(it)) out.push({ here: true });
+      else if ((m = ABOUT_RES[1].exec(it))) out.push({ here: true, q: m[1], part: true });
+      else if ((m = ABOUT_RES[2].exec(it))) out.push({ ...where(2), q: m[1], part: true });
+      else if ((m = ABOUT_RES[3].exec(it))) out.push({ ...where(1), q: m[4] || '' });
+      else return null;
+    }
+    return out.length ? out : null;
+  }
+  const aboutWords = (s) => String(s || '').replace(/\s+/g, ' ').trim().replace(/"/g, '”');
+  function formatAbout(on) {
+    const who = (x) => (x.date || 'undated') + (x.time ? ' ' + x.time : '') + ' ' + String(x.by || '').replace(/[;",·]/g, ' ').replace(/\s+/g, ' ').trim();
+    return !on || !on.length ? '' : 'on ' + on.map((x) => (x.part ? '"' + aboutWords(x.q) + '"' + (x.here ? '' : ' in ' + who(x)) : x.here ? 'this message' : who(x) + (x.q ? ', starting "' + aboutWords(x.q) + '"' : ''))).join('; ');
+  }
+  const aboutNorm = (s) => String(s || '').replace(/<a?:(\w+):\d+>/g, ':$1:').replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/…$/, '').replace(/\s+/g, ' ').trim().toLowerCase();
+  /** Where each thing a comment on message i is about is now: [{ i (-1: gone), q, part }]. textOf(m): its words without formatting. */
+  function findAbout(messages, i, on, textOf) {
+    const used = new Set();
+    return (on || []).map((x) => {
+      if (x.here) return { i, q: x.q || '', part: !!x.part };
+      const want = aboutNorm(x.q), fits = (m, j) => m.sender !== undefined && (m.date || '') === x.date && (m.time || '') === x.time && (m.sender === 'Me') === (x.by === 'Me') && (x.part || !used.has(j));
+      let at = -1, spare = -1;      // the nearest one before it with those words; if they've been edited since, the nearest at that time
+      const look = (j) => { const m = messages[j]; if (!fits(m, j)) return false; if (spare < 0) spare = j; const t = aboutNorm(textOf ? textOf(m) : m.text); if (!want || (x.part ? t.includes(want) : t.startsWith(want))) { at = j; return true; } return false; };
+      for (let j = i - 1; j >= 0 && !(messages[j].date && x.date && messages[j].date < x.date); j--) if (look(j)) break;
+      if (at < 0) for (let j = i + 1; j < messages.length && !(messages[j].date && x.date && messages[j].date > x.date); j++) if (look(j)) break;
+      if (at < 0) at = spare;
+      if (at >= 0 && !x.part) used.add(at);
+      return { i: at, q: x.q || '', part: !!x.part };
+    });
   }
 
   function findBySnippet(messages, beforeIdx, snippet) {
@@ -792,7 +836,7 @@
       '`Reply to:`, `Attachment:`, `Reactions:`, `Effect:`, `Scheduled:` (when it was scheduled to be sent), `Status:` and `Note:` lines belong to the message they appear in; `Before edit:` followed by `>>` lines is an earlier version of an edited message; `Transcript:` followed by `~` lines is what is said in the voice message or audio above it (`[ ]` = tone and sounds, `{ }` = um, uh…); `Description:` followed by `~` lines is what the picture above it shows (written by the named model, Claude, or the owner if `edited`). ' +
       (opts.hasEditedAt ? '`Edited:` is when an edited message got the text it has now, and the time after `Before edit:` when that version was written. ' : '') +
       (opts.hasNotes ? 'Before the messages, each `## Notes: <group>` section holds notes written by Me about ' + (convType(meta) === 'group' ? 'this group' : 'this person') + ' (context, not messages): every `###` heading starts one note, with its date (and time) first when it has one. ' : '') +
-      (opts.hasComments ? '`Comment:` followed by `|` lines is a comment on that message by Me or Claude, for thinking and context: it was **never sent**. ' : '') +
+      (opts.hasComments ? '`Comment:` followed by `|` lines is a comment on that message by Me or Claude, for thinking and context: it was **never sent**. After its date, `on "…"` says which words of the message it\'s about, or which earlier messages as well. ' : '') +
       (opts.hasSummary ? '`Summary:` followed by `~` lines under a call says what was talked about; a recording or transcript of it is its attachment. ' : '') +
       'Full format rules: README.md in the Data folder.*';
   }
@@ -854,7 +898,7 @@
     if (m.note) out.push('Note: ' + m.note.replace(/\n/g, ' '));
     for (const c of m.comments || []) {
       if (!String(c.text || '').trim()) continue;
-      out.push('Comment: ' + [String(c.by || 'Me').replace(/\s*·\s*/g, ' ')].concat(c.at ? [c.at] : []).join(' · '));
+      out.push('Comment: ' + [String(c.by || 'Me').replace(/\s*·\s*/g, ' ')].concat(c.at ? [c.at] : [], c.on && c.on.length ? [formatAbout(c.on)] : []).join(' · '));
       for (const l of String(c.text).replace(/\s+$/, '').split('\n')) out.push(l === '' ? '|' : '| ' + l);
     }
     for (const [k, v] of m.extra || []) out.push(k + ': ' + v);
@@ -894,7 +938,7 @@
     for (const k of keys) {
       let v = meta[k];
       if (k === 'online_only') v = onlineOnly(meta);
-      if ((k === 'close' || k === 'response_time' || k === 'reply_within' || k === 'send_wait' || k === 'views_on' || k === 'time_zone' || k === 'added_from' || k === 'enough_details' || k === 'created' || k === 'owner' || k === 'admins' || k === 'member_log') && (v == null || String(v).trim() === '')) continue;   // only when it's been set
+      if ((k === 'close' || k === 'response_time' || k === 'reply_within' || k === 'send_wait' || k === 'views_on' || k === 'time_zone' || k === 'added_from' || k === 'enough_details' || k === 'created' || k === 'owner' || k === 'admins' || k === 'member_log' || k === 'photo_preset') && (v == null || String(v).trim() === '')) continue;   // only when it's been set
       if (k === 'default_service') v = defaultService(meta);
       lines.push(fmValue(k, v == null ? '' : v));
     }
@@ -941,10 +985,10 @@
   function accountsText(list) {
     return list.filter((a) => a && (a.handle || a.id)).map((a) => a.platform + ': ' + (a.handle || '') + (a.id ? ' · ' + a.id : '')).join('\n');
   }
-  /** Every profile picture kept for a person (newest last); `photo:` is the one in use. */
+  /** Every profile picture kept for a person (newest last); `photo:` is the one in use (or, with `photo_preset:`, a part of one: presets.js). */
   function photoList(meta) {
     const list = String((meta && meta.photos) || '').split('\n').map((l) => l.trim()).filter(Boolean);
-    if (meta && meta.photo && !list.includes(meta.photo)) list.unshift(meta.photo);
+    if (meta && meta.photo && !list.includes(meta.photo) && !/\/Presets\/p[0-9a-z]+-\d+\.jpg$/.test(meta.photo)) list.unshift(meta.photo);
     return list;
   }
 
@@ -955,6 +999,7 @@
   }
 
   return {
+    parseAbout, formatAbout, findAbout,
     FORMAT_ID, SERVICES, PLATFORMS, ATTACHMENT_KINDS, WEEKDAYS,
     canonPlatform, knownPlatform, sanitizePlatformName, isApple, samePlatform, platformTag,
     parse, serialize, serializeSelection, messageBlock, emptyConversation,

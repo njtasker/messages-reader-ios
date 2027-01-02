@@ -287,7 +287,9 @@ const Core = (function () {
   const by = (s) => (/claude/i.test(s || '') ? 'Claude' : 'You');
   /** Starred to find it again: the tag in the conversation's file, as the computer writes it (stars.js there). */
   const starred = (m) => (m.tags || []).includes('starred');
-  const notesOf = (m) => (m.note ? [{ by: 'Note', t: m.note, at: '' }] : []).concat((m.comments || []).map((x) => ({ by: by(x.by), t: x.text, at: x.at || '', raw: /^claude/i.test(x.by || '') ? '' : x.by || '' })));
+  /** What a comment is about, when it's some words or several messages (format.js, parseAbout). */
+  const aboutOf = (on) => { const w = (on || []).filter((x) => x.q).map((x) => '“' + x.q + '”'); return !on || !on.length ? '' : (on.length > 1 ? 'On ' + on.length + ' messages' + (w.length ? ': ' : '') : '') + w.slice(0, 3).join(', ') + (w.length > 3 ? '…' : ''); };
+  const notesOf = (m) => (m.note ? [{ by: 'Note', t: m.note, at: '' }] : []).concat((m.comments || []).map((x) => ({ by: by(x.by), t: x.text, at: x.at || '', raw: /^claude/i.test(x.by || '') ? '' : x.by || '', ab: aboutOf(x.on) })));
   const quote = (c, m) => (D.plain(c, m) || (m.attachments[0] ? m.attachments[0].kind : '')).replace(/\s+/g, ' ').slice(0, 120);
   const jumboRe = /^(?:\p{RI}\p{RI}|\p{Extended_Pictographic}|\p{EMod}|\ufe0f|\u200d)+$/u;
   function jumbo(t) {
@@ -730,7 +732,7 @@ const Core = (function () {
       msgs: x.v.messages.map((t, i) => Object.assign({ raw: t, t: draftText(d, filesOf(t).text), w: plain(inWords(t)).slice(0, 200), b: draw(t) }, words(t, (x.v.replies || [])[i]))),
       reacts: held(c).map((r) => Object.assign(reactionOf(r.emoji), { ref: r.ref, i: r.m ? r.m.i : -1, who: r.m ? D.who(c, r.m.sender) : '', words: r.m ? quote(c, r.m) : (Drafts.parseRef(r.ref) || {}).quote || '', done: r.m && r.m.reactions.some((y) => y.by === 'Me' && F.canonEmoji(y.emoji) === r.emoji) ? 1 : 0, can: r.m && canReact(c, r.m) ? 1 : 0, app: r.m ? canReact(c, r.m) || '' : '', to: r.m ? point(c, r.m) : null })),
       older: d.versions.slice(0, -1).reverse().map((v) => ({ n: v.n, by: v.author || '', at: v.date ? D.day(v.date) + ' ' + D.time(v.time) : '', note: v.note || '', t: v.messages.map((t) => draftText(d, inWords(t))) })),
-      ideas: (d.ideas || []).filter((y) => !y.earlier && !y.archived).map((y) => Object.assign(one(y), words(y.text, y.reply), { t: plain(inWords(y.text)), was: y.text, k: instead(y) })), threads: Drafts.threads(d.comments || []).map((t) => Object.assign({ root: one(t.root), re: t.replies.map(one), done: t.root.resolved ? 1 : 0 }, about(t.root))) };
+      ideas: (d.ideas || []).filter((y) => !y.earlier && !y.archived).map((y) => Object.assign(one(y), words(y.text, y.reply), { t: plain(inWords(y.text)), was: y.text, k: instead(y) })), threads: Drafts.threads(Drafts.commentsAt(d, x.v.n)).map((t) => Object.assign({ root: one(t.root), re: t.replies.map(one), done: t.root.resolved ? 1 : 0 }, about(t.root))) };
   }
   /** A conversation's file with its details and notes, but only the last days (at least 60 messages): to give to Claude, say. days 0: all of it. */
   function excerpt(text, days) {
@@ -791,7 +793,7 @@ const Core = (function () {
   const copied = (c, m) => c._twinSkip.has(m.uid);
   /** Every comment on a message, yours and Claude's, the newest first. */
   function comments() {
-    return LookBack.comments(S.convs, { skip: copied }).map(({ c, i, x }) => { const m = c.messages[i]; return { f: c.file, i, n: D.nameOf(c), a: avatarOf(c), t: x.at ? D.day(x.at.slice(0, 10)) : '', who: x.by, b: x.text, h: '', z: ((m.sender === 'System' ? '' : D.who(c, m.sender) + ': ') + (D.plain(c, m) || 'Attachment')).replace(/\s+/g, ' ').slice(0, 160) }; });
+    return LookBack.comments(S.convs, { skip: copied }).map(({ c, i, x }) => { const m = c.messages[i]; return { f: c.file, i, n: D.nameOf(c), a: avatarOf(c), t: x.at ? D.day(x.at.slice(0, 10)) : '', who: x.by, b: x.text, h: '', z: aboutOf(x.on) || ((m.sender === 'System' ? '' : D.who(c, m.sender) + ': ') + (D.plain(c, m) || 'Attachment')).replace(/\s+/g, ' ').slice(0, 160) }; });
   }
   /** Every starred message, the newest first. */
   function stars() {

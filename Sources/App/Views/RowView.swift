@@ -229,12 +229,18 @@ struct Thumb: View {
     var body: some View { ZStack { Theme.card; if let i = i ?? Media.shared.ready(name, 320) { Image(uiImage: i).resizable().scaledToFill() } }.frame(width: side, height: side).clipShape(.rect(cornerRadius: side * 0.2)).task { i = await Media.shared.image(name, 320) } }
 }
 
+/// The words (or messages) a comment is about, above it.
+struct AboutWords: View {
+    let t: String
+    var body: some View { Text(t).font(.footnote).foregroundStyle(Theme.dim).lineLimit(2).padding(.leading, 8).overlay(alignment: .leading) { Capsule().fill(Color(red: 0.88, green: 0.65, blue: 0)).frame(width: 2) } }
+}
+
 /// Notes and comments: never sent.
 struct Notes: View {
     let l: [SideNote], size: CGFloat
     var body: some View {
         ForEach(Array(l.enumerated()), id: \.offset) { _, n in
-            VStack(alignment: .leading, spacing: 2) { Text(n.by == "Note" ? "Note" : n.by + " · not sent").font(.caption.weight(.semibold)).opacity(0.72); Text(n.t).font(.system(size: size * 0.86)) }
+            VStack(alignment: .leading, spacing: 2) { Text(n.by == "Note" ? "Note" : n.by + " · not sent").font(.caption.weight(.semibold)).opacity(0.72); if let a = n.ab, !a.isEmpty { AboutWords(t: a) }; Text(n.t).font(.system(size: size * 0.86)) }
                 .foregroundStyle(Theme.text).multilineTextAlignment(.leading).padding(.horizontal, 11).padding(.vertical, 7).background(Theme.note, in: .rect(cornerRadius: 11)).padding(.top, 4)
         }
     }
