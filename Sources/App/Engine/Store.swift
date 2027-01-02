@@ -39,6 +39,8 @@ import WidgetKit
         var close: Bool { has(61) }
         /// And star a message (2.81). Before that, it would take it for a comment.
         var stars: Bool { has(81) }
+        /// Can it take a comment about several messages?
+        var several: Bool { has(87) }
         /// And change what you've written about yourself (2.50).
         var me: Bool { has(50) && Net.shared.can.contains("me") }
         private func has(_ n: Int) -> Bool { let p = ui.split(separator: ".").compactMap { Int($0) }; return p.count > 1 && (p[0] > 2 || (p[0] == 2 && p[1] >= n)) } }

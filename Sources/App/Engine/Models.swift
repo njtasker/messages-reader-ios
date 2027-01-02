@@ -48,6 +48,8 @@ struct Said: Codable, Hashable { var t = "", by = "" }
 struct Info: Codable, Hashable, Identifiable {
     var i = 0, key = "", who = "", me = 0, when = "", plat = "", status = "", ai = 0, text = "", words = "", to = Point(), way = ""
     var react = "", quick: [Emo] = [], mine: [String] = [], held: [String] = [], hasDraft = 0, reply = 0, comment = 0, rx: [Reaction] = [], links: [String] = [], ds: [Said] = [], was: [Said] = [], cm: [SideNote] = [], fix: [Fix] = []
+    /// The others, when several messages were chosen together (this is the last of them).
+    var also: [Point]? = nil
     /// 1 starred, 0 not, -1 can't be.
     var star = -1
     /// am: what can still be done with it where it was sent, as it's yours; typed: its words as you'd type them.

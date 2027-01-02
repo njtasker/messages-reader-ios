@@ -143,6 +143,8 @@ import SwiftUI
             Testing.keep(u); sheet = .out([u]); withAnimation(.snappy) { picked = nil }
         }
     }
+    /// A comment about all the chosen messages (or the one).
+    func commentPicked() { let l = (picked ?? []).sorted(); guard !l.isEmpty else { return }; guard l.count <= 60 else { store.say("Choose up to 60 messages to comment on"); return }; Task { if let x: Info = await core.ask("infoOf", f, .of(l)), x.comment == 1 { sheet = .comment(x) }; withAnimation(.snappy) { picked = nil } } }
     func copyPicked() { let l = (picked ?? []).sorted(); guard !l.isEmpty else { return }; Task { if let t: String = await core.ask("copy", f, .of(l)) { UIPasteboard.general.string = t; store.say(l.count == 1 ? "Copied" : "\(l.count) messages copied") }; withAnimation(.snappy) { picked = nil } } }
 
     func jump(_ i: Int) {

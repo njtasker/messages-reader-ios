@@ -160,7 +160,7 @@ struct PickBar: View {
     let m: ThreadModel
     private var n: Int { m.picked?.count ?? 0 }
     var body: some View {
-        HStack { Button("Cancel") { withAnimation(.snappy) { m.picked = nil } }; Spacer(); Text(n == 0 ? "Choose messages" : "\(n) chosen").foregroundStyle(Theme.dim); Spacer(); Menu { Button("Share the words", systemImage: "text.alignleft") { m.sharePicked() }; Button("Share a picture", systemImage: "photo") { m.picturePicked() } } label: { Image(systemName: "square.and.arrow.up") }.accessibilityLabel("Share").accessibilityIdentifier("share-picked").disabled(n == 0).padding(.trailing, 14); Button("Copy") { m.copyPicked() }.fontWeight(.semibold).disabled(n == 0) }
+        HStack { Button("Cancel") { withAnimation(.snappy) { m.picked = nil } }; Spacer(); Text(n == 0 ? "Choose messages" : "\(n) chosen").foregroundStyle(Theme.dim); Spacer(); if n < 2 || Store.shared.sync.several { Button { m.commentPicked() } label: { Image(systemName: "text.bubble") }.accessibilityLabel("Comment").accessibilityIdentifier("comment-picked").disabled(n == 0).padding(.trailing, 14) }; Menu { Button("Share the words", systemImage: "text.alignleft") { m.sharePicked() }; Button("Share a picture", systemImage: "photo") { m.picturePicked() } } label: { Image(systemName: "square.and.arrow.up") }.accessibilityLabel("Share").accessibilityIdentifier("share-picked").disabled(n == 0).padding(.trailing, 14); Button("Copy") { m.copyPicked() }.fontWeight(.semibold).disabled(n == 0) }
             .padding(.horizontal, 20).frame(height: 52).glassEffect(.regular, in: .capsule).padding(.horizontal, 12).padding(.vertical, 4)
     }
 }

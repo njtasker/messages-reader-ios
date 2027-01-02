@@ -151,7 +151,9 @@ final class AppTests: XCTestCase {
     @MainActor func test17Pick() async throws {
         start(layout: "bubbles"); open("Dad"); await rest()
         let t = app.collectionViews["thread"], l = t.descendants(matching: .any).matching(identifier: "message").allElementsBoundByIndex.filter { $0.isHittable }
-        l.last!.press(forDuration: 0.6); app.buttons["Select more"].tap(); await rest(0.7); t.descendants(matching: .any).matching(identifier: "message").allElementsBoundByIndex.filter { $0.isHittable }.dropLast().last!.tap(); await rest(0.5); shot("19-pick"); XCTAssertTrue(has("2 chosen")); app.buttons["Copy"].firstMatch.tap(); XCTAssertTrue(has("2 messages copied")); shot("19-picked")
+        l.last!.press(forDuration: 0.6); app.buttons["Select more"].tap(); await rest(0.7); t.descendants(matching: .any).matching(identifier: "message").allElementsBoundByIndex.filter { $0.isHittable }.dropLast().last!.tap(); await rest(0.5); shot("19-pick"); XCTAssertTrue(has("2 chosen"))
+        app.buttons["comment-picked"].firstMatch.tap(); let box = app.descendants(matching: .any)["comment-box"].firstMatch; XCTAssertTrue(box.waitForExistence(timeout: 6)); await rest(); XCTAssertTrue(has("2 messages")); if !box.isSelected { box.tap() }; box.typeText("Both of these"); shot("19-comment"); app.buttons["save-comment"].tap(); await rest(3); XCTAssertTrue(has("On 2 messages", 8)); shot("19-commented")
+        t.descendants(matching: .any).matching(identifier: "message").allElementsBoundByIndex.filter { $0.isHittable }.last!.press(forDuration: 0.6); app.buttons["Select more"].tap(); await rest(0.7); t.descendants(matching: .any).matching(identifier: "message").allElementsBoundByIndex.filter { $0.isHittable }.dropLast().last!.tap(); await rest(0.5); XCTAssertTrue(has("2 chosen")); app.buttons["Copy"].firstMatch.tap(); XCTAssertTrue(has("2 messages copied")); shot("19-picked")
     }
     /// The widgets, on the Home Screen itself. (What the Home Screen calls its buttons changes: where one isn't found, the pictures say where it stopped.)
     @MainActor func test18Widgets() async throws {

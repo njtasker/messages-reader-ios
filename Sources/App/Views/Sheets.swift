@@ -108,12 +108,13 @@ struct CommentView: View {
     @State private var was: SideNote? = nil
     @State private var gone: SideNote? = nil
     @FocusState private var on: Bool
-    private var there: [SideNote] { i.cm.filter { !$0.at.isEmpty } }
+    private var also: [Point] { i.also ?? [] }
+    private var there: [SideNote] { also.isEmpty ? i.cm.filter { !$0.at.isEmpty } : [] }
     private func mine(_ c: SideNote) -> Bool { !(c.raw ?? "").isEmpty && Store.shared.sync.edits }
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                Text("\(Text(i.who).fontWeight(.semibold).foregroundStyle(Theme.text)) \(i.words)").font(.subheadline).foregroundStyle(Theme.dim).lineLimit(3)
+                Text("\(Text(also.isEmpty ? i.who : "\(also.count + 1) messages").fontWeight(.semibold).foregroundStyle(Theme.text)) \(i.words)").font(.subheadline).foregroundStyle(Theme.dim).lineLimit(3)
                 ForEach(there, id: \.self) { c in
                     HStack(alignment: .top, spacing: 8) {
                         VStack(alignment: .leading, spacing: 3) { Text(c.by).font(.caption.weight(.semibold)).foregroundStyle(Theme.accent); if let a = c.ab, !a.isEmpty { AboutWords(t: a) }; Text(c.t).font(.subheadline) }.frame(maxWidth: .infinity, alignment: .leading)
@@ -121,7 +122,7 @@ struct CommentView: View {
                     }.padding(12).background(Theme.card.opacity(was == c ? 1 : 0.6), in: .rect(cornerRadius: 14))
                 }
                 TextField("Context, a thought, a question for Claude…", text: $text, axis: .vertical).lineLimit(4...10).focused($on).padding(14).background(Theme.card, in: .rect(cornerRadius: 16)).accessibilityIdentifier("comment-box")
-                Text("Never sent. It stays with the message, where you and Claude can read it.").font(.footnote).foregroundStyle(Theme.dim)
+                Text("Never sent. It stays with the message\(also.isEmpty ? "" : "s"), where you and Claude can read it.").font(.footnote).foregroundStyle(Theme.dim)
                 BigButton(t: was == nil ? "Save comment" : "Save changes", busy: busy) { save(["text": .str(text)], was, was == nil ? "Comment saved" : "Comment changed") }.disabled(text.blank || text == was?.t).accessibilityIdentifier("save-comment")
                 if was != nil { Button("Write a new one instead") { was = nil; text = "" }.font(.subheadline).frame(maxWidth: .infinity) }
             }.padding(18)
@@ -129,7 +130,7 @@ struct CommentView: View {
             .confirmationDialog("Delete this comment?", isPresented: Binding { gone != nil } set: { if !$0 { gone = nil } }, titleVisibility: .visible) { Button("Delete", role: .destructive) { if let g = gone { save(["remove": .bool(true), "text": .str("x")], g, "Comment deleted") } } }
     }
     private func save(_ o: [String: JSONValue], _ w: SideNote?, _ done: String) {
-        var o = o; o["to"] = .of(i.to); if let w { o["was"] = .obj(["by": .str(w.raw ?? ""), "at": .str(w.at), "text": .str(w.t)]) }
+        var o = o; o["to"] = .of(i.to); if !also.isEmpty { o["also"] = .of(also) }; if let w { o["was"] = .obj(["by": .str(w.raw ?? ""), "at": .str(w.at), "text": .str(w.t)]) }
         busy = true; Task { if await Saver.go("comment", file, o, done: done) { dismiss() }; busy = false }
     }
 }

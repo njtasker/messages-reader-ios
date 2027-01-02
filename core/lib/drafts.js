@@ -43,7 +43,7 @@
   const VERSION_RE = /^##\s+Version\s+(\d+)\s*(?:·\s*(\d{4}-\d\d-\d\d)(?:\s+(\d{1,2}:\d\d))?)?\s*(?:·\s*(.*?))?\s*$/i;
   const LEGEND = '*Drafts of the owner’s next message(s), newest version last. Each version: `## Version N · YYYY-MM-DD HH:MM · Claude` (or `You`), an optional line in italics saying what changed, then the messages: each message is a block of "> " lines, and a blank line separates messages. A message that replies to one in the conversation has a `Reply to: YYYY-MM-DD HH:MM · Sender · "its first words"` line just before it. A reaction to one of theirs is a line before the messages: `React: ❤️ · YYYY-MM-DD HH:MM · Sender · "its first words"` (made first when it’s sent; a version can be only reactions). Earlier versions are never changed: add a new version instead. With `markup: messages` above, messages are written in Messages markdown (**bold**, *italic*, ~~strike~~, Discord’s other markdown, {big}iMessage effects{/big}), which the app turns into each app’s own formatting when it sends them; otherwise in the formatting of the app it will be sent on.*';
   // 2.17: ideas and comments, which are never sent, before the versions
-  const LEGEND2 = '*`## Ideas`: messages being considered, not in the draft (never sent): `### Idea N · YYYY-MM-DD HH:MM · Claude` (or `You`), optionally `Instead of: version V, message M` (an alternative to that message), then the message as "> " lines. `## Comments`: notes about the draft, never sent: `### Comment N · YYYY-MM-DD HH:MM · Claude` (or `You`), then ` · reply to N` for a reply and ` · resolved in version V on` once dealt with in version V (it stays open in the versions before); then `On: version V, message M` (or `idea N`), with ` · "the words it’s about"` for part of the message (no `On:` line = the whole draft; a second `On:` line = where that is in a later version); then the comment. Each version has its comments as they were: ` · in version V on` says when one came in (or `in versions V to W`: it was taken out after W), and `#### In version V on` comes before what a comment says from then on. Ideas marked ` · earlier draft` were left over from a draft since sent or discarded: probably not for this one. Ideas and comments can be changed; versions can’t. To put an idea away, add ` · archived` to its heading.*';
+  const LEGEND2 = '*`## Ideas`: messages being considered, not in the draft (never sent): `### Idea N · YYYY-MM-DD HH:MM · Claude` (or `You`), optionally `Instead of: version V, message M` (an alternative to that message), then the message as "> " lines. `## Comments`: notes about the draft, never sent: `### Comment N · YYYY-MM-DD HH:MM · Claude` (or `You`), then ` · reply to N` for a reply and ` · resolved in version V on` once dealt with in version V (it stays open in the versions before); then `On: version V, message M` (or `idea N`), with ` · "the words it’s about"` for part of the message (`version V, messages A to B` for several; no `On:` line = the whole draft; a second `On:` line = where that is in a later version); then the comment. Each version has its comments as they were: ` · in version V on` says when one came in (or `in versions V to W`: it was taken out after W), and `#### In version V on` comes before what a comment says from then on. Ideas marked ` · earlier draft` were left over from a draft since sent or discarded: probably not for this one. Ideas and comments can be changed; versions can’t. To put an idea away, add ` · archived` to its heading.*';
   // 2.21: ideas put away, in a file of their own (Data/Drafts/Archived ideas/<conversation>.md)
   const LEGEND_ARCH = '*Ideas put away while drafting to them: not in use, and never sent. No need to read them when drafting, unless the owner asks about one. Each: `### Idea N · when it was written · who by · archived when`, then the message as "> " lines, with any comments on it under `## Comments`. Messages brings one back from here when the owner restores it (Draft panel → Ideas → the box icon).*';
   const REPLY_RE = /^Reply to:\s*(.+?)\s*$/i;
@@ -96,6 +96,9 @@
    */
   function parseOn(s) {
     const orig = String(s || '').trim();
+    // 2.86: several messages: m is the last (where it's shown, so what reads only m and quote stays right), from the first; the words in each, if only some
+    const r = /^version\s+(\d+)\s*,?\s*messages\s+#?(\d+)\s*(?:to|-|–)\s*#?(\d+)((?:\s*·\s*(?:from|to)\s+["“][^"“”]*["”])*)$/i.exec(orig);
+    if (r && +r[2] > 0 && +r[3] > +r[2]) { const w = (k) => { const x = new RegExp('·\\s*' + k + '\\s+["“]([^"“”]*)["”]', 'i').exec(r[4]); return (x && x[1].trim()) || null; }; return { v: +r[1], m: +r[3] - 1, from: +r[2] - 1, quote: w('to'), quoteFrom: w('from') }; }
     let rest = orig, quote = null;
     const q = /^(.*?)\s*(?:·|,|:)?\s*["“]([\s\S]*)["”]\s*$/.exec(rest);
     if (q && q[1]) { rest = q[1].trim(); quote = q[2].replace(/\s+/g, ' ').trim() || null; }
@@ -110,6 +113,7 @@
   function formatOn(on) {
     if (!on) return '';
     if (on.raw) return on.raw;
+    if (on.from != null && on.v != null && on.from < on.m) { const q = (k, t) => (t ? ' · ' + k + ' "' + String(t).replace(/\s+/g, ' ').replace(/["“”]/g, "'") + '"' : ''); return 'version ' + on.v + ', messages ' + (on.from + 1) + ' to ' + (on.m + 1) + q('from', on.quoteFrom) + q('to', on.quote); }
     const s = on.idea != null ? 'idea ' + on.idea : on.work != null ? 'unsaved message ' + on.work : 'version ' + on.v + (on.m != null ? ', message ' + (on.m + 1) : '');
     return s + (on.quote ? ' · "' + String(on.quote).replace(/\s+/g, ' ') + '"' : '');
   }
@@ -525,7 +529,9 @@
     const m = follow(d.versions, on.v, on.m, viewN, cache);
     if (m < 0) return { kind: 'msg', m: -1, outdated: true };
     const v = d.versions.find((x) => x.n === viewN);
-    return { kind: 'msg', m, outdated: !hasQuote(plain(v.messages[m]), on.quote) };
+    const out = { kind: 'msg', m, outdated: !hasQuote(plain(v.messages[m]), on.quote) };
+    if (on.from != null) { const a = follow(d.versions, on.v, on.from, viewN, cache); if (a >= 0 && a < m) { out.from = a; out.fromQuote = on.quoteFrom && hasQuote(plain(v.messages[a]), on.quoteFrom) ? on.quoteFrom : null; } }
+    return out;
   }
   /**
    * Version v, made elsewhere (the iPhone app) from version `base`, put at the end: ideas that became messages leave the ideas, and messages put aside
@@ -660,7 +666,7 @@
   }
   /** In version n its message is here. Nothing is written when following the message there finds it anyway. */
   function commentMoved(d, c, on, n, plain) {
-    if (c.on && c.on.v != null) { const L = locate(d, commentAt(d, c, n).on, n, plain); if (L.kind === 'msg' && L.m === on.m && !L.outdated) return; c.moved = (c.moved || []).filter((x) => x.v < n).concat(on); return; }
+    if (c.on && c.on.v != null) { const L = locate(d, commentAt(d, c, n).on, n, plain); if (L.kind === 'msg' && L.m === on.m && !L.outdated && (L.from == null ? null : L.from) === (on.from == null ? null : on.from)) return; c.moved = (c.moved || []).filter((x) => x.v < n).concat(on); return; }
     c.on = on; delete c.moved; delete c.span;      // it was on an idea, or on a message not saved yet: it starts here
   }
   /** Its message was put with the ideas in version n: an open comment goes on there, with its answers, and stays as it was in the versions before. */
