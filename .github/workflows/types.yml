@@ -19,8 +19,8 @@ jobs:
           F=$(dirname "$(find lottie -type d -name Lottie.framework -path '*/ios-*simulator*' | head -1)"); S=$(xcrun --sdk iphonesimulator --show-sdk-path)
           C="xcrun swiftc -typecheck -swift-version 5 -enable-bare-slash-regex -D DEBUG -sdk $S -target arm64-apple-ios26.0-simulator -Xfrontend -warn-long-expression-type-checking=700 -Xfrontend -warn-long-function-bodies=1500"
           check() { n=$1; shift; r=0; "$@" > $n.txt 2>&1 || r=$?; echo "$n: $r" >> done.txt; }
-          check app $C -module-name Messages -F "$F" $(find Sources/App Sources/Shared -name '*.swift') &
-          check widgets $C -application-extension -module-name MessagesWidgets $(find Sources/Widgets Sources/Shared -name '*.swift') &
+          check app $C -module-name Messages -F "$F" $(find Sources/App Sources/Both Sources/Shared -name '*.swift') &
+          check widgets $C -application-extension -module-name MessagesWidgets $(find Sources/Widgets Sources/Both Sources/Shared -name '*.swift') &
           check share $C -application-extension -module-name MessagesShare $(find Sources/Share Sources/Shared -name '*.swift') &
           check tests $C -module-name MessagesUITests -F "$(xcrun --sdk iphonesimulator --show-sdk-platform-path)/Developer/Library/Frameworks" -I "$(xcrun --sdk iphonesimulator --show-sdk-platform-path)/Developer/usr/lib" Tests/*.swift &
           wait
